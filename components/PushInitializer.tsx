@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
+import { rememberLoginProvider } from '@/lib/storefront-navigation';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
 import { createClient } from '@/utils/supabase/client';
 import AndroidAppRuntime from '@/components/AndroidAppRuntime';
@@ -66,6 +67,7 @@ export default function PushInitializer() {
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, sess: Session | null) => {
           if (cancelled) return;
           if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && sess?.user) {
+            rememberLoginProvider(sess.user.app_metadata?.provider);
             lastUserId = sess.user.id;
             // Defer off the auth callback (supabase-js runs listeners under its lock)
             setTimeout(() => doRegister(sess.user.id), 0);

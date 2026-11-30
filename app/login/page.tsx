@@ -8,14 +8,12 @@ import { useRouter } from "next/navigation"
 import { motion, useReducedMotion } from "framer-motion"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
-import { rememberReturnPath, consumeReturnPath, pendingReturnPath } from "@/lib/storefront-navigation"
+import { rememberReturnPath, consumeReturnPath, pendingReturnPath, LAST_LOGIN_KEY } from "@/lib/storefront-navigation"
 import { discoveryEvent } from "@/lib/storefront-events"
 import {
     Mail, Lock, User, Phone, ArrowRight,
     Loader2, Eye, EyeOff
 } from "lucide-react"
-
-const LAST_LOGIN_KEY = 'tms:last-login-provider:v1'
 
 function LastUsedBadge() {
     return <span className="ml-auto rounded-full bg-pink-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-[#fc2779]">Last used</span>
@@ -42,8 +40,6 @@ export default function AuthPage() {
     useEffect(() => {
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event: any, session: any) => {
             if (event === 'SIGNED_IN' && session) {
-                const provider = session.user?.app_metadata?.provider
-                if (provider) try { localStorage.setItem(LAST_LOGIN_KEY, provider) } catch { /* Optional. */ }
                 const target = consumeReturnPath(new URLSearchParams(window.location.search).get('next'))
                 discoveryEvent('login_continue', { destination: new URL(target, window.location.origin).pathname })
                 router.replace(target)
