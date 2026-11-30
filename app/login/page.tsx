@@ -8,16 +8,12 @@ import { useRouter } from "next/navigation"
 import { motion, useReducedMotion } from "framer-motion"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
-import { rememberReturnPath, consumeReturnPath, pendingReturnPath, LAST_LOGIN_KEY } from "@/lib/storefront-navigation"
+import { rememberReturnPath, consumeReturnPath, pendingReturnPath } from "@/lib/storefront-navigation"
 import { discoveryEvent } from "@/lib/storefront-events"
 import {
     Mail, Lock, User, Phone, ArrowRight,
     Loader2, Eye, EyeOff
 } from "lucide-react"
-
-function LastUsedBadge() {
-    return <span className="ml-auto rounded-full bg-pink-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-[#fc2779]">Last used</span>
-}
 
 export default function AuthPage() {
     const [mode, setMode] = useState<'login' | 'signup'>('login')
@@ -25,7 +21,6 @@ export default function AuthPage() {
     const [socialBusy, setSocialBusy] = useState<'google' | 'apple' | null>(null)
     const [showPassword, setShowPassword] = useState(false)
     const [mounted, setMounted] = useState(false)
-    const [lastProvider, setLastProvider] = useState<string | null>(null)
     const reduceMotion = useReducedMotion()
 
     const runSocial = async (provider: 'google' | 'apple', action: () => Promise<void>) => {
@@ -39,7 +34,6 @@ export default function AuthPage() {
     useEffect(() => {
         const next = new URLSearchParams(window.location.search).get('next')
         if (next) rememberReturnPath(next)
-        try { setLastProvider(localStorage.getItem(LAST_LOGIN_KEY)) } catch { /* Storage unavailable: no badge. */ }
         setMounted(true); document.title = "Sign In | THE MAKEUP STORE WANGKHEI"
     }, [])
 
@@ -300,9 +294,8 @@ const handleAppleLogin = useCallback(async () => {
                             </div>
 
                             {mode === 'login' && (
-                                <div className="flex items-center -mt-1">
-                                    {lastProvider === 'email' && <span className="rounded-full bg-pink-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-widest text-[#fc2779]">Last used</span>}
-                                    <Link href="/forgot-password" className="ml-auto text-[11px] font-bold text-[#fc2779] hover:text-[#d91d64]">
+                                <div className="text-right -mt-1">
+                                    <Link href="/forgot-password" className="text-[11px] font-bold text-[#fc2779] hover:text-[#d91d64]">
                                         Forgot password?
                                     </Link>
                                 </div>
@@ -343,7 +336,6 @@ const handleAppleLogin = useCallback(async () => {
                                     </svg>
                                 )}
                                 {socialBusy === 'apple' ? 'Connecting to Apple…' : 'Continue with Apple'}
-                                {lastProvider === 'apple' && socialBusy !== 'apple' && <LastUsedBadge />}
                             </button>
                         )}
                         <button
@@ -362,7 +354,6 @@ const handleAppleLogin = useCallback(async () => {
                                 </svg>
                             )}
                             {socialBusy === 'google' ? 'Connecting to Google…' : 'Continue with Google'}
-                            {lastProvider === 'google' && socialBusy !== 'google' && <LastUsedBadge />}
                         </button>
                     </div>
 
