@@ -10,8 +10,15 @@ vi.mock('@/utils/supabase/server', () => ({
 
 beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv('NEXT_PUBLIC_SITE_URL', 'https://store.test')
     mocks.verifyOtp.mockResolvedValue({ error: null })
     mocks.exchange.mockResolvedValue({ error: null })
+})
+
+it('never redirects to the internal bind host seen by the production server', async () => {
+    const response = await GET(new Request('http://0.0.0.0:3000/auth/confirm?token_hash=secret&type=recovery&next=%2Freset-password'))
+
+    expect(response.headers.get('location')).toBe('https://store.test/reset-password')
 })
 
 it('verifies a recovery token and redirects to the password form', async () => {
