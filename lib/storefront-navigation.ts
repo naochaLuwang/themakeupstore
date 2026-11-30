@@ -8,6 +8,11 @@ export function safeReturnPath(value: unknown, fallback = '/') {
     return url.pathname + url.search + url.hash
   } catch { return fallback }
 }
+export const LAST_LOGIN_KEY = 'tms:last-login-provider:v1'
+export function rememberLoginProvider(provider: unknown) {
+  if (typeof provider !== 'string' || !provider) return
+  try { localStorage.setItem(LAST_LOGIN_KEY, provider) } catch { /* Optional highlight only. */ }
+}
 export const AUTH_RETURN_KEY = 'tms:auth-return:v1'
 export const AUTH_RETURN_COOKIE = 'tms-auth-return-v1'
 export function returnPathFromCookie(header: string | null) {
