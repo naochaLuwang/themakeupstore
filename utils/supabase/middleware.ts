@@ -30,6 +30,7 @@ export async function updateSession(request: NextRequest) {
     const isPublicRoute =
         path === '/' ||
         path.startsWith('/login') ||
+        path.startsWith('/forgot-password') ||
         path.startsWith('/signup') ||
         path.startsWith('/auth') ||
         path.startsWith('/product') ||

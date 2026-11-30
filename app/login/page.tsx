@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { useState, useEffect, useCallback } from "react"
+import Link from "next/link"
 import { createClient } from "@/utils/supabase/client"
 import { useRouter } from "next/navigation"
 import { motion, useReducedMotion } from "framer-motion"
@@ -285,6 +286,14 @@ const handleAppleLogin = useCallback(async () => {
                                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                 </button>
                             </div>
+
+                            {mode === 'login' && (
+                                <div className="text-right -mt-1">
+                                    <Link href="/forgot-password" className="text-[11px] font-bold text-[#fc2779] hover:text-[#d91d64]">
+                                        Forgot password?
+                                    </Link>
+                                </div>
+                            )}
 
                             <button
                                 type="submit"
