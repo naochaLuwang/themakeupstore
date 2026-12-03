@@ -169,3 +169,13 @@ it('preserves an applied gift card and uses it when confirming the revised total
   expect(mocks.checkout.mock.calls[0][1].giftCardCode).toBe('GIFT100')
   expect(button('Pay ₹1,550')).toBeEnabled()
 })
+it('opens the Add New Address flow in an accessible dialog compatible with Android Back dismissal',async()=>{
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid',full_name:'Bina',phone:'9876543210'}} initialAddresses={[]}/>))
+  await act(async()=>button('Add New Address').click())
+  const dialog=document.body.querySelector('[role="dialog"][data-state="open"]')
+  expect(dialog).toBeTruthy()
+  expect(dialog?.textContent).toContain('New Address')
+  const close=dialog?.querySelector('button[aria-label="Close new address dialog"]') as HTMLButtonElement
+  await act(async()=>close.click())
+  expect(document.body.querySelector('[role="dialog"][data-state="open"]')).toBeNull()
+})

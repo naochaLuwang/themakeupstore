@@ -5,8 +5,15 @@ import CartPage from './page'
 import { useCart, type CartItem } from '@/components/store/use-cart'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
 
-const mocks=vi.hoisted(()=>({fetch:vi.fn()}))
+const mocks=vi.hoisted(()=>({
+  fetch:vi.fn(),
+  push:vi.fn(),
+  getUser:vi.fn(),
+  wishlistLookup:vi.fn(),
+  wishlistInsert:vi.fn(),
+}))
 vi.mock('next/link',()=>({default:({href,children,...props}:{href:string;children:ReactNode})=><a href={href} {...props}>{children}</a>}))
+vi.mock('next/navigation',()=>({useRouter:()=>({push:mocks.push})}))
 // The test verifies cart state and controls, not Next.js image optimization.
 // eslint-disable-next-line @next/next/no-img-element
 vi.mock('next/image',()=>({default:({src,alt}:{src:string;alt:string})=><img src={src} alt={alt}/>}))
@@ -18,10 +25,16 @@ vi.mock('@/hooks/use-recently-viewed',()=>{
   return {useRecentlyViewed:(selector:(value:typeof state)=>unknown)=>selector(state)}
 })
 vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn()}))
-vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn()}}))
+vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn(),info:vi.fn()}}))
 vi.mock('@/utils/supabase/client',()=>({createClient:()=>({
-  auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe:()=>{}}}})},
-  from:()=>({select:()=>({eq:()=>({in:()=>({limit:async()=>({data:[]})})})})}),
+  auth:{
+    getUser:mocks.getUser,
+    onAuthStateChange:()=>({data:{subscription:{unsubscribe:()=>{}}}}),
+  },
+  from:(table:string)=>table==='wishlist'?({
+    select:()=>({eq:()=>({eq:()=>({maybeSingle:mocks.wishlistLookup})})}),
+    insert:mocks.wishlistInsert,
+  }):({select:()=>({eq:()=>({in:()=>({limit:async()=>({data:[]})})})})}),
 })}))
 
 const item:CartItem={id:'p',productId:'p',variantId:'v',categoryId:'c',categoryIds:['c'],brand:'Milani',name:'Lipstick',variantTitle:'Rose',
@@ -32,6 +45,10 @@ const response=(data:unknown)=>({json:async()=>data})
 let root:Root,container:HTMLDivElement
 beforeEach(()=>{
   vi.useFakeTimers();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',mocks.fetch);mocks.fetch.mockReset()
+  mocks.push.mockReset()
+  mocks.getUser.mockReset();mocks.getUser.mockResolvedValue({data:{user:{id:'u1'}}})
+  mocks.wishlistLookup.mockReset();mocks.wishlistLookup.mockResolvedValue({data:null,error:null})
+  mocks.wishlistInsert.mockReset();mocks.wishlistInsert.mockResolvedValue({error:null})
   useCart.getState().clearCart();useCart.setState({offerCatalog:null,items:[{...item}],offerStatus:'idle',offerError:'',offerVerifiedUntil:0})
   container=document.createElement('div');document.body.append(container);root=createRoot(container)
 })
@@ -79,4 +96,75 @@ it('keeps checkout instant for a warm cart with a valid current quote',async()=>
   useCart.getState().applyOfferQuote(validQuote())
   await render()
   expect(links()).toHaveLength(2);expect(mocks.fetch).not.toHaveBeenCalled()
+})
+it('opens a styled confirmation card before removing an item and supports dismissing or removing it',async()=>{
+  useCart.getState().applyOfferQuote(validQuote())
+  const confirmSpy=vi.fn();vi.stubGlobal('confirm',confirmSpy)
+  await render()
+  const removeTrigger=[...container.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Remove')!
+  await act(async()=>removeTrigger.click())
+  expect(confirmSpy).not.toHaveBeenCalled()
+  const dialog=document.body.querySelector('[role="dialog"]')!
+  expect(dialog).toBeTruthy()
+  expect(dialog.textContent).toContain('Remove from bag?')
+  expect(dialog.textContent).toContain('Lipstick')
+  expect(dialog.textContent).toContain('Shade: Rose')
+  expect(dialog.textContent).toContain('Move to Wishlist')
+  const closeButton=dialog.querySelector('button[aria-label="Close remove confirmation"]') as HTMLButtonElement
+  await act(async()=>closeButton.click())
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  expect(useCart.getState().items).toHaveLength(1)
+
+  await act(async()=>{useCart.setState({items:[{...item,quantity:1}]})})
+  await render()
+  const minus=[...container.querySelectorAll('button')].find(b=>b.querySelector('svg.lucide-minus'))!
+  await act(async()=>minus.click())
+  const confirmDialog=document.body.querySelector('[role="dialog"]')!
+  expect(confirmDialog).toBeTruthy()
+  const confirmRemove=[...confirmDialog.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Remove')!
+  await act(async()=>confirmRemove.click())
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  expect(useCart.getState().items).toHaveLength(0)
+})
+it('moves an item to the wishlist and removes it from the bag for signed-in shoppers',async()=>{
+  useCart.getState().applyOfferQuote(validQuote())
+  const onWishlistUpdate=vi.fn()
+  window.addEventListener('wishlist-updated',onWishlistUpdate)
+  try{
+    await render()
+    const removeTrigger=[...container.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Remove')!
+    await act(async()=>removeTrigger.click())
+    const dialog=document.body.querySelector('[role="dialog"]')!
+    const moveButton=[...dialog.querySelectorAll('button')].find(b=>b.textContent?.includes('Move to Wishlist'))!
+    await act(async()=>{moveButton.click();await Promise.resolve()})
+    expect(mocks.wishlistInsert).toHaveBeenCalledWith({user_id:'u1',product_id:'p'})
+    expect(onWishlistUpdate).toHaveBeenCalledOnce()
+    expect(useCart.getState().items).toHaveLength(0)
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull()
+  }finally{
+    window.removeEventListener('wishlist-updated',onWishlistUpdate)
+  }
+})
+it('avoids duplicate wishlist inserts if already saved and redirects guests to login',async()=>{
+  useCart.getState().applyOfferQuote(validQuote())
+  mocks.wishlistLookup.mockResolvedValueOnce({data:{id:'w1'},error:null})
+  await render()
+  const removeTrigger=[...container.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Remove')!
+  await act(async()=>removeTrigger.click())
+  let dialog=document.body.querySelector('[role="dialog"]')!
+  let moveButton=[...dialog.querySelectorAll('button')].find(b=>b.textContent?.includes('Move to Wishlist'))!
+  await act(async()=>{moveButton.click();await Promise.resolve()})
+  expect(mocks.wishlistInsert).not.toHaveBeenCalled()
+  expect(useCart.getState().items).toHaveLength(0)
+
+  await act(async()=>{useCart.setState({items:[{...item}]})})
+  mocks.getUser.mockResolvedValueOnce({data:{user:null}})
+  await render()
+  const nextRemove=[...container.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Remove')!
+  await act(async()=>nextRemove.click())
+  dialog=document.body.querySelector('[role="dialog"]')!
+  moveButton=[...dialog.querySelectorAll('button')].find(b=>b.textContent?.includes('Move to Wishlist'))!
+  await act(async()=>{moveButton.click();await Promise.resolve()})
+  expect(mocks.push).toHaveBeenCalledWith('/login?next=%2Fcart')
+  expect(useCart.getState().items).toHaveLength(1)
 })

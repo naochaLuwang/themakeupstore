@@ -1,10 +1,13 @@
 "use client"
 
-import { useCart } from "@/components/store/use-cart"
-import { Minus, Plus, ShoppingBag, X, Gift, Tag, Loader2 } from "lucide-react"
+import { useCart, type CartItem } from "@/components/store/use-cart"
+import { Minus, Plus, ShoppingBag, X, Gift, Tag, Loader2, Trash2, Heart } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
+import { useRouter } from "next/navigation"
 import { useEffect, useState, useMemo } from "react"
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { createClient } from "@/utils/supabase/client"
 import { toast } from "sonner"
 import { useRecentlyViewed } from "@/hooks/use-recently-viewed"
@@ -25,6 +28,10 @@ const OfferProductsPanel = dynamic(() => import("@/components/store/offer-produc
 
 export default function CartPage() {
     const [offerRuleId, setOfferRuleId] = useState<string | null>(null)
+    const [itemToRemove, setItemToRemove] = useState<CartItem | null>(null)
+    const [movingToWishlist, setMovingToWishlist] = useState(false)
+    const router = useRouter()
+    const reduceMotion = useReducedMotion()
     const { checking: checkingOffers, error: offerError, refresh: refreshOffers } = usePromotions()
     const { items, removeItem, updateQuantity, bxgyDiscounts, giftProgress, hasAutomaticOffer } = useCart() as any
     const [mounted, setMounted] = useState(false)
@@ -44,6 +51,55 @@ export default function CartPage() {
         removeItem(variantId)
         toast.success("Item removed from bag")
         // DB sync handled by CartSync's debounced push
+    }
+
+    const requestRemoveItem = (item: CartItem) => {
+        if (item.is_gift || item.is_bxgy_free) return
+        setItemToRemove(item)
+    }
+
+    const confirmRemoveItem = () => {
+        if (!itemToRemove || movingToWishlist) return
+        const targetId = itemToRemove.variantId
+        setItemToRemove(null)
+        void handleRemove(targetId)
+    }
+
+    const moveItemToWishlist = async () => {
+        if (!itemToRemove || movingToWishlist) return
+        const target = itemToRemove
+        const productId = target.productId || target.id
+        setMovingToWishlist(true)
+        try {
+            const { data: { user } } = await supabase.auth.getUser()
+            if (!user) {
+                setItemToRemove(null)
+                toast.info("Sign in to move items to your wishlist")
+                router.push("/login?" + new URLSearchParams({ next: "/cart" }))
+                return
+            }
+            const { data: existing, error: lookupError } = await supabase
+                .from("wishlist")
+                .select("id")
+                .eq("user_id", user.id)
+                .eq("product_id", productId)
+                .maybeSingle()
+            if (lookupError) throw lookupError
+            if (!existing) {
+                const { error: insertError } = await supabase
+                    .from("wishlist")
+                    .insert({ user_id: user.id, product_id: productId })
+                if (insertError) throw insertError
+            }
+            window.dispatchEvent(new CustomEvent("wishlist-updated"))
+            removeItem(target.variantId)
+            setItemToRemove(null)
+            toast.success(existing ? "Saved in your wishlist & removed from bag" : "Moved to wishlist")
+        } catch {
+            toast.error("Could not move item to wishlist. Please try again.")
+        } finally {
+            setMovingToWishlist(false)
+        }
     }
 
     const handleUpdateQuantity = async (variantId: string, newQty: number) => {
@@ -207,6 +263,7 @@ export default function CartPage() {
                         </div>
 
                         <div className="divide-y divide-slate-50">
+                            <AnimatePresence initial={false}>
                             {items.map((item: any) => {
                                 const lineTotal = lineSubtotal(item)
                                 const unitMrp = (item.originalPrice || item.price)
@@ -218,7 +275,13 @@ export default function CartPage() {
                                 const payableLine = roundMoney(lineTotal - (dm?.amount || 0))
 
                                 return (
-                                    <div key={item.variantId} className="py-6 lg:grid lg:grid-cols-[1fr_120px_140px_100px] lg:gap-4 flex gap-4">
+                                    <motion.div
+                                        key={item.variantId}
+                                        layout={!reduceMotion}
+                                        exit={reduceMotion ? undefined : { opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, scale: 0.98 }}
+                                        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                                        className="py-6 lg:grid lg:grid-cols-[1fr_120px_140px_100px] lg:gap-4 flex gap-4 overflow-hidden"
+                                    >
                                         {/* Product info */}
                                         <div className="flex gap-4 min-w-0">
                                             <div className="w-24 h-28 bg-slate-50 rounded-lg overflow-hidden shrink-0">
@@ -246,10 +309,7 @@ export default function CartPage() {
                                                     )}
                                                 </div>
                                                 <button
-                                                    onClick={() => {
-                                                        if (item.is_gift || item.is_bxgy_free) return;
-                                                        if (confirm("Remove this item from your bag?")) handleRemove(item.variantId)
-                                                    }}
+                                                    onClick={() => requestRemoveItem(item)}
                                                     className={`text-xs transition-colors w-fit ${item.is_gift || item.is_bxgy_free ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:text-red-500'}`}
                                                 >
                                                     {item.is_gift || item.is_bxgy_free ? 'Free Gift' : 'Remove'}
@@ -285,7 +345,7 @@ export default function CartPage() {
                                                     <button
                                                         onClick={() => {
                                                             if (item.quantity <= 1) {
-                                                                if (confirm("Remove this item from your bag?")) handleRemove(item.variantId)
+                                                                requestRemoveItem(item)
                                                             } else {
                                                                 handleUpdateQuantity(item.variantId, item.quantity - 1)
                                                             }
@@ -321,9 +381,10 @@ export default function CartPage() {
                                                 <p className="text-sm font-semibold text-slate-900">₹{roundMoney(lineTotal).toLocaleString()}</p>
                                             )}
                                         </div>
-                                    </div>
+                                    </motion.div>
                                 )
                             })}
+                            </AnimatePresence>
                         </div>
 
                         {/* Coupon */}
@@ -571,6 +632,7 @@ export default function CartPage() {
                 )}
                 <CartOfferCards onShop={setOfferRuleId} className="px-5 mb-3" />
                 <div className="px-5 pb-4 space-y-3">
+                    <AnimatePresence initial={false}>
                     {items.map((item: any) => {
                         const lineTotal = lineSubtotal(item)
                         const unitMrp = (item.originalPrice || item.price)
@@ -583,7 +645,13 @@ export default function CartPage() {
                         const payableLine = roundMoney(lineTotal - (dm?.amount || 0))
 
                         return (
-                            <div key={item.id || item.variantId} className="border border-gray-200 rounded-xl p-3">
+                            <motion.div
+                                key={item.variantId}
+                                layout={!reduceMotion}
+                                exit={reduceMotion ? undefined : { opacity: 0, height: 0, marginTop: 0, paddingTop: 0, paddingBottom: 0, borderWidth: 0, scale: 0.97 }}
+                                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                                className="border border-gray-200 rounded-xl p-3 overflow-hidden"
+                            >
                                 <div className="flex gap-3">
                                     <div className="w-20 h-[100px] bg-gray-50 rounded-lg overflow-hidden shrink-0">
                                         <Image
@@ -612,10 +680,9 @@ export default function CartPage() {
                                                     )}
                                                 </div>
                                                 <button
-                                                    onClick={() => {
-                                                        if (item.is_gift || item.is_bxgy_free) return;
-                                                        if (confirm("Remove this item from your bag?")) handleRemove(item.variantId)
-                                                    }}
+                                                    type="button"
+                                                    aria-label={`Remove ${item.name}`}
+                                                    onClick={() => requestRemoveItem(item)}
                                                     className={`w-5 h-5 flex items-center justify-center shrink-0 ${item.is_gift || item.is_bxgy_free ? 'cursor-default' : ''}`}
                                                 >
                                                     {item.is_gift || item.is_bxgy_free ? (
@@ -634,7 +701,7 @@ export default function CartPage() {
                                                     <button
                                                         onClick={() => {
                                                             if (item.quantity <= 1) {
-                                                                if (confirm("Remove this item from your bag?")) handleRemove(item.variantId)
+                                                                requestRemoveItem(item)
                                                             } else {
                                                                 handleUpdateQuantity(item.variantId, item.quantity - 1)
                                                             }
@@ -684,9 +751,10 @@ export default function CartPage() {
                                         )}
                                     </div>
                                 </div>
-                            </div>
+                            </motion.div>
                         )
                     })}
+                    </AnimatePresence>
                 </div>
                 {recommendations.length > 0 && (
                     <div className="px-5 mb-4">
@@ -732,6 +800,118 @@ export default function CartPage() {
                 </div>
             </div>
             {offerRuleId && <OfferProductsPanel ruleId={offerRuleId} onClose={() => setOfferRuleId(null)} />}
+            <Dialog open={!!itemToRemove} onOpenChange={(open) => { if (!open && !movingToWishlist) setItemToRemove(null) }}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-[calc(0.75rem+env(safe-area-inset-bottom))] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-[calc(100%-1.5rem)] max-w-[390px] border-0 bg-transparent p-0 shadow-none overflow-visible gap-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
+                >
+                    {itemToRemove && (
+                        <motion.div
+                            key={itemToRemove.variantId}
+                            initial={reduceMotion ? false : { opacity: 0, scale: 0.96, y: 28 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 30, mass: 0.8 }}
+                            className="rounded-3xl border border-pink-100/80 bg-white shadow-2xl overflow-hidden"
+                        >
+                            <div className="relative bg-gradient-to-b from-pink-50/80 via-pink-50/30 to-white px-5 pt-5 pb-4">
+                                <button
+                                    type="button"
+                                    disabled={movingToWishlist}
+                                    onClick={() => setItemToRemove(null)}
+                                    aria-label="Close remove confirmation"
+                                    className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/90 border border-slate-200/80 flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white transition-colors disabled:opacity-50"
+                                >
+                                    <X className="w-4 h-4" />
+                                </button>
+                                <div className="flex items-center gap-3 pr-8">
+                                    <motion.div
+                                        initial={reduceMotion ? false : { scale: 0.7, rotate: -14, opacity: 0 }}
+                                        animate={{ scale: 1, rotate: reduceMotion ? 0 : [0, -8, 6, -3, 0], opacity: 1 }}
+                                        transition={reduceMotion ? { duration: 0 } : { duration: 0.45, delay: 0.06, ease: "easeOut" }}
+                                        className="w-10 h-10 rounded-2xl bg-[#fc2779]/10 border border-[#fc2779]/20 flex items-center justify-center shrink-0"
+                                    >
+                                        <Trash2 className="w-4 h-4 text-[#fc2779]" />
+                                    </motion.div>
+                                    <DialogHeader className="text-left gap-0.5">
+                                        <DialogTitle className="text-base font-bold text-slate-900 tracking-tight">
+                                            Remove from bag?
+                                        </DialogTitle>
+                                        <DialogDescription className="text-xs text-slate-500">
+                                            This item will be removed from your shopping bag.
+                                        </DialogDescription>
+                                    </DialogHeader>
+                                </div>
+                            </div>
+
+                            <div className="px-5 pb-5">
+                                <motion.div
+                                    initial={reduceMotion ? false : { opacity: 0, y: 10 }}
+                                    animate={{ opacity: 1, y: 0 }}
+                                    transition={reduceMotion ? { duration: 0 } : { duration: 0.24, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                                    className="flex items-center gap-3.5 rounded-2xl border border-slate-100 bg-slate-50/70 p-3"
+                                >
+                                    <div className="w-14 h-16 rounded-xl bg-white border border-slate-100 overflow-hidden shrink-0">
+                                        <Image
+                                            src={itemToRemove.image || "/placeholder.png"}
+                                            alt={itemToRemove.name}
+                                            width={56}
+                                            height={64}
+                                            className="w-full h-full object-cover"
+                                        />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                        {itemToRemove.brand && (
+                                            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 truncate">
+                                                {itemToRemove.brand}
+                                            </p>
+                                        )}
+                                        <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">
+                                            {itemToRemove.name}
+                                        </p>
+                                        <div className="mt-1 flex items-center justify-between gap-2 text-xs">
+                                            <span className="text-slate-500 truncate">
+                                                {[
+                                                    itemToRemove.variantTitle ? `Shade: ${itemToRemove.variantTitle}` : null,
+                                                    !itemToRemove.variantTitle || itemToRemove.quantity > 1 ? `Qty: ${itemToRemove.quantity}` : null,
+                                                ].filter(Boolean).join(' · ')}
+                                            </span>
+                                            <span className="font-bold text-slate-900 shrink-0">
+                                                ₹{roundMoney(lineSubtotal(itemToRemove)).toLocaleString()}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </motion.div>
+
+                                <div className="mt-4 grid grid-cols-2 gap-2.5">
+                                    <motion.button
+                                        type="button"
+                                        disabled={movingToWishlist}
+                                        whileTap={reduceMotion || movingToWishlist ? undefined : { scale: 0.97 }}
+                                        onClick={() => { void moveItemToWishlist() }}
+                                        className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700 hover:border-[#fc2779]/40 hover:bg-pink-50/40 hover:text-[#fc2779] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+                                    >
+                                        {movingToWishlist ? (
+                                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                                        ) : (
+                                            <Heart className="w-3.5 h-3.5 shrink-0" />
+                                        )}
+                                        {movingToWishlist ? "Moving..." : "Move to Wishlist"}
+                                    </motion.button>
+                                    <motion.button
+                                        type="button"
+                                        disabled={movingToWishlist}
+                                        whileTap={reduceMotion || movingToWishlist ? undefined : { scale: 0.97 }}
+                                        onClick={confirmRemoveItem}
+                                        className="h-11 rounded-xl bg-[#fc2779] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#e01e68] shadow-sm shadow-[#fc2779]/25 transition-colors disabled:opacity-60"
+                                    >
+                                        Remove
+                                    </motion.button>
+                                </div>
+                            </div>
+                        </motion.div>
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     )
 }

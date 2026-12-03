@@ -23,6 +23,7 @@ import { usePromotions } from "@/hooks/use-promotions"
 import { createClient } from "@/utils/supabase/client"
 import { AddressForm } from "@/components/store/address-form"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 
@@ -179,7 +180,10 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const isFreeShipping = currentSubtotal >= FREE_SHIPPING_THRESHOLD && selectedShippingId
 
     const handleAddressAdded = (newAddr: any) => {
-        setSavedAddresses((prev: any) => [newAddr, ...prev])
+        setSavedAddresses((prev: any) => [
+            newAddr,
+            ...prev.map((a: any) => (newAddr?.is_default ? { ...a, is_default: false } : a)),
+        ])
         setSelectedAddress(newAddr)
         setIsAddModalOpen(false)
     }
@@ -1108,22 +1112,38 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             )}
 
             {/* Add Address Modal */}
-            {isAddModalOpen && (
-                <div className="fixed inset-0 z-[60]">
-                    <div className="absolute inset-0 bg-black/40" onClick={() => setIsAddModalOpen(false)} />
-                    <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[85vh] overflow-y-auto">
-                        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
-                            <h3 className="text-sm font-black uppercase tracking-wider text-gray-900">New Address</h3>
-                            <button onClick={() => setIsAddModalOpen(false)}>
-                                <X className="w-5 h-5 text-gray-500" />
-                            </button>
-                        </div>
-                        <div className="p-5">
-                            <AddressForm userId={profile.id} onSuccess={handleAddressAdded} />
-                        </div>
+            <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-0 left-[50%] translate-x-[-50%] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-full max-w-full sm:max-w-lg rounded-t-3xl rounded-b-none sm:rounded-3xl border border-slate-100 bg-white p-0 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden gap-0"
+                >
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
+                        <DialogHeader className="text-left gap-0.5">
+                            <DialogTitle className="text-sm font-black uppercase tracking-wider text-gray-900">New Address</DialogTitle>
+                            <DialogDescription className="text-xs text-slate-500">Add a delivery address for your order</DialogDescription>
+                        </DialogHeader>
+                        <button
+                            type="button"
+                            onClick={() => setIsAddModalOpen(false)}
+                            aria-label="Close new address dialog"
+                            className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-gray-500 hover:bg-slate-200 hover:text-gray-700 transition-colors"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
                     </div>
-                </div>
-            )}
+                    <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
+                        <AddressForm
+                            userId={profile.id}
+                            defaultValues={{
+                                full_name: profile?.full_name || savedAddresses[0]?.full_name,
+                                phone: profile?.phone || savedAddresses[0]?.phone,
+                                is_default: savedAddresses.length === 0,
+                            }}
+                            onSuccess={handleAddressAdded}
+                        />
+                    </div>
+                </DialogContent>
+            </Dialog>
 
             {showCoinInfo && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-5">

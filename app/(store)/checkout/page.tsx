@@ -18,7 +18,7 @@ export default async function CheckoutPage() {
     }
 
     // Fetch profile, addresses, and promos independently
-    const profileRes = await supabase.from("profiles").select("id, email").eq("id", user.id).single()
+    const profileRes = await supabase.from("profiles").select("id, email, full_name, phone").eq("id", user.id).single()
     const addressRes = await supabase.from("user_addresses")
         .select(`
             *,

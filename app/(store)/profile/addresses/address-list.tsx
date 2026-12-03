@@ -17,10 +17,11 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
     const closeForm = () => { setShowForm(false); setEditingAddress(null) }
 
     const handleAddressSaved = (newAddr: any) => {
+        const syncDefault = (list: any[]) => list.map(a => (newAddr?.is_default ? { ...a, is_default: false } : a))
         if (editingAddress) {
-            setAddresses(addresses.map(a => a.id === newAddr.id ? newAddr : a))
+            setAddresses(syncDefault(addresses).map(a => a.id === newAddr.id ? newAddr : a))
         } else {
-            setAddresses([newAddr, ...addresses])
+            setAddresses([newAddr, ...syncDefault(addresses)])
         }
         closeForm()
     }
@@ -153,7 +154,12 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
                                 </button>
                             </div>
                             <div className="p-5 pb-20">
-                                <AddressForm userId={userId} initialData={editingAddress} onSuccess={handleAddressSaved} />
+                                <AddressForm
+                                    userId={userId}
+                                    initialData={editingAddress}
+                                    defaultValues={editingAddress ? undefined : { is_default: addresses.length === 0 }}
+                                    onSuccess={handleAddressSaved}
+                                />
                             </div>
                         </motion.div>
                     </>
