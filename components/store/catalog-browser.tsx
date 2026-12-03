@@ -19,7 +19,9 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
   const stateJson = JSON.stringify(state), scopeJson = JSON.stringify(scope)
   const key = pathname + '?' + catalogParams(state, search) + ':' + scopeJson
   const [text, setText] = useState(state.q)
-  const initialKey = useRef(key)
+  // The server result belongs to the key it arrived with; later key changes must not reuse it.
+  const seed = useRef({ key, result: initialResult })
+  const backgroundRefresh = useRef(false), touched = useRef(0)
   const [result, setResult] = useState<CatalogResult | null>(() => cache.get(key)?.data || initialResult || null)
   const [loading, setLoading] = useState(!initialResult && !cache.get(key)), [error, setError] = useState(''), [reload, setReload] = useState(0)
   const [filterOpen, setFilterOpen] = useState(false), [draft, setDraft] = useState(state), [brandSearch, setBrandSearch] = useState('')
@@ -34,6 +36,7 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
     const query = catalogParams(next, search).toString()
     const href = pathname + (query ? '?' + query : '')
     restore.current = false
+    backgroundRefresh.current = false
     if (href !== location.pathname + location.search) window.history[replace ? 'replaceState' : 'pushState'](null, '', href)
     if (!replace) root.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
   }
@@ -48,7 +51,11 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
   useEffect(() => {
     const update = () => setHistory(readDiscoveryHistory())
     const back = () => { restore.current = true }
-    const refresh = () => { if (document.visibilityState === 'visible') setReload(n => n + 1) }
+    // Focus and visibility fire together; one silent refresh per 30s is enough.
+    const refresh = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - touched.current < 30_000) return
+      touched.current = Date.now(); backgroundRefresh.current = true; setReload(n => n + 1)
+    }
     update(); window.addEventListener('storefront:history', update); window.addEventListener('popstate', back)
     window.addEventListener('focus', refresh); document.addEventListener('visibilitychange', refresh)
     return () => { window.removeEventListener('storefront:history', update); window.removeEventListener('popstate', back); window.removeEventListener('focus', refresh); document.removeEventListener('visibilitychange', refresh) }
@@ -58,13 +65,23 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
     let current = true, timer: ReturnType<typeof setTimeout> | undefined
     const currentState = JSON.parse(stateJson) as CatalogState
     const currentScope = JSON.parse(scopeJson) as CatalogScope
-    setError('')
+    const background = backgroundRefresh.current
+    if (seed.current.result !== initialResult) seed.current = { key, result: initialResult }
     const restorePosition = () => {
       if (restore.current) requestAnimationFrame(() => { if (current) restoreBrowseScroll(pathname + location.search) })
     }
-    const cached = cache.get(key) || (key === initialKey.current && initialResult ? { data: initialResult, expires: Math.min(initialResult.validUntil, Date.now() + 30_000) } : undefined)
-    setResult(cached?.data || null)
-    setLoading(true)
+    const seeded = seed.current.key === key && seed.current.result
+    const cached = cache.get(key) || (seeded ? { data: seed.current.result!, expires: Math.min(seed.current.result!.validUntil, Date.now() + 30_000) } : undefined)
+    setError('')
+    if (cached && !background && cached.expires > Date.now()) {
+      cache.set(key, cached)
+      setResult(cached.data); setLoading(false); restorePosition()
+      timer = setTimeout(() => { backgroundRefresh.current = true; setReload(n => n + 1) }, Math.max(1000, cached.expires - Date.now()))
+    } else {
+      // Stale results stay on screen during a silent refresh; the spinner only replaces a missing result.
+      if (cached) { setResult(cached.data); setLoading(false) } else { setResult(null); setLoading(true) }
+      void load()
+    }
     async function load() {
       try {
         const requestParams = catalogParams(currentState, search)
@@ -78,19 +95,17 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         if (!current) return
         if (cache.size >= 12) cache.delete(cache.keys().next().value!)
         cache.set(key, { data, expires: Math.min(Date.now() + 30_000, data.validUntil) })
+        touched.current = Date.now()
         setResult(data); setLoading(false); restorePosition()
-        discoveryEvent('results', { query: currentState.q, total: data.total })
-        timer = setTimeout(() => { if (document.visibilityState === 'visible') setReload(n => n + 1) }, Math.max(1000, data.validUntil - Date.now()))
+        if (!background) discoveryEvent('results', { query: currentState.q, total: data.total })
+        timer = setTimeout(() => { backgroundRefresh.current = true; setReload(n => n + 1) }, Math.max(1000, data.validUntil - Date.now()))
       } catch {
         if (!current || controller.signal.aborted) return
+        // A failed silent refresh keeps the visible results and retries later.
+        if (background && cached) { setLoading(false); timer = setTimeout(() => { backgroundRefresh.current = true; setReload(n => n + 1) }, 30_000); return }
         setResult(null); setLoading(false); setError('Products could not be loaded. Check your connection and retry.')
       }
     }
-    if (cached && cached.expires > Date.now() && reload === 0) {
-      cache.set(key, cached)
-      setLoading(false); restorePosition()
-      timer = setTimeout(() => setReload(n => n + 1), Math.max(1000, cached.expires - Date.now()))
-    } else void load()
     return () => { current = false; controller.abort(); if (timer) clearTimeout(timer) }
   }, [key, stateJson, scopeJson, search, pathname, reload, initialResult])
   const updateFilter = (name: 'brands' | 'categories', value: string) => setDraft(previous => ({ ...previous,
@@ -152,11 +167,11 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
       {state.inStock && <button className="min-h-9 rounded-full border border-[#fc2779]/30 bg-[#fc2779]/10 px-3 text-[11px] font-medium text-[#fc2779]" aria-label="Remove stock filter" onClick={() => navigate({ ...state, inStock: false })}>In stock ×</button>}
       <button className="min-h-9 px-3 text-sm font-semibold text-slate-600 underline" onClick={() => navigate(clearFilters(state))}>Clear all</button>
     </div>}
-    {error ? <div role="alert" className="mx-auto max-w-xl px-4 py-12 text-center"><p className="text-slate-700">{error}</p><button className="mt-4 min-h-11 rounded-xl border border-slate-300 px-5 text-sm font-semibold" onClick={() => setReload(n => n + 1)}>Retry</button></div>
+    {error ? <div role="alert" className="mx-auto max-w-xl px-4 py-12 text-center"><p className="text-slate-700">{error}</p><button className="mt-4 min-h-11 rounded-xl border border-slate-300 px-5 text-sm font-semibold" onClick={() => { backgroundRefresh.current = false; setReload(n => n + 1) }}>Retry</button></div>
       : idle ? <>
         {text.length === 1 && <p role="status" className="px-4 pt-3 text-sm text-gray-400">Keep typing. Enter at least two characters.</p>}
         <SearchLanding history={history} categories={result?.facets.categories || []} onClear={() => clearDiscoveryHistory('searches')} onSearch={term => { setText(term); rememberSearch(term); navigate({ ...state, q: term }) }} />
-      </> : loading || pendingText ? <div role="status" className="flex items-center justify-center gap-2 px-4 py-16 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" />Loading products…</div>
+      </>       : (loading || pendingText) && !result ? <div role="status" className="flex items-center justify-center gap-2 px-4 py-16 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" />Loading products…</div>
       : result?.total === 0 ? <div className="px-4 py-16 text-center"><h2 className="text-lg font-semibold">No matches found</h2><p className="mt-2 text-sm text-slate-600">Try a product name, brand or shade, or remove a filter.</p>{count > 0 && <button className="mt-4 min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold" onClick={() => navigate(clearFilters(state))}>Clear filters</button>}</div>
       : <div className={search || collection ? "w-full py-0" : presentation === 'editorial' ? "py-4" : "container mx-auto px-4 py-8"} onClickCapture={event => {
         const anchor = (event.target as HTMLElement).closest('a[href^="/products/"]')

@@ -13,9 +13,11 @@ export async function CollectionListing({ slug, section, searchParams }: {
   if (error) throw new Error('This collection could not be loaded. Please retry.')
   if (!category) notFound()
   const parent = category.parent as unknown as { id: string; name: string; slug: string } | null
-  const { data: navigation } = await db.from('categories').select('id,name,slug,image_url').eq('is_active', true)
-    .eq('parent_id', category.parent_id || category.id).order('name')
-  const concerns = slug === 'skincare' ? (await db.from('concerns').select('id,name,slug,image_url').order('name')).data || [] : []
+  const [{ data: navigation }, concernResult] = await Promise.all([
+    db.from('categories').select('id,name,slug,image_url').eq('is_active', true).eq('parent_id', category.parent_id || category.id).order('name'),
+    slug === 'skincare' ? db.from('concerns').select('id,name,slug,image_url').order('name') : Promise.resolve({ data: [] }),
+  ])
+  const concerns = concernResult.data || []
   const thumbnails = new Map<string, string>()
   if (navigation?.length && ['category', 'categories'].includes(section)) {
     const { data } = await db.from('product_categories').select('category_id,products!inner(thumbnail_url,status)')

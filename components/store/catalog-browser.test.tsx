@@ -84,6 +84,16 @@ it('rejects an older response after a new query and records searches only on com
   expect(host).toHaveTextContent('Foundation'); expect(host).not.toHaveTextContent('Old lipstick')
   expect(localStorage.getItem('tms:searches:v1')).toBeNull()
 })
+it('refreshes in the background without replacing visible results with the loader', async () => {
+  await render(); expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  let release!: (value: unknown) => void
+  mocks.fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  await act(async () => vi.advanceTimersByTimeAsync(61_000))
+  expect(mocks.fetch).toHaveBeenCalledTimes(2)
+  expect(host).not.toHaveTextContent('Loading products')
+  expect(host.querySelectorAll('a[href^="/products/"]')).toHaveLength(50)
+  await act(async () => release({ ok: true, json: async () => data() }))
+})
 it('renders legacy search/product history safely on an empty search page', async () => {
   window.history.replaceState(null, '', '/search')
   localStorage.setItem('recent_searches', JSON.stringify(['lipstick', { ...product, thumbnail_url: null }, {}]))
