@@ -1,6 +1,7 @@
 import Link from "next/link"
+import Image from "next/image"
 import { createClient } from "@/utils/supabase/server"
-import { User, Search } from "lucide-react"
+import { User, Search, ChevronRight } from "lucide-react"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -15,6 +16,7 @@ import { Suspense } from "react"
 import { StoreMenu, StorePrimaryLinks } from "./store-menu"
 import { HeaderScroll } from "./header-scroll"
 import { WishlistCounter } from "../wishlist-counter"
+import { MobileHomeSearch, MobileSearchLink } from "./mobile-search"
 
 export default async function Navbar() {
     let user: any = null
@@ -37,9 +39,14 @@ export default async function Navbar() {
     }
 
     let initialWishlistCount = 0
+    let displayName = ""
     if (user && supabase) {
-        const { count } = await supabase.from('wishlist').select('*', { count: 'exact', head: true }).eq('user_id', user.id)
-        initialWishlistCount = count || 0
+        const [wishlistResult, profileResult] = await Promise.all([
+            supabase.from('wishlist').select('*', { count: 'exact', head: true }).eq('user_id', user.id),
+            supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle(),
+        ])
+        initialWishlistCount = wishlistResult.count || 0
+        displayName = (profileResult.data?.full_name || user.user_metadata?.full_name || user.user_metadata?.name || "").trim().split(/\s+/)[0]
     }
 
     return (
@@ -53,8 +60,22 @@ export default async function Navbar() {
                             <StorePrimaryLinks />
                         </div>
 
-                        {/* Logo — left on mobile, centered on desktop */}
-                        <div className="flex-shrink-0 md:justify-self-center md:px-2">
+                        {/* Mobile: monogram + account greeting */}
+                        <div className="flex flex-1 min-w-0 items-center gap-2 md:hidden">
+                            <Link href="/" aria-label="THE MAKEUP STORE home" className="shrink-0">
+                                <Image src="/app-icon.svg" alt="" width={48} height={48} className="h-12 w-12 object-contain" />
+                            </Link>
+                            <Link href={user ? "/profile" : "/login"} aria-label={user ? `Hello, ${displayName || "Account"}. Open your profile` : "Hello, Login or Sign up"} className="min-w-0 py-1">
+                                <span className="block text-[10px] leading-none text-black/55">Hello,</span>
+                                <span className="mt-1 flex items-center gap-0.5 text-[13px] font-semibold leading-none text-black">
+                                    <span className="truncate">{user ? displayName || "Account" : "Login / Sign up"}</span>
+                                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-black/45" strokeWidth={1.5} />
+                                </span>
+                            </Link>
+                        </div>
+
+                        {/* Desktop logo */}
+                        <div className="hidden md:block md:justify-self-center md:px-2">
                             <Link href="/" data-store-logo className="flex flex-col md:items-center gap-0 md:gap-0">
                                 <span className="text-xs min-[375px]:text-base md:text-2xl font-daciana font-bold tracking-[0.1em] md:tracking-[0.2em] leading-none text-black md:text-charcoal uppercase">THE MAKEUP STORE</span>
                                 <span className="text-[9px] md:text-[7px] font-bold tracking-[0.3em] md:tracking-[0.5em] text-black/50 md:text-primary uppercase mt-0.5 md:mt-2 md:opacity-80">WANGKHEI</span>
@@ -62,20 +83,21 @@ export default async function Navbar() {
                         </div>
 
                         {/* Actions */}
-                        <div className="flex flex-1 items-center justify-end gap-1 md:gap-4 min-w-0">
+                        <div className="flex shrink-0 items-center justify-end gap-1 md:gap-4 min-w-0 md:flex-1">
                             {/* Desktop search */}
                             <div className="hidden xl:block xl:w-52 min-[1400px]:w-64">
                                 <Suspense fallback={<Link href="/search" className="flex min-h-11 items-center text-sm text-slate-600">Search products</Link>}><NavSearch key="desktop-search" /></Suspense>
                             </div>
 
                             <div className="flex items-center gap-0 min-[375px]:gap-2 md:gap-3 shrink-0">
-                                {/* Mobile: Search icon → /search */}
+                                {/* Mobile: homepage uses the large search bar below */}
+                                <MobileSearchLink />
                                 <Link
                                     href="/search"
                                     aria-label="Search products"
-                                    className="flex h-10 w-10 items-center justify-center xl:hidden hover:text-primary transition-colors"
+                                    className="hidden h-10 w-10 items-center justify-center md:flex xl:hidden hover:text-primary transition-colors"
                                 >
-                                    <Search className="w-5 h-5 text-black md:text-charcoal" strokeWidth={1.5} />
+                                    <Search className="w-5 h-5 text-charcoal" strokeWidth={1.5} />
                                 </Link>
 
                                 <div className="md:hidden [&_svg]:text-black">
@@ -120,6 +142,7 @@ export default async function Navbar() {
                             </div>
                         </div>
                     </div>
+                    <MobileHomeSearch />
                 </div>
             </header>
         </HeaderScroll>

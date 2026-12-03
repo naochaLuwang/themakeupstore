@@ -24,8 +24,7 @@ import { createClient } from "@/utils/supabase/client"
 import { AddressForm } from "@/components/store/address-form"
 import { Button } from "@/components/ui/button"
 
-const FREE_SHIPPING_THRESHOLD = 3000
-import { FREE_SHIPPING_PINCODES } from "@/lib/cart-constants"
+import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 
 interface CheckoutClientProps {
     profile: any
@@ -177,7 +176,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             : !checkingOffers && !offerError ? reviewTotalRef.current : null
         if (target && !target.disabled) { target.focus(); correctionFocus.current = false }
     }, [items, hasStockProblems, hasPaidItems, checkingOffers, offerError, loading, reviewRequired])
-    const isFreeShipping = currentSubtotal >= FREE_SHIPPING_THRESHOLD && selectedShippingId && FREE_SHIPPING_PINCODES.includes(selectedAddress?.pincode)
+    const isFreeShipping = currentSubtotal >= FREE_SHIPPING_THRESHOLD && selectedShippingId
 
     const handleAddressAdded = (newAddr: any) => {
         setSavedAddresses((prev: any) => [newAddr, ...prev])
@@ -844,7 +843,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                         </span>
                                         {shippingPrice > 0 && currentSubtotal < FREE_SHIPPING_THRESHOLD && (
                                             <p className="text-[10px] font-semibold text-pink-500 mt-0.5">
-                                                Free shipping on selected pincodes
+                                                Free shipping above ₹2,999
                                             </p>
                                         )}
                                     </div>

@@ -98,7 +98,7 @@ export function HomeDesktop({ banner, categories, products, forever52Products, p
         <div className="flex items-center justify-center gap-3">
           <Truck className="w-5 h-5 text-[#fc2779]" />
           <p className="text-[#fc2779] font-bold text-sm tracking-wide">
-            FREE SHIPPING ABOVE ₹2999 — IMPHAL EAST & WEST
+            FREE SHIPPING ABOVE ₹2999
           </p>
         </div>
       </div>
@@ -329,29 +329,33 @@ export function HomeDesktop({ banner, categories, products, forever52Products, p
               <div>
                 <p className="text-xs font-light text-[#fc2779] uppercase tracking-wider mb-2">GET THE APP</p>
                 <h2 className="text-4xl font-light tracking-tight text-slate-900 mb-3">THE MAKEUP STORE</h2>
-                <div className="flex items-center gap-2 mb-2">
-                  <div className="flex">
-                    {[1,2,3,4].map(i => (
-                      <svg key={i} className="w-5 h-5 text-amber-400" viewBox="0 0 24 24" fill="currentColor">
-                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
-                      </svg>
-                    ))}
-                  </div>
-                  <span className="text-sm font-bold text-slate-800">4.8</span>
-                  <span className="text-sm text-slate-400">(120+ reviews)</span>
-                </div>
                 <p className="text-sm text-slate-500 max-w-md">Shop authentic makeup & beauty products on the go.</p>
-                <a
-                  href="https://play.google.com/store/apps/details?id=com.themakeupstorewangkhei.twa"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-3 bg-[#fc2779] text-white px-8 py-4 rounded-full text-sm font-black uppercase tracking-wider hover:bg-[#e01567] transition-all shadow-lg hover:shadow-xl mt-6"
-                >
-                  <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M3 20.5v-17c0-.59.34-1.11.84-1.35L13.69 12l-9.85 9.85c-.5-.24-.84-.76-.84-1.35zm13.81-5.67l2.96 2.96c.5.5.5 1.3 0 1.8l-2.96 2.96-3.54-3.54 3.54-3.54zM5.12 3.62l9.54 9.54-3.54 3.54L3 8.58l2.12-2.12c.48-.48 1.26-.48 1.74 0l.26.26z"/>
-                  </svg>
-                  GET IT ON GOOGLE PLAY
-                </a>
+                <div className="flex flex-wrap gap-3 mt-6">
+                  <a
+                    href="https://play.google.com/store/apps/details?id=com.themakeupstorewangkhei.twa"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Get THE MAKEUP STORE on Google Play"
+                    className="inline-flex items-center gap-3 bg-[#fc2779] text-white px-8 py-4 rounded-full text-sm font-black uppercase tracking-wider hover:bg-[#e01567] transition-all shadow-lg hover:shadow-xl"
+                  >
+                    <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M3 20.5v-17c0-.59.34-1.11.84-1.35L13.69 12l-9.85 9.85c-.5-.24-.84-.76-.84-1.35zm13.81-5.67l2.96 2.96c.5.5.5 1.3 0 1.8l-2.96 2.96-3.54-3.54 3.54-3.54zM5.12 3.62l9.54 9.54-3.54 3.54L3 8.58l2.12-2.12c.48-.48 1.26-.48 1.74 0l.26.26z"/>
+                    </svg>
+                    GET IT ON GOOGLE PLAY
+                  </a>
+                  <a
+                    href="https://apps.apple.com/in/app/the-makeup-store/id6807716530"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Download THE MAKEUP STORE on the App Store"
+                    className="inline-flex items-center gap-3 bg-slate-950 text-white px-8 py-4 rounded-full text-sm font-black uppercase tracking-wider hover:bg-slate-800 transition-all shadow-lg hover:shadow-xl"
+                  >
+                    <svg className="w-6 h-6" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.47-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.53 4.08ZM12.03 7.25C11.88 5.02 13.69 3.18 15.77 3c.29 2.58-2.34 4.5-3.74 4.25Z"/>
+                    </svg>
+                    DOWNLOAD ON THE APP STORE
+                  </a>
+                </div>
               </div>
             </div>
 

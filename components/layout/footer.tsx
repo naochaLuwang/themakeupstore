@@ -4,7 +4,7 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 import { createClient } from "@/utils/supabase/client"
 import {
-    Lock, Instagram, Facebook, MessageCircle, MapPin
+    Lock, Instagram, Facebook, MessageCircle, MapPin, ArrowUpRight
 } from "lucide-react"
 
 export function Footer() {
@@ -31,106 +31,107 @@ export function Footer() {
             <div className="max-w-[1600px] mx-auto px-16 pt-16 pb-8">
 
                 {/* DESKTOP (xl+) */}
-                <div className="hidden xl:grid grid-cols-5 gap-12 mb-14">
-                    {/* Brand */}
-                    <div className="col-span-1">
-                        <Link href="/" className="inline-flex flex-col">
-                            <span className="text-lg font-black tracking-[0.1em] leading-none text-slate-900">
-                                THE MAKEUP STORE
-                            </span>
-                            <span className="text-[7px] font-bold tracking-[0.3em] text-slate-300 uppercase mt-1">
-                                WANGKHEI
-                            </span>
-                        </Link>
-                        <p className="text-slate-400 text-[13px] leading-relaxed mt-4">
-                            Luxury Makeup, Skin Care from the worlds most coveted brand
-                        </p>
-                        <div className="flex items-center gap-3 mt-6">
-                            <a href="https://www.instagram.com/the_makeup_store.wangkhei/" target="_blank" rel="noopener noreferrer" className="w-9 h-9 rounded-full bg-slate-50 flex items-center justify-center text-slate-400 hover:bg-[#fc2779]/5 hover:text-[#fc2779] transition-all">
-                                <Instagram className="w-4 h-4" />
+                <div className="hidden xl:block">
+                    <div className="bg-[#FFF8F0] px-10 py-10 flex items-center justify-between gap-16">
+                        <div>
+                            <Link href="/" className="inline-flex flex-col">
+                                <span className="text-2xl font-black tracking-[0.1em] leading-none text-slate-900">
+                                    THE MAKEUP STORE
+                                </span>
+                                <span className="text-[8px] font-bold tracking-[0.3em] text-slate-400 uppercase mt-2">
+                                    WANGKHEI · IMPHAL
+                                </span>
+                            </Link>
+                            <p className="text-slate-600 text-sm leading-relaxed mt-4">
+                                Authentic beauty, curated in Imphal.
+                            </p>
+                        </div>
+                        <div className="flex flex-col items-end shrink-0">
+                            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-slate-500">Need help?</p>
+                            <a href="https://wa.me/8794833630" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#fc2779] px-6 py-3 mt-3 text-sm font-bold text-white hover:bg-[#e01567] transition-colors">
+                                WhatsApp us <ArrowUpRight className="w-4 h-4" />
                             </a>
-                            <a href="https://wa.me/8794833630" target="_blank" rel="noopener noreferrer" className="w-9 h-9 rounded-full bg-slate-50 flex items-center justify-center text-slate-400 hover:bg-[#25D366]/5 hover:text-[#25D366] transition-all">
-                                <MessageCircle className="w-4 h-4" />
-                            </a>
-                            <a href="https://facebook.com/" target="_blank" rel="noopener noreferrer" className="w-9 h-9 rounded-full bg-slate-50 flex items-center justify-center text-slate-400 hover:bg-[#1877F2]/5 hover:text-[#1877F2] transition-all">
-                                <Facebook className="w-4 h-4" />
-                            </a>
+                            <div className="flex items-center gap-3 mt-6">
+                                <span className="text-xs text-slate-500">Follow us</span>
+                                <a href="https://www.instagram.com/the_makeup_store.wangkhei/" target="_blank" rel="noopener noreferrer" aria-label="Follow THE MAKEUP STORE on Instagram" className="w-10 h-10 rounded-full bg-white flex items-center justify-center text-slate-500 hover:text-[#fc2779] transition-colors">
+                                    <Instagram className="w-4 h-4" />
+                                </a>
+                            </div>
                         </div>
                     </div>
 
-                    {/* Shop */}
-                    <div>
-                        <h4 className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 mb-5">Shop</h4>
-                        <ul className="space-y-3">
-                            {[
-                                { label: "All Products", href: "/shop" },
-                                { label: "New Arrivals", href: "/new-arrivals" },
-                                { label: "Brands", href: "/brands" },
-                                { label: "Best Sellers", href: "/shop" },
-                                { label: "Offers", href: "/offers" },
-                            ].map((item) => (
-                                <li key={item.label}>
-                                    <Link href={item.href} className="text-[13px] text-slate-400 hover:text-[#fc2779] transition-colors">{item.label}</Link>
-                                </li>
-                            ))}
-                        </ul>
+                    <div className="grid grid-cols-4 gap-12 py-12 border-b border-slate-100">
+                        <div>
+                            <h4 className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-900 mb-5">Shop</h4>
+                            <ul className="space-y-3.5">
+                                {[
+                                    { label: "All Products", href: "/shop" },
+                                    { label: "New Arrivals", href: "/new-arrivals" },
+                                    { label: "Brands", href: "/brands" },
+                                    { label: "Offers", href: "/offers" },
+                                ].map((item) => (
+                                    <li key={item.label}>
+                                        <Link href={item.href} className="text-sm text-slate-500 hover:text-[#fc2779] transition-colors">{item.label}</Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-900 mb-5">Categories</h4>
+                            <ul className="space-y-3.5">
+                                {[
+                                    { label: "Lips", href: "/categories/lips" },
+                                    { label: "Face", href: "/categories/face" },
+                                    { label: "Eyes", href: "/categories/eyes" },
+                                    { label: "Skincare", href: "/categories/skincare" },
+                                    { label: "Accessories", href: "/categories/accessories" },
+                                ].map((item) => (
+                                    <li key={item.label}>
+                                        <Link href={item.href} className="text-sm text-slate-500 hover:text-[#fc2779] transition-colors">{item.label}</Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-900 mb-5">Support</h4>
+                            <ul className="space-y-3.5">
+                                {[
+                                    { label: "Contact Us", href: "/contact" },
+                                    { label: "Order Support", href: "/contact" },
+                                    { label: "Rewards", href: "/rewards" },
+                                    { label: "Careers", href: "/careers" },
+                                    { label: "Return Policy", href: "/legal/return_policy" },
+                                ].map((item) => (
+                                    <li key={item.label}>
+                                        <Link href={item.href} className="text-sm text-slate-500 hover:text-[#fc2779] transition-colors">{item.label}</Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                        <div>
+                            <h4 className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-900 mb-5">Visit Us</h4>
+                            <div className="flex items-start gap-3">
+                                <MapPin className="w-4 h-4 text-[#fc2779] shrink-0 mt-1" />
+                                <p className="text-sm text-slate-500 leading-7">
+                                    Michael Plaza 1st Floor,<br />Wangkhei Angom Leikai,<br />Imphal
+                                </p>
+                            </div>
+                        </div>
                     </div>
 
-                    {/* Categories */}
-                    <div>
-                        <h4 className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 mb-5">Categories</h4>
-                        <ul className="space-y-3">
-                            {[
-                                { label: "Lips", href: "/categories/lips" },
-                                { label: "Face", href: "/categories/face" },
-                                { label: "Eyes", href: "/categories/eyes" },
-                                { label: "Skincare", href: "/categories/skincare" },
-                                { label: "Accessories", href: "/categories/accessories" },
-                            ].map((item) => (
-                                <li key={item.label}>
-                                    <Link href={item.href} className="text-[13px] text-slate-400 hover:text-[#fc2779] transition-colors">{item.label}</Link>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    {/* Help */}
-                    <div>
-                        <h4 className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 mb-5">Help</h4>
-                        <ul className="space-y-3">
-                            {[
-                                { label: "Contact Us", href: "/contact" },
-                                { label: "Track Order", href: "/contact" },
-                                { label: "Rewards", href: "/rewards" },
-                                { label: "Careers", href: "/careers" },
-                                { label: "Return Policy", href: "/legal/return_policy" },
-                            ].map((item) => (
-                                <li key={item.label}>
-                                    <Link href={item.href} className="text-[13px] text-slate-400 hover:text-[#fc2779] transition-colors">{item.label}</Link>
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
-
-                    {/* Legal */}
-                    <div>
-                        <h4 className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 mb-5">Legal</h4>
-                        <ul className="space-y-3">
-                            {[
-                                { label: "Terms of Use", href: "/legal/terms_and_conditions" },
-                                { label: "Privacy Policy", href: "/legal/privacy_policy" },
-                                { label: "Disclaimer", href: "/legal/terms_and_conditions" },
-                            ].map((item) => (
-                                <li key={item.label}>
-                                    <Link href={item.href} className="text-[13px] text-slate-400 hover:text-[#fc2779] transition-colors">{item.label}</Link>
-                                </li>
-                            ))}
-                        </ul>
-                        <div className="mt-6">
-                            <h4 className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 mb-2">Visit Us</h4>
-                            <p className="text-[12px] text-slate-400 leading-relaxed">
-                                Michael Plaza 1st Floor,<br />Wangkhei Angom Leikai, Imphal
-                            </p>
+                    <div className="pt-6 flex items-center justify-between gap-6">
+                        <p className="text-[10px] text-slate-400 uppercase tracking-[0.15em]">
+                            © 2026 THE MAKEUP STORE WANGKHEI
+                        </p>
+                        <div className="flex items-center gap-6">
+                            <Link href="/legal/privacy_policy" className="text-xs text-slate-500 hover:text-[#fc2779] transition-colors">Privacy</Link>
+                            <Link href="/legal/terms_and_conditions" className="text-xs text-slate-500 hover:text-[#fc2779] transition-colors">Terms</Link>
+                            <Link href="/legal/terms_and_conditions" className="text-xs text-slate-500 hover:text-[#fc2779] transition-colors">Disclaimer</Link>
+                            {isAdmin && (
+                                <Link href="/admin" className="inline-flex items-center gap-1.5 px-4 py-2 bg-slate-50 border border-slate-100 text-slate-500 rounded-full text-[10px] font-bold uppercase tracking-widest hover:bg-[#fc2779]/5 hover:border-[#fc2779]/20 hover:text-[#fc2779] transition-all">
+                                    <Lock className="w-3 h-3" /> Staff
+                                </Link>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -188,7 +189,7 @@ export function Footer() {
                 </div>
 
                 {/* Bottom Bar */}
-                <div className="border-t border-slate-100 pt-6 mt-6 flex flex-col md:flex-row items-center justify-between gap-3">
+                <div className="border-t border-slate-100 pt-6 mt-6 flex flex-col md:flex-row items-center justify-between gap-3 xl:hidden">
                     <p className="text-[10px] text-slate-300 uppercase tracking-[0.15em]">
                         © 2026 THE MAKEUP STORE WANGKHEI
                     </p>

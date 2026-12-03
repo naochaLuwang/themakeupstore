@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { FREE_SHIPPING_PINCODES, FREE_SHIPPING_THRESHOLD } from '@/lib/cart-constants'
+import { FREE_SHIPPING_THRESHOLD } from '@/lib/cart-constants'
 import { merchandiseQuote, monetaryAmount, uuidPattern } from '@/lib/cart-quote'
 import { activeOffer, couponOfferMessage, roundMoney } from '@/lib/promotion-engine'
 import type { CouponDefinition } from '@/lib/order-edit'
@@ -37,7 +37,7 @@ export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems
   if (shippingError || !shipping || !shipping.is_active) throw new Error('Shipping option is no longer available')
   const { data: zone, error: zoneError } = await db.from('shipping_zones').select('pincode').eq('id', shipping.zone_id).single()
   if (zoneError || !zone || String(zone.pincode) !== String(input.pincode)) throw new Error('Shipping option does not match your delivery address')
-  const shippingPrice = subtotal >= FREE_SHIPPING_THRESHOLD && FREE_SHIPPING_PINCODES.includes(input.pincode) ? 0 : monetaryAmount(shipping.price)
+  const shippingPrice = subtotal >= FREE_SHIPPING_THRESHOLD ? 0 : monetaryAmount(shipping.price)
   const beforeBalances = Math.max(0, roundMoney(subtotal - promoDiscount - merchandise.bxgyDiscount + shippingPrice))
   let giftCardDiscount = 0
   if (input.giftCardCode) {

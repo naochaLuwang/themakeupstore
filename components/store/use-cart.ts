@@ -7,7 +7,7 @@ import { paidCartKey } from '@/lib/cart-key';
 import type { merchandiseQuote } from '@/lib/cart-quote';
 import { lineSubtotal, type PriceGroup } from '@/lib/line-pricing';
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview';
-import { FREE_SHIPPING_THRESHOLD, FREE_SHIPPING_PINCODES } from '@/lib/cart-constants';
+import { FREE_SHIPPING_THRESHOLD } from '@/lib/cart-constants';
 import { cartStockIssue, type CartStockUpdate } from '@/lib/cart-stock';
 
 export interface CartItem {
@@ -196,16 +196,10 @@ export const useCart = create<CartStore>()(
                     .reduce((acc, item) => acc + lineSubtotal(item), 0));
             },
 
-            pincodeQualifiesForFree: (pincode: string) => {
-                return FREE_SHIPPING_PINCODES.includes(pincode)
-            },
-
             // This handles the new object-based logic
             setShippingMethod: (method) => {
                 const subtotal = get().getSubtotal();
-                const pincode = get().shippingPincode;
-                const pincodeOk = FREE_SHIPPING_PINCODES.includes(pincode)
-                const isFree = subtotal >= FREE_SHIPPING_THRESHOLD && subtotal > 0 && pincodeOk;
+                const isFree = subtotal >= FREE_SHIPPING_THRESHOLD && subtotal > 0;
 
                 set({
                     selectedShippingId: method.id,
@@ -219,9 +213,7 @@ export const useCart = create<CartStore>()(
             // This fixes the Type Error by providing the function your component is looking for
             setSelectedShipping: (id, price, label) => {
                 const subtotal = get().getSubtotal();
-                const pincode = get().shippingPincode;
-                const pincodeOk = FREE_SHIPPING_PINCODES.includes(pincode)
-                const isFree = subtotal >= FREE_SHIPPING_THRESHOLD && subtotal > 0 && pincodeOk;
+                const isFree = subtotal >= FREE_SHIPPING_THRESHOLD && subtotal > 0;
 
                 set({
                     selectedShippingId: id,
@@ -232,11 +224,10 @@ export const useCart = create<CartStore>()(
             },
 
             autoCalculateShipping: () => {
-                const { selectedShippingId, baseShippingPrice, shippingPincode } = get();
+                const { selectedShippingId, baseShippingPrice } = get();
                 if (!selectedShippingId) return;
 
-                const pincodeOk = FREE_SHIPPING_PINCODES.includes(shippingPincode)
-                const isFree = get().getSubtotal() >= FREE_SHIPPING_THRESHOLD && pincodeOk;
+                const isFree = get().getSubtotal() >= FREE_SHIPPING_THRESHOLD;
 
                 set({
                     shippingPrice: isFree ? 0 : baseShippingPrice

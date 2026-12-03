@@ -79,3 +79,12 @@ it('keeps unavailable quantities visible while clearing gifts and stale offer di
  useCart.getState().setOfferCatalog(catalog())
  expect(useCart.getState().getBXGYTotalDiscount()).toBe(0)
 })
+it('grants free delivery at the threshold for every pincode and restores the rate below it',()=>{
+ useCart.setState({items:[{...item,price:300,mrp:300,originalPrice:300,quantity:10}],shippingPincode:'795008'})
+ useCart.getState().setShippingMethod({id:'delivery',name:'Standard',price:40})
+ expect(useCart.getState().shippingPrice).toBe(0)
+ useCart.getState().setShippingPincode('795149')
+ expect(useCart.getState().shippingPrice).toBe(0)
+ useCart.getState().updateQuantity('v',9)
+ expect(useCart.getState().shippingPrice).toBe(40)
+})

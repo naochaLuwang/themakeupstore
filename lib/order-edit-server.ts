@@ -4,7 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { variantFlashPricing, type FlashSaleRow } from '@/lib/flash-sale-helper'
 import { loadPromotionDefinitions, loadPromotionSnapshot } from '@/lib/promotion-data'
 import { activeOffer } from '@/lib/promotion-engine'
-import { FREE_SHIPPING_PINCODES, FREE_SHIPPING_THRESHOLD } from '@/lib/cart-constants'
+import { FREE_SHIPPING_THRESHOLD } from '@/lib/cart-constants'
 import {
   editBlockReason,
   priceOrderEdit,
@@ -223,9 +223,8 @@ export async function calculateOrderEdit(db: SupabaseClient, input: EditRequest)
   snapshot.expiresAt = Math.min(snapshot.expiresAt, ...flashDates)
   let quote = priceOrderEdit(order, input, { items, snapshot, coupon, shippingPrice, warnings })
   if (order.order_type !== 'pickup' && shippingMethod) {
-    const pin = String(order.shipping_address?.pincode || '')
     shippingPrice =
-      quote.subtotal >= FREE_SHIPPING_THRESHOLD && FREE_SHIPPING_PINCODES.includes(pin)
+      quote.subtotal >= FREE_SHIPPING_THRESHOLD
         ? 0
         : Number(shippingMethod.price)
     quote = priceOrderEdit(order, input, { items, snapshot, coupon, shippingPrice, warnings })

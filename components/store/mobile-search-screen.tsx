@@ -33,8 +33,8 @@ export function SearchLanding({ history, categories, onSearch, onClear }: {
     </div>}
     {brands.length > 0 && <div className="pt-4">
       <h2 className="mb-3 px-4 text-base font-light text-gray-700">ICONIC BEAUTY BRANDS</h2>
-      {[brands.slice(0, midpoint), brands.slice(midpoint)].map((row, index) => <div key={index} className="mb-2 flex gap-2 overflow-x-auto px-4 last:mb-0 no-scrollbar">{row.map(brand => <Link key={brand.id} href={'/exclusive/' + brand.slug} aria-label={'Shop ' + brand.name} className="relative flex h-10 min-w-[100px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-gray-200 bg-white px-3 shadow-sm">
-        {brand.image_url ? <Image src={brand.image_url} alt={brand.name} fill sizes="120px" className="object-cover" /> : <span className="text-xs font-semibold text-gray-500">{brand.name}</span>}
+      {[brands.slice(0, midpoint), brands.slice(midpoint)].map((row, index) => <div key={index} className="mb-3 flex gap-3 overflow-x-auto px-4 last:mb-0 no-scrollbar">{row.map(brand => <Link key={brand.id} href={'/exclusive/' + brand.slug} aria-label={'Shop ' + brand.name} className="relative flex h-14 min-w-[136px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-gray-200 bg-white px-3 shadow-sm">
+        {brand.image_url ? <Image src={brand.image_url} alt={brand.name} fill sizes="136px" className="object-contain p-1.5" /> : <span className="text-xs font-semibold text-gray-500">{brand.name}</span>}
       </Link>)}</div>)}
     </div>}
     {history.products.length > 0 && <div className="px-4 pt-6"><h2 className="mb-3 text-base font-light text-gray-700">Recently viewed</h2><div className="flex gap-3 overflow-x-auto no-scrollbar">{history.products.map(product => <Link key={product.id} href={'/products/' + product.id} className="flex w-28 shrink-0 flex-col gap-2 text-xs text-gray-600">

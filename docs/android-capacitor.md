@@ -4,7 +4,7 @@ Android continues to load `https://themakeupstorewangkhei.com`. This release har
 
 ## Android packaging
 
-- Core, CLI and Android use Capacitor 8.5.1. The existing app ID and signing key are retained. Android version is 1.2.1, code 8; confirm the code exceeds the latest Play Console release before uploading.
+- Core, CLI and Android use Capacitor 8.5.1. The existing app ID and signing key are retained. The current Android version is **1.2.2, code 9**; confirm the code exceeds the latest Play Console release before uploading.
 - Android source is no longer excluded from Git. Build/cache folders, copied assets, local SDK paths, private signing configuration and `google-services.json` remain ignored.
 - `native/android` contains a minimal local startup/recovery page and stylesheet. No Next.js server artifacts are copied into Android.
 - `npm run cap:sync` and `npm run cap:build` sync Android only. `npm run cap:debug` builds the debug APK, `npm run cap:release` builds the signed release AAB, and `npm run cap:test` runs Android unit tests. These commands do not build or delete `.next` output and never sync iOS.
@@ -79,3 +79,12 @@ Before publishing, test on a physical Android device:
 6. Share a receipt to a PDF viewer/messaging app; share product links; verify WhatsApp/Instagram open outside the main store WebView.
 
 The live Android association endpoint returned 200 during the preceding audit, with the matching package name and two fingerprints. That does not independently prove verification on a Play-distributed device. iOS notification/link/native changes remain deferred.
+
+## Pink launcher and Play update follow-up — 3 December 2026
+
+- The supplied pink `#fc2779` background with a white M now replaces every legacy, round and adaptive launcher PNG from ldpi through xxxhdpi. The shared source is `assets/icon.svg`; iOS and web artwork are unchanged.
+- Android is **1.2.2, versionCode 9**. The merged release manifest confirms those values and the existing package/signing configuration is retained.
+- `com.google.android.play:app-update:2.1.0` is packaged. On launch, MainActivity asks Play whether an immediate update is available and allowed, then opens Play's own update screen. A declined/cancelled prompt leaves the store usable and can be offered again on a later launch. Accepted updates left in `DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS` resume on resume; duplicate/destroyed-activity launches are guarded. Website and iOS behavior are unchanged.
+- Nine Android unit tests pass, including the new availability/allowance check. `bundleRelease` and its release-vital lint complete successfully. The AAB JAR signature verifies, the packaged icon displays the new artwork, and the packaged DEX/properties contain the update manager calls and Play library 2.1.0.
+- Artifact: `android/app/build/outputs/bundle/release/app-release.aab`, 7,957,876 bytes, SHA-256 `2f7f939436aabd9d964426a45948eeedf32770db4b0fa353191593786bf5f5dd`.
+- Only generated Next.js webpack cache was cleared to recover disk space. No store upload, deployment or production-data write occurred. Physical testing must use a Play-distributed track: update availability and the native prompt cannot be validated from a local/debug build alone. Test both a newer-track update and cancellation/resume, then upload this AAB to the intended Play Console track after confirming its version counter.

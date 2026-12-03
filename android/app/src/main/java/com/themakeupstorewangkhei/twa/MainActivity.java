@@ -14,7 +14,16 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+
 import com.getcapacitor.BridgeActivity;
+import com.google.android.play.core.appupdate.AppUpdateInfo;
+import com.google.android.play.core.appupdate.AppUpdateManager;
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory;
+import com.google.android.play.core.appupdate.AppUpdateOptions;
+import com.google.android.play.core.install.model.AppUpdateType;
+import com.google.android.play.core.install.model.UpdateAvailability;
 import com.ionicframework.capacitor.Checkout;
 
 public class MainActivity extends BridgeActivity {
@@ -23,6 +32,11 @@ public class MainActivity extends BridgeActivity {
     private StoreWebViewClient storeClient;
     private BrandSplashView brandSplash;
     private int startupGeneration;
+    private AppUpdateManager appUpdateManager;
+    private boolean updatePromptOpen;
+    private boolean destroyed;
+    private final androidx.activity.result.ActivityResultLauncher<IntentSenderRequest> updateLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> updatePromptOpen = false);
 
     @Override
     public void onCreate(android.os.Bundle savedInstanceState) {
@@ -39,6 +53,40 @@ public class MainActivity extends BridgeActivity {
             storeClient = new StoreWebViewClient(getBridge(), this);
             getBridge().setWebViewClient(storeClient);
         }
+        appUpdateManager = AppUpdateManagerFactory.create(this);
+        checkForAppUpdate();
+    }
+
+    static boolean shouldOfferImmediateUpdate(int availability, boolean allowed) {
+        return availability == UpdateAvailability.UPDATE_AVAILABLE && allowed;
+    }
+
+    private void checkForAppUpdate() {
+        appUpdateManager.getAppUpdateInfo().addOnSuccessListener(info -> {
+            if (shouldOfferImmediateUpdate(info.updateAvailability(), info.isUpdateTypeAllowed(AppUpdateType.IMMEDIATE))) {
+                startImmediateUpdate(info);
+            }
+        });
+    }
+
+    private void startImmediateUpdate(AppUpdateInfo info) {
+        if (destroyed || updatePromptOpen) return;
+        updatePromptOpen = appUpdateManager.startUpdateFlowForResult(
+                info,
+                updateLauncher,
+                AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build()
+        );
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (appUpdateManager == null) return;
+        appUpdateManager.getAppUpdateInfo().addOnSuccessListener(info -> {
+            if (info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS) {
+                startImmediateUpdate(info);
+            }
+        });
     }
 
     void showStartupLoading() {
@@ -104,6 +152,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onDestroy() {
+        destroyed = true;
         if (storeClient != null) storeClient.destroy();
         if (startup != null) startup.animate().cancel();
         if (brandSplash != null) brandSplash.stop();

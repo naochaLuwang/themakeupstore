@@ -69,6 +69,16 @@ it('six items earn two BXGY free units and still just one fixed gift',async()=>{
  const q=await checkoutQuote(db(),ids[8],cart(6),input())
  expect(q.bxgyDiscount).toBe(1600);expect(q.discounts[0].free_quantity).toBe(2);expect(q.freeItems).toHaveLength(1)
 })
+it.each(['795001','795008','795149'])('grants free delivery above the threshold in every serviceable pincode, including %s',async pincode=>{
+ tables.shipping_zones[0].pincode=pincode
+ const q=await checkoutQuote(db(),ids[8],cart(4),{...input(),pincode})
+ expect(q.subtotal).toBe(3200);expect(q.shippingPrice).toBe(0)
+})
+it('retains the zone delivery rate below the threshold in any pincode',async()=>{
+ tables.shipping_zones[0].pincode='795008'
+ const q=await checkoutQuote(db(),ids[8],cart(3),{...input(),pincode:'795008'})
+ expect(q.subtotal).toBe(2400);expect(q.shippingPrice).toBe(50)
+})
 it('two marked-1000 products selling at 800 count as 1600 and earn no 2000-threshold gift',async()=>{
  const q=await merchandiseQuote(db(),null,cart(2))
  expect(q.subtotal).toBe(1600);expect(q.freeItems).toHaveLength(0)

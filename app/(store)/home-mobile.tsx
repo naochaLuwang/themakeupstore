@@ -85,24 +85,25 @@ interface Props {
 
 export function HomeMobile({ banner, categories, products, forever52Products, parentCategories, shelfProducts, showcaseItems, funSizeProducts }: Props) {
   const [mounted, setMounted] = useState(false)
-  const [showAppBanner, setShowAppBanner] = useState(false)
+  const [appBannerStore, setAppBannerStore] = useState<"ios" | "android" | null>(null)
   const viewedItems = useRecentlyViewed(s => s.items)
   const recentlyViewed = outOfStockLast(viewedItems)
   useEffect(() => { setMounted(true) }, [])
 
   useEffect(() => {
-    if (Capacitor.isNativePlatform()) return
-    const hidden = localStorage.getItem("app-banner-hidden")
-    if (!hidden) setShowAppBanner(true)
+    if (Capacitor.isNativePlatform() || localStorage.getItem("app-banner-hidden")) return
+    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+    setAppBannerStore(isIOS ? "ios" : "android")
   }, [])
 
   const dismissAppBanner = () => {
     localStorage.setItem("app-banner-hidden", "1")
-    setShowAppBanner(false)
+    setAppBannerStore(null)
   }
 
   if (!mounted) return null
 
+  const isIOS = appBannerStore === "ios"
   const hero = banner
   const heroImage = hero?.image_url || "/hero-sub.webp"
 
@@ -150,7 +151,7 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
         <div className="flex items-center justify-center gap-2">
           {/* <Rocket className="w-4 h-4 text-[#fc2779]" /> */}
           <p className="text-[#fc2779] font-bold text-xs tracking-wide">
-            FREE SHIPPING ABOVE ₹2999 — IMPHAL EAST & WEST
+            FREE SHIPPING ABOVE ₹2999
           </p>
         </div>
       </div>
@@ -342,7 +343,7 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
       </div>
 
       {/* Download App Banner */}
-      {showAppBanner && (
+      {appBannerStore && (
         <div className="fixed bottom-14 left-0 right-0 z-50 bg-white border-t border-gray-200 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] px-4 py-3 flex items-center gap-3">
           <div className="w-12 h-12 rounded-xl bg-gray-900 shrink-0 flex items-center justify-center shadow-sm">
             <svg className="w-6 h-6 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -352,26 +353,27 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
           </div>
           <div className="flex-1 min-w-0">
             <p className="text-[13px] font-black tracking-tight text-gray-900 truncate">THE MAKEUP STORE</p>
-            <div className="flex items-center gap-1">
-              <div className="flex">
-                {[1, 2, 3, 4].map(i => (
-                  <svg key={i} className="w-3 h-3 text-amber-400" viewBox="0 0 24 24" fill="currentColor">
-                    <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
-                  </svg>
-                ))}
-              </div>
-              <span className="text-[10px] font-bold text-gray-500">4.8</span>
-            </div>
+            <p className="text-[10px] font-medium text-gray-500">Shop anytime, anywhere</p>
           </div>
           <a
-            href="https://play.google.com/store/apps/details?id=com.themakeupstorewangkhei.twa"
+            href={isIOS ? "https://apps.apple.com/in/app/the-makeup-store/id6807716530" : "https://play.google.com/store/apps/details?id=com.themakeupstorewangkhei.twa"}
             target="_blank"
             rel="noopener noreferrer"
-            className="shrink-0 h-9 px-5 bg-gray-900 text-white rounded-lg text-[11px] font-black flex items-center tracking-wider hover:bg-gray-800 transition-colors"
+            aria-label={isIOS ? "Download THE MAKEUP STORE on the App Store" : "Get THE MAKEUP STORE on Google Play"}
+            className="shrink-0 h-9 px-4 bg-gray-900 text-white rounded-lg text-[11px] font-black flex items-center gap-1.5 tracking-wider hover:bg-gray-800 transition-colors"
           >
+            {isIOS ? (
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.47-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.53 4.08ZM12.03 7.25C11.88 5.02 13.69 3.18 15.77 3c.29 2.58-2.34 4.5-3.74 4.25Z" />
+              </svg>
+            ) : (
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M3 20.5v-17c0-.59.34-1.11.84-1.35L13.69 12l-9.85 9.85c-.5-.24-.84-.76-.84-1.35zm13.81-5.67l2.96 2.96c.5.5.5 1.3 0 1.8l-2.96 2.96-3.54-3.54 3.54-3.54zM5.12 3.62l9.54 9.54-3.54 3.54L3 8.58l2.12-2.12c.48-.48 1.26-.48 1.74 0l.26.26z" />
+              </svg>
+            )}
             GET
           </a>
-          <button onClick={dismissAppBanner} className="shrink-0 w-8 h-8 flex items-center justify-center">
+          <button onClick={dismissAppBanner} aria-label="Dismiss app download banner" className="shrink-0 w-8 h-8 flex items-center justify-center">
             <X className="w-4 h-4 text-gray-400" />
           </button>
         </div>
