@@ -5,7 +5,8 @@ import { Plus, MapPin, Trash2, X, Edit3, Home, Briefcase } from "lucide-react"
 import { AddressForm } from "@/components/store/address-form"
 import { createClient } from "@/utils/supabase/client"
 import { toast } from "sonner"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 export function AddressList({ initialAddresses, userId }: { initialAddresses: any[], userId: string }) {
     const [addresses, setAddresses] = useState(initialAddresses)
@@ -13,6 +14,7 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
     const [editingAddress, setEditingAddress] = useState<any>(null)
     const [deleteTarget, setDeleteTarget] = useState<any>(null)
     const supabase = createClient()
+    const reduceMotion = useReducedMotion()
 
     const closeForm = () => { setShowForm(false); setEditingAddress(null) }
 
@@ -128,91 +130,85 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
             )}
 
             {/* Address Form Modal */}
-            <AnimatePresence>
-                {showForm && (
-                    <>
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
+            <Dialog open={showForm} onOpenChange={(open) => { if (!open) closeForm() }}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-0 left-[50%] translate-x-[-50%] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-full max-w-full sm:max-w-lg rounded-t-3xl rounded-b-none sm:rounded-3xl border border-slate-100 bg-white p-0 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden gap-0"
+                >
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
+                        <DialogHeader className="text-left gap-0.5">
+                            <DialogTitle className="text-sm font-black uppercase tracking-wider text-gray-900">
+                                {editingAddress ? "Edit Address" : "Add New Address"}
+                            </DialogTitle>
+                            <DialogDescription className="text-xs text-slate-500">
+                                {editingAddress ? "Update your saved delivery details" : "Save a delivery address to your account"}
+                            </DialogDescription>
+                        </DialogHeader>
+                        <button
+                            type="button"
                             onClick={closeForm}
-                            className="fixed inset-0 bg-black/30 z-[80]"
-                        />
-                        <motion.div
-                            initial={{ y: "100%" }}
-                            animate={{ y: 0 }}
-                            exit={{ y: "100%" }}
-                            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-                            className="fixed bottom-0 left-0 right-0 bg-white z-[90] rounded-t-xl max-h-[85vh] overflow-y-auto max-w-lg mx-auto"
+                            aria-label="Close address dialog"
+                            className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-gray-500 hover:bg-slate-200 hover:text-gray-700 transition-colors"
                         >
-                            <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-                                <h3 className="text-sm font-semibold text-gray-900">
-                                    {editingAddress ? "Edit Address" : "Add New Address"}
-                                </h3>
-                                <button onClick={closeForm} className="p-1 rounded hover:bg-gray-50 transition-colors">
-                                    <X className="w-4 h-4 text-gray-400" />
-                                </button>
-                            </div>
-                            <div className="p-5 pb-20">
-                                <AddressForm
-                                    userId={userId}
-                                    initialData={editingAddress}
-                                    defaultValues={editingAddress ? undefined : { is_default: addresses.length === 0 }}
-                                    onSuccess={handleAddressSaved}
-                                />
-                            </div>
-                        </motion.div>
-                    </>
-                )}
-            </AnimatePresence>
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
+                    <div className="p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] overflow-y-auto overscroll-contain">
+                        <AddressForm
+                            userId={userId}
+                            initialData={editingAddress}
+                            defaultValues={editingAddress ? undefined : { is_default: addresses.length === 0 }}
+                            onSuccess={handleAddressSaved}
+                        />
+                    </div>
+                </DialogContent>
+            </Dialog>
 
             {/* Delete Confirmation */}
-            <AnimatePresence>
-                {deleteTarget && (
-                    <>
+            <Dialog open={!!deleteTarget} onOpenChange={(open) => { if (!open) setDeleteTarget(null) }}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-[calc(0.75rem+env(safe-area-inset-bottom))] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-[calc(100%-1.5rem)] max-w-[390px] border-0 bg-transparent p-0 shadow-none overflow-visible gap-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
+                >
+                    {deleteTarget && (
                         <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            exit={{ opacity: 0 }}
-                            onClick={() => setDeleteTarget(null)}
-                            className="fixed inset-0 bg-black/30 z-[80]"
-                        />
-                        <motion.div
-                            initial={{ y: "100%" }}
-                            animate={{ y: 0 }}
-                            exit={{ y: "100%" }}
-                            transition={{ type: "spring", damping: 25, stiffness: 200 }}
-                            className="fixed bottom-0 left-0 right-0 bg-white z-[90] rounded-t-xl max-w-lg mx-auto"
+                            key={deleteTarget.id}
+                            initial={reduceMotion ? false : { opacity: 0, scale: 0.96, y: 24 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 30, mass: 0.8 }}
+                            className="rounded-3xl border border-pink-100/80 bg-white shadow-2xl overflow-hidden p-6"
                         >
-                            <div className="p-6">
-                                <div className="text-center mb-6">
-                                    <div className="w-10 h-10 rounded-full bg-red-50 flex items-center justify-center mx-auto mb-3">
-                                        <Trash2 className="w-5 h-5 text-red-400" />
-                                    </div>
-                                    <h3 className="text-base font-semibold text-gray-900">Remove Address?</h3>
-                                    <p className="text-xs text-gray-500 mt-1">
+                            <div className="text-center mb-5">
+                                <div className="w-11 h-11 rounded-2xl bg-rose-50 flex items-center justify-center mx-auto mb-3">
+                                    <Trash2 className="w-5 h-5 text-rose-500" />
+                                </div>
+                                <DialogHeader className="text-center gap-1">
+                                    <DialogTitle className="text-base font-bold text-gray-900">Remove address?</DialogTitle>
+                                    <DialogDescription className="text-xs text-gray-500">
                                         {deleteTarget.label} &mdash; {deleteTarget.city}
-                                    </p>
-                                </div>
-                                <div className="flex flex-col gap-2.5">
-                                    <button
-                                        onClick={() => deleteAddress(deleteTarget.id)}
-                                        className="w-full py-3 rounded-xl bg-red-500 text-white text-sm font-medium hover:bg-red-600 transition-colors"
-                                    >
-                                        Remove
-                                    </button>
-                                    <button
-                                        onClick={() => setDeleteTarget(null)}
-                                        className="w-full py-3 rounded-xl bg-gray-50 text-gray-700 text-sm font-medium hover:bg-gray-100 transition-colors"
-                                    >
-                                        Cancel
-                                    </button>
-                                </div>
+                                    </DialogDescription>
+                                </DialogHeader>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={() => setDeleteTarget(null)}
+                                    className="h-11 rounded-xl border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => deleteAddress(deleteTarget.id)}
+                                    className="h-11 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition-colors"
+                                >
+                                    Remove
+                                </button>
                             </div>
                         </motion.div>
-                    </>
-                )}
-            </AnimatePresence>
+                    )}
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }

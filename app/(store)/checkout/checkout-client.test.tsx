@@ -169,13 +169,22 @@ it('preserves an applied gift card and uses it when confirming the revised total
   expect(mocks.checkout.mock.calls[0][1].giftCardCode).toBe('GIFT100')
   expect(button('Pay ₹1,550')).toBeEnabled()
 })
-it('opens the Add New Address flow in an accessible dialog compatible with Android Back dismissal',async()=>{
+it('shows an Add Address CTA instead of payment when no address is selected and opens a dialog to pick or add an address',async()=>{
   await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid',full_name:'Bina',phone:'9876543210'}} initialAddresses={[]}/>))
-  await act(async()=>button('Add New Address').click())
-  const dialog=document.body.querySelector('[role="dialog"][data-state="open"]')
-  expect(dialog).toBeTruthy()
-  expect(dialog?.textContent).toContain('New Address')
-  const close=dialog?.querySelector('button[aria-label="Close new address dialog"]') as HTMLButtonElement
+  expect([...container.querySelectorAll('button')].some(b=>b.textContent?.includes('Pay ₹'))).toBe(false)
+  const addAddressBtn=button('Add Address')
+  expect(addAddressBtn).toBeEnabled()
+  await act(async()=>addAddressBtn.click())
+  const picker=document.body.querySelector('[role="dialog"][data-state="open"]')!
+  expect(picker).toBeTruthy()
+  expect(picker.textContent).toContain('Select Delivery Address')
+  expect(picker.textContent).toContain('No saved addresses yet')
+  const addNewFromPicker=[...picker.querySelectorAll('button')].find(b=>b.textContent?.includes('Add New Address'))!
+  await act(async()=>addNewFromPicker.click())
+  const newAddressDialog=document.body.querySelector('[role="dialog"][data-state="open"]')!
+  expect(newAddressDialog).toBeTruthy()
+  expect(newAddressDialog.textContent).toContain('New Address')
+  const close=newAddressDialog.querySelector('button[aria-label="Close new address dialog"]') as HTMLButtonElement
   await act(async()=>close.click())
   expect(document.body.querySelector('[role="dialog"][data-state="open"]')).toBeNull()
 })

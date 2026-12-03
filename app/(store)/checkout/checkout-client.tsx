@@ -910,51 +910,81 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     <p className="text-[10px] text-gray-400">incl. taxes & fees</p>
                 </div>
                 <div className="flex-1">
-                    <button
-                        onClick={handlePlaceOrder}
-                        disabled={loading || (!pendingPaidOrder && (!selectedAddress || !selectedShippingId || checkoutBlocked))}
-                        className="w-full h-[46px] bg-pink-600 text-white text-xs font-black tracking-wider rounded-full flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-pink-700 transition-colors"
-                    >
-                        {loading ? (
-                            <Loader2 className="w-5 h-5 animate-spin" />
-                        ) : pendingPaidOrder ? (
-                            <span>Confirm Paid Order</span>
-                        ) : !hasPaidItems ? (
-                            <span>Add items to continue</span>
-                        ) : hasStockProblems ? (
-                            <span>Update items to continue</span>
-                        ) : checkingOffers || offerError ? (
-                            <span>Checking availability</span>
-                        ) : reviewRequired ? (
-                            <span>Review updated total</span>
-                        ) : paymentMethod === "razorpay" && adjustedTotal > 0 ? (
-                            <span>Pay ₹{adjustedTotal.toLocaleString('en-IN',{maximumFractionDigits:2})}</span>
-                        ) : (
-                            <span>Place Order • COD</span>
-                        )}
-                    </button>
+                    {!pendingPaidOrder && hasPaidItems && !hasStockProblems && !selectedAddress ? (
+                        <button
+                            type="button"
+                            onClick={() => setShowAddressPicker(true)}
+                            className="w-full h-[46px] bg-pink-600 text-white text-xs font-black tracking-wider rounded-full flex items-center justify-center gap-1.5 hover:bg-pink-700 transition-colors"
+                        >
+                            <Plus className="w-4 h-4" />
+                            <span>Add Address</span>
+                        </button>
+                    ) : (
+                        <button
+                            onClick={handlePlaceOrder}
+                            disabled={loading || (!pendingPaidOrder && (!selectedAddress || !selectedShippingId || checkoutBlocked))}
+                            className="w-full h-[46px] bg-pink-600 text-white text-xs font-black tracking-wider rounded-full flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-pink-700 transition-colors"
+                        >
+                            {loading ? (
+                                <Loader2 className="w-5 h-5 animate-spin" />
+                            ) : pendingPaidOrder ? (
+                                <span>Confirm Paid Order</span>
+                            ) : !hasPaidItems ? (
+                                <span>Add items to continue</span>
+                            ) : hasStockProblems ? (
+                                <span>Update items to continue</span>
+                            ) : checkingOffers || offerError ? (
+                                <span>Checking availability</span>
+                            ) : reviewRequired ? (
+                                <span>Review updated total</span>
+                            ) : paymentMethod === "razorpay" && adjustedTotal > 0 ? (
+                                <span>Pay ₹{adjustedTotal.toLocaleString('en-IN',{maximumFractionDigits:2})}</span>
+                            ) : (
+                                <span>Place Order • COD</span>
+                            )}
+                        </button>
+                    )}
                 </div>
             </div>
 
             {/* Address Picker Modal */}
-            {showAddressPicker && (
-                <div className="fixed inset-0 z-50">
-                    <div className="absolute inset-0 bg-black/40" onClick={() => setShowAddressPicker(false)} />
-                    <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[60vh] flex flex-col">
-                        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
-                            <h3 className="text-base font-bold text-gray-900">Select Delivery Address</h3>
-                            <button onClick={() => setShowAddressPicker(false)}>
-                                <X className="w-5 h-5 text-gray-500" />
-                            </button>
-                        </div>
-                        <div className="flex-1 overflow-y-auto p-5 space-y-3">
-                            {savedAddresses.map((addr: any) => (
+            <Dialog open={showAddressPicker} onOpenChange={setShowAddressPicker}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-0 left-[50%] translate-x-[-50%] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-full max-w-full sm:max-w-lg rounded-t-3xl rounded-b-none sm:rounded-3xl border border-slate-100 bg-white p-0 shadow-2xl max-h-[80dvh] flex flex-col overflow-hidden gap-0"
+                >
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
+                        <DialogHeader className="text-left gap-0.5">
+                            <DialogTitle className="text-base font-bold text-gray-900">Select Delivery Address</DialogTitle>
+                            <DialogDescription className="text-xs text-slate-500">Choose a saved address or add a new one</DialogDescription>
+                        </DialogHeader>
+                        <button
+                            type="button"
+                            onClick={() => setShowAddressPicker(false)}
+                            aria-label="Close address picker"
+                            className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-gray-500 hover:bg-slate-200 hover:text-gray-700 transition-colors"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                    </div>
+                    <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-3">
+                        {savedAddresses.length === 0 ? (
+                            <div className="py-6 text-center">
+                                <div className="w-12 h-12 rounded-2xl bg-pink-50 flex items-center justify-center mx-auto mb-3">
+                                    <MapPin className="w-6 h-6 text-[#fc2779]" />
+                                </div>
+                                <p className="text-sm font-semibold text-slate-900">No saved addresses yet</p>
+                                <p className="text-xs text-slate-500 mt-1">Add a new delivery address to continue to payment.</p>
+                            </div>
+                        ) : (
+                            savedAddresses.map((addr: any) => (
                                 <button
                                     key={addr.id}
+                                    type="button"
                                     onClick={() => handleSelectAddress(addr)}
                                     className={`w-full text-left rounded-xl p-4 border-2 transition-colors ${selectedAddress?.id === addr.id
-                                            ? "border-gray-900 bg-gray-50"
-                                            : "border-gray-200"
+                                            ? "border-[#fc2779] bg-pink-50/40"
+                                            : "border-gray-200 hover:border-gray-300"
                                         }`}
                                 >
                                     <div className="flex items-start gap-3">
@@ -976,140 +1006,144 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                         </div>
                                     </div>
                                 </button>
-                            ))}
-                        </div>
-                        <div className="px-5 pb-6 shrink-0">
+                            ))
+                        )}
+                    </div>
+                    <div className="px-5 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shrink-0 border-t border-gray-100 bg-white">
+                        <button
+                            type="button"
+                            onClick={() => { setShowAddressPicker(false); setIsAddModalOpen(true) }}
+                            className="w-full h-12 bg-pink-600 text-white text-xs font-bold rounded-full flex items-center justify-center gap-2 hover:bg-pink-700 transition-colors"
+                        >
+                            <Plus className="w-4 h-4" /> Add New Address
+                        </button>
+                    </div>
+                </DialogContent>
+            </Dialog>
+
+            {/* Promo Picker Modal */}
+            <Dialog open={showPromoPicker} onOpenChange={setShowPromoPicker}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-0 left-[50%] translate-x-[-50%] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-full max-w-full sm:max-w-lg rounded-t-3xl rounded-b-none sm:rounded-3xl border-0 bg-white p-0 shadow-2xl max-h-[80dvh] flex flex-col overflow-hidden gap-0"
+                >
+                    <div className="bg-gray-900 px-5 pt-5 pb-6 shrink-0">
+                        <div className="flex items-start justify-between">
+                            <DialogHeader className="text-left gap-0.5">
+                                <DialogTitle className="text-xl font-bold text-white">Available Offers</DialogTitle>
+                                <DialogDescription className="text-sm text-gray-400">
+                                    {eligiblePromos.length} coupon{eligiblePromos.length !== 1 ? "s" : ""} can be applied
+                                </DialogDescription>
+                            </DialogHeader>
                             <button
-                                onClick={() => { setShowAddressPicker(false); setIsAddModalOpen(true) }}
-                                className="w-full h-12 bg-pink-600 text-white text-xs font-bold rounded-full flex items-center justify-center gap-2 hover:bg-pink-700 transition-colors"
+                                type="button"
+                                onClick={() => setShowPromoPicker(false)}
+                                aria-label="Close offers dialog"
+                                className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center hover:bg-white/30 transition-colors"
                             >
-                                <Plus className="w-4 h-4" /> Add New Address
+                                <X className="w-5 h-5 text-white" />
                             </button>
                         </div>
                     </div>
-                </div>
-            )}
-
-            {/* Promo Picker Modal */}
-            {showPromoPicker && (
-                <div className="fixed inset-0 z-50">
-                    <div className="absolute inset-0 bg-black/40" onClick={() => setShowPromoPicker(false)} />
-                    <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[70vh] flex flex-col">
-                        <div className="bg-gray-900 px-5 pt-5 pb-6 shrink-0 rounded-t-2xl">
-                            <div className="flex items-start justify-between">
-                                <div>
-                                    <h3 className="text-xl font-bold text-white">Available Offers</h3>
-                                    <p className="text-sm text-gray-400 mt-0.5">
-                                        {eligiblePromos.length} coupon{eligiblePromos.length !== 1 ? "s" : ""} can be applied
-                                    </p>
-                                </div>
-                                <button
-                                    onClick={() => setShowPromoPicker(false)}
-                                    className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center"
-                                >
-                                    <X className="w-5 h-5 text-white" />
-                                </button>
-                            </div>
-                        </div>
-                        <div className="flex-1 overflow-y-auto p-5 space-y-4">
-                            {eligiblePromos.length > 0 && (
-                                <div>
-                                    <p className="text-xs font-extrabold uppercase tracking-wider text-gray-900 mb-3">Available for you</p>
-                                    {eligiblePromos.map((promo: any) => {
-                                        const discountLabel = promo.discount_type === "percentage"
-                                            ? `${promo.discount_value}% OFF`
-                                            : `₹${promo.discount_value} OFF`
-                                        return (
-                                            <button
-                                                key={promo.id}
-                                                onClick={() => handleApplyPromo(promo)}
-                                                className={`w-full text-left rounded-xl border-2 p-4 mb-3 transition-colors ${appliedPromo?.code === promo.code
-                                                        ? "border-green-400 bg-green-50"
-                                                        : "border-gray-200"
-                                                    }`}
-                                            >
-                                                <div className="flex items-center gap-3">
-                                                    <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                                                        style={{ backgroundColor: appliedPromo?.code === promo.code ? "#22C55E" : "#111" }}
-                                                    >
-                                                        {promo.discount_type === "percentage"
-                                                            ? <Sparkles className="w-4 h-4 text-white" />
-                                                            : <span className="text-sm font-bold text-white">₹</span>
-                                                        }
+                    <div className="flex-1 overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4">
+                        {eligiblePromos.length > 0 && (
+                            <div>
+                                <p className="text-xs font-extrabold uppercase tracking-wider text-gray-900 mb-3">Available for you</p>
+                                {eligiblePromos.map((promo: any) => {
+                                    const discountLabel = promo.discount_type === "percentage"
+                                        ? `${promo.discount_value}% OFF`
+                                        : `₹${promo.discount_value} OFF`
+                                    return (
+                                        <button
+                                            key={promo.id}
+                                            type="button"
+                                            onClick={() => handleApplyPromo(promo)}
+                                            className={`w-full text-left rounded-xl border-2 p-4 mb-3 transition-colors ${appliedPromo?.code === promo.code
+                                                    ? "border-green-400 bg-green-50"
+                                                    : "border-gray-200"
+                                                }`}
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+                                                    style={{ backgroundColor: appliedPromo?.code === promo.code ? "#22C55E" : "#111" }}
+                                                >
+                                                    {promo.discount_type === "percentage"
+                                                        ? <Sparkles className="w-4 h-4 text-white" />
+                                                        : <span className="text-sm font-bold text-white">₹</span>
+                                                    }
+                                                </div>
+                                                <div className="flex-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-sm font-bold text-gray-900">{promo.code}</span>
+                                                        <span className={`text-[10px] font-bold ${appliedPromo?.code === promo.code
+                                                                ? "text-pink-600"
+                                                                : "text-gray-900"
+                                                            }`}>
+                                                            {discountLabel}
+                                                        </span>
                                                     </div>
-                                                    <div className="flex-1">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className="text-sm font-bold text-gray-900">{promo.code}</span>
-                                                            <span className={`text-[10px] font-bold ${appliedPromo?.code === promo.code
-                                                                    ? "text-pink-600"
-                                                                    : "text-gray-900"
-                                                                }`}>
-                                                                {discountLabel}
-                                                            </span>
-                                                        </div>
-                                                        {promo.description && (
-                                                            <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{promo.description}</p>
-                                                        )}
-                                                    </div>
-                                                    {appliedPromo?.code === promo.code ? (
-                                                        <div className="w-6 h-6 bg-pink-500 rounded-full flex items-center justify-center">
-                                                            <Check className="w-3.5 h-3.5 text-white" />
-                                                        </div>
-                                                    ) : (
-                                                        <Plus className="w-5 h-5 text-gray-900" />
+                                                    {promo.description && (
+                                                        <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{promo.description}</p>
                                                     )}
                                                 </div>
-                                            </button>
-                                        )
-                                    })}
-                                </div>
-                            )}
-                            {ineligiblePromos.length > 0 && (
-                                <div>
-                                    <p className="text-xs font-extrabold uppercase tracking-wider text-gray-400 mb-3">Other offers</p>
-                                    {ineligiblePromos.map((promo: any) => {
-                                        const { reasons } = (() => {
-                                            try { return checkPromoEligibility(promo, items) } catch { return { reasons: ["Error checking eligibility"] } }
-                                        })()
-                                        return (
-                                            <div
-                                                key={promo.id}
-                                                className="w-full rounded-xl border-2 border-gray-100 bg-gray-50/50 p-4 mb-3 opacity-60"
-                                            >
-                                                <div className="flex items-center gap-3">
-                                                    <div className="w-9 h-9 bg-gray-200 rounded-lg flex items-center justify-center shrink-0">
-                                                        {promo.discount_type === "percentage"
-                                                            ? <Sparkles className="w-4 h-4 text-gray-400" />
-                                                            : <span className="text-sm font-bold text-gray-400">₹</span>
-                                                        }
+                                                {appliedPromo?.code === promo.code ? (
+                                                    <div className="w-6 h-6 bg-pink-500 rounded-full flex items-center justify-center">
+                                                        <Check className="w-3.5 h-3.5 text-white" />
                                                     </div>
-                                                    <div className="flex-1">
-                                                        <div className="flex items-center gap-2">
-                                                            <span className="text-sm font-bold text-gray-500">{promo.code}</span>
-                                                            <span className="text-[10px] font-bold text-gray-400">
-                                                                {promo.discount_type === "percentage" ? `${promo.discount_value}% OFF` : `₹${promo.discount_value} OFF`}
-                                                            </span>
-                                                        </div>
-                                                        {reasons[0] && (
-                                                            <p className="text-[10px] font-semibold text-pink-600 mt-0.5">· {reasons[0]}</p>
-                                                        )}
+                                                ) : (
+                                                    <Plus className="w-5 h-5 text-gray-900" />
+                                                )}
+                                            </div>
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        )}
+                        {ineligiblePromos.length > 0 && (
+                            <div>
+                                <p className="text-xs font-extrabold uppercase tracking-wider text-gray-400 mb-3">Other offers</p>
+                                {ineligiblePromos.map((promo: any) => {
+                                    const { reasons } = (() => {
+                                        try { return checkPromoEligibility(promo, items) } catch { return { reasons: ["Error checking eligibility"] } }
+                                    })()
+                                    return (
+                                        <div
+                                            key={promo.id}
+                                            className="w-full rounded-xl border-2 border-gray-100 bg-gray-50/50 p-4 mb-3 opacity-60"
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-9 h-9 bg-gray-200 rounded-lg flex items-center justify-center shrink-0">
+                                                    {promo.discount_type === "percentage"
+                                                        ? <Sparkles className="w-4 h-4 text-gray-400" />
+                                                        : <span className="text-sm font-bold text-gray-400">₹</span>
+                                                    }
+                                                </div>
+                                                <div className="flex-1">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-sm font-bold text-gray-500">{promo.code}</span>
+                                                        <span className="text-[10px] font-bold text-gray-400">
+                                                            {promo.discount_type === "percentage" ? `${promo.discount_value}% OFF` : `₹${promo.discount_value} OFF`}
+                                                        </span>
                                                     </div>
+                                                    {reasons[0] && (
+                                                        <p className="text-[10px] font-semibold text-pink-600 mt-0.5">· {reasons[0]}</p>
+                                                    )}
                                                 </div>
                                             </div>
-                                        )
-                                    })}
-                                </div>
-                            )}
-                            {allPromos.length === 0 && (
-                                <div className="py-16 flex flex-col items-center">
-                                    <Ticket className="w-12 h-12 text-gray-200 mb-3" />
-                                    <p className="text-sm font-semibold text-gray-400">No offers available right now</p>
-                                </div>
-                            )}
-                        </div>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        )}
+                        {allPromos.length === 0 && (
+                            <div className="py-16 flex flex-col items-center">
+                                <Ticket className="w-12 h-12 text-gray-200 mb-3" />
+                                <p className="text-sm font-semibold text-gray-400">No offers available right now</p>
+                            </div>
+                        )}
                     </div>
-                </div>
-            )}
+                </DialogContent>
+            </Dialog>
 
             {/* Add Address Modal */}
             <Dialog open={isAddModalOpen} onOpenChange={setIsAddModalOpen}>
@@ -1145,39 +1179,45 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 </DialogContent>
             </Dialog>
 
-            {showCoinInfo && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-5">
-                    <div className="absolute inset-0 bg-black/40" onClick={() => setShowCoinInfo(false)} />
-                    <div className="relative bg-white rounded-2xl p-6 max-w-sm w-full shadow-xl">
-                        <button onClick={() => setShowCoinInfo(false)} className="absolute top-4 right-4">
-                            <X className="w-5 h-5 text-gray-400" />
-                        </button>
-                        <div className="w-12 h-12 rounded-xl bg-pink-50 flex items-center justify-center mb-4">
-                            <Coins className="w-6 h-6 text-pink-500" />
-                        </div>
-                        <h3 className="text-lg font-black text-gray-900 mb-2">What are M Coins?</h3>
-                        <p className="text-sm text-gray-500 leading-relaxed mb-1">
-                            M Coins are reward points you earn with every purchase. For every ₹100 spent, you get <span className="font-bold text-gray-700">1 M Coin</span>.
-                        </p>
-                        <p className="text-sm text-gray-500 leading-relaxed mb-5">
-                            Use them at checkout — <span className="font-bold text-pink-600">1 coin = ₹1 off</span>. The more you shop, the more you save.
-                        </p>
-                        <div className="bg-pink-50 border border-pink-100 rounded-xl p-3 mb-5">
-                            <div className="flex items-center gap-2 mb-1">
-                                <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-                                <span className="text-xs font-bold text-pink-700 uppercase tracking-wider">Your Balance</span>
-                            </div>
-                            <p className="text-2xl font-black text-pink-600">{coinBalance} M Coins <span className="text-sm font-semibold text-pink-400">= ₹{coinBalance}</span></p>
-                        </div>
-                        <button
-                            onClick={() => { setShowCoinInfo(false); router.push("/rewards") }}
-                            className="w-full h-11 rounded-xl bg-pink-600 text-white text-sm font-bold hover:bg-pink-700 transition-colors"
-                        >
-                            View Full Rewards
-                        </button>
+            <Dialog open={showCoinInfo} onOpenChange={setShowCoinInfo}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-[calc(0.75rem+env(safe-area-inset-bottom))] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-[calc(100%-1.5rem)] max-w-sm rounded-3xl border border-pink-100/80 bg-white p-6 shadow-2xl gap-0"
+                >
+                    <button
+                        type="button"
+                        onClick={() => setShowCoinInfo(false)}
+                        aria-label="Close M Coins info"
+                        className="absolute top-4 right-4 w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-gray-500 hover:bg-slate-200 hover:text-gray-700 transition-colors"
+                    >
+                        <X className="w-4 h-4" />
+                    </button>
+                    <div className="w-12 h-12 rounded-2xl bg-pink-50 flex items-center justify-center mb-4">
+                        <Coins className="w-6 h-6 text-[#fc2779]" />
                     </div>
-                </div>
-            )}
+                    <DialogHeader className="text-left gap-1 mb-4">
+                        <DialogTitle className="text-lg font-black text-gray-900">What are M Coins?</DialogTitle>
+                        <DialogDescription className="text-sm text-gray-500 leading-relaxed">
+                            M Coins are reward points you earn with every purchase. For every ₹100 spent, you get <span className="font-bold text-gray-700">1 M Coin</span>.
+                            Use them at checkout — <span className="font-bold text-pink-600">1 coin = ₹1 off</span>.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="bg-pink-50 border border-pink-100 rounded-2xl p-3.5 mb-5">
+                        <div className="flex items-center gap-2 mb-1">
+                            <Sparkles className="w-3.5 h-3.5 text-pink-500" />
+                            <span className="text-xs font-bold text-pink-700 uppercase tracking-wider">Your Balance</span>
+                        </div>
+                        <p className="text-2xl font-black text-pink-600">{coinBalance} M Coins <span className="text-sm font-semibold text-pink-400">= ₹{coinBalance}</span></p>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => { setShowCoinInfo(false); router.push("/rewards") }}
+                        className="w-full h-11 rounded-xl bg-pink-600 text-white text-sm font-bold hover:bg-pink-700 transition-colors"
+                    >
+                        View Full Rewards
+                    </button>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }

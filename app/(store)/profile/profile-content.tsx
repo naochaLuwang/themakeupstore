@@ -5,13 +5,16 @@ import { useState, useEffect } from "react"
 import { createClient } from "@/utils/supabase/client"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { motion, AnimatePresence } from "framer-motion"
+import { motion, useReducedMotion } from "framer-motion"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { toast } from "sonner"
 import {
     ShoppingBag, Heart, MapPin, Settings,
     LogOut, ShieldCheck, Bell,
     Package, ChevronRight, User,
     MessageCircle, Info, FileText, RotateCcw,
     Gift, Clock, History, Award, Coins, Star, TrendingUp,
+    X, Loader2,
 } from "lucide-react"
 
 function formatPrice(amount: number) {
@@ -47,7 +50,9 @@ export function ProfileContent({
     loyaltyData: any
 }) {
     const [showConfirm, setShowConfirm] = useState(false)
+    const [signingOut, setSigningOut] = useState(false)
     const [ready, setReady] = useState(false)
+    const reduceMotion = useReducedMotion()
     const supabase = createClient()
     const router = useRouter()
 
@@ -88,9 +93,19 @@ export function ProfileContent({
     )
 
     const handleSignOut = async () => {
-        await supabase.auth.signOut()
-        router.push("/login")
-        router.refresh()
+        if (signingOut) return
+        setSigningOut(true)
+        try {
+            const { error } = await supabase.auth.signOut()
+            if (error) throw error
+            setShowConfirm(false)
+            router.push("/login")
+            router.refresh()
+        } catch {
+            toast.error("Could not sign out. Please try again.")
+        } finally {
+            setSigningOut(false)
+        }
     }
 
     const initial = (profile?.full_name || user?.email?.[0] || "M")[0].toUpperCase()
@@ -120,11 +135,14 @@ export function ProfileContent({
                                     <ShieldCheck className="w-4 h-4" /> Admin
                                 </Link>
                             )}
-                            <button onClick={() => setShowConfirm(true)}
-                                className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-slate-200 text-slate-500 text-xs font-black uppercase tracking-widest hover:border-rose-300 hover:text-rose-500 transition-colors"
+                            <motion.button
+                                type="button"
+                                whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+                                onClick={() => setShowConfirm(true)}
+                                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-slate-200/90 text-slate-700 text-xs font-semibold shadow-xs hover:border-rose-200 hover:bg-rose-50/60 hover:text-rose-600 transition-colors"
                             >
                                 <LogOut className="w-4 h-4" /> Sign Out
-                            </button>
+                            </motion.button>
                         </div>
                     </div>
 
@@ -750,12 +768,15 @@ export function ProfileContent({
                                 <span className="text-[8px] font-black text-white uppercase tracking-widest">Admin Dashboard</span>
                             </Link>
                         )}
-                        <button onClick={() => setShowConfirm(true)}
-                            className="w-full py-3 rounded-xl border border-slate-200 text-slate-400 font-black uppercase text-[9px] tracking-widest flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+                        <motion.button
+                            type="button"
+                            whileTap={reduceMotion ? undefined : { scale: 0.98 }}
+                            onClick={() => setShowConfirm(true)}
+                            className="w-full h-12 rounded-2xl bg-white border border-rose-200/70 shadow-xs text-rose-600 hover:bg-rose-50/50 text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
                         >
-                            <LogOut className="w-3 h-3" />
-                            Sign Out
-                        </button>
+                            <LogOut className="w-4 h-4" />
+                            <span>Sign Out</span>
+                        </motion.button>
                     </div>
 
                     {/* Footer */}
@@ -768,45 +789,98 @@ export function ProfileContent({
             </div>
 
             {/* Sign Out Confirmation */}
-            <AnimatePresence>
-                {showConfirm && (
-                    <>
-                        <motion.div
-                            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                            onClick={() => setShowConfirm(false)}
-                            className="fixed inset-0 bg-rose-950/20 backdrop-blur-sm z-[60]"
-                        />
-                        <motion.div
-                            initial={{ y: "100%" }} animate={{ y: 0 }} exit={{ y: "100%" }}
-                            transition={{ type: "spring", damping: 28, stiffness: 250 }}
-                            className="fixed bottom-0 left-0 right-0 bg-white z-[70] rounded-t-[2.5rem] p-8 pb-10 shadow-2xl max-w-lg mx-auto mb-16"
-                        >
-                            <div className="flex justify-center mb-6">
-                                <div className="w-0.5 h-8 rounded-full bg-rose-200" />
+            <Dialog open={showConfirm} onOpenChange={(open) => { if (!open && !signingOut) setShowConfirm(false) }}>
+                <DialogContent
+                    showCloseButton={false}
+                    className="top-auto bottom-[calc(0.75rem+env(safe-area-inset-bottom))] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-[calc(100%-1.5rem)] max-w-[390px] border-0 bg-transparent p-0 shadow-none overflow-visible gap-0 data-[state=open]:animate-none data-[state=closed]:animate-none"
+                >
+                    <motion.div
+                        initial={reduceMotion ? false : { opacity: 0, scale: 0.96, y: 24 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 30, mass: 0.8 }}
+                        className="rounded-3xl border border-pink-100/80 bg-white shadow-2xl overflow-hidden"
+                    >
+                        <div className="relative bg-gradient-to-b from-pink-50/80 via-pink-50/30 to-white px-5 pt-5 pb-4">
+                            <button
+                                type="button"
+                                disabled={signingOut}
+                                onClick={() => setShowConfirm(false)}
+                                aria-label="Close sign out confirmation"
+                                className="absolute top-4 right-4 w-8 h-8 rounded-full bg-white/90 border border-slate-200/80 flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-white transition-colors disabled:opacity-50"
+                            >
+                                <X className="w-4 h-4" />
+                            </button>
+                            <div className="flex items-center gap-3 pr-8">
+                                <motion.div
+                                    initial={reduceMotion ? false : { scale: 0.7, rotate: -14, opacity: 0 }}
+                                    animate={{ scale: 1, rotate: reduceMotion ? 0 : [0, -10, 6, -3, 0], opacity: 1 }}
+                                    transition={reduceMotion ? { duration: 0 } : { duration: 0.45, delay: 0.06, ease: "easeOut" }}
+                                    className="w-10 h-10 rounded-2xl bg-[#fc2779]/10 border border-[#fc2779]/20 flex items-center justify-center shrink-0"
+                                >
+                                    <LogOut className="w-4 h-4 text-[#fc2779]" />
+                                </motion.div>
+                                <DialogHeader className="text-left gap-0.5">
+                                    <DialogTitle className="text-base font-bold text-slate-900 tracking-tight">
+                                        Sign out?
+                                    </DialogTitle>
+                                    <DialogDescription className="text-xs text-slate-500">
+                                        Your bag and wishlist will stay saved for when you return.
+                                    </DialogDescription>
+                                </DialogHeader>
                             </div>
-                            <div className="text-center space-y-3 mb-8">
-                                <div className="w-16 h-16 rounded-2xl bg-[#fc2779]/5 flex items-center justify-center mx-auto rotate-12">
-                                    <LogOut className="w-7 h-7 text-[#fc2779] -rotate-12" />
+                        </div>
+
+                        <div className="px-5 pb-5">
+                            <motion.div
+                                initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={reduceMotion ? { duration: 0 } : { duration: 0.22, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                                className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-3"
+                            >
+                                <div className="w-10 h-10 rounded-full bg-[#fc2779] flex items-center justify-center text-white font-daciana text-lg shrink-0">
+                                    {initial}
                                 </div>
-                                <h3 className="text-2xl font-daciana text-slate-900 leading-tight">Leaving so soon?</h3>
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.25em]">You'll be back for more beauty</p>
-                            </div>
-                            <div className="flex flex-col gap-2.5">
-                                <button onClick={handleSignOut}
-                                    className="w-full py-4 rounded-2xl bg-[#fc2779] text-white text-[10px] font-black uppercase tracking-[0.2em] shadow-lg shadow-rose-200/60 active:scale-[0.97] transition-all"
+                                <div className="min-w-0 flex-1">
+                                    <p className="text-sm font-semibold text-slate-900 truncate">
+                                        {profile?.full_name || "Signed in shopper"}
+                                    </p>
+                                    {user?.email && (
+                                        <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                                    )}
+                                </div>
+                            </motion.div>
+
+                            <div className="mt-4 grid grid-cols-2 gap-2.5">
+                                <motion.button
+                                    type="button"
+                                    disabled={signingOut}
+                                    whileTap={reduceMotion || signingOut ? undefined : { scale: 0.97 }}
+                                    onClick={() => setShowConfirm(false)}
+                                    className="h-11 rounded-xl border border-slate-200 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors disabled:opacity-60"
                                 >
-                                    Yes, Sign Out
-                                </button>
-                                <button onClick={() => setShowConfirm(false)}
-                                    className="w-full py-4 rounded-2xl bg-rose-50 text-[#fc2779] text-[10px] font-black uppercase tracking-[0.2em] active:scale-[0.97] transition-all"
+                                    Stay Signed In
+                                </motion.button>
+                                <motion.button
+                                    type="button"
+                                    disabled={signingOut}
+                                    whileTap={reduceMotion || signingOut ? undefined : { scale: 0.97 }}
+                                    onClick={() => { void handleSignOut() }}
+                                    className="h-11 rounded-xl bg-[#fc2779] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#e01e68] shadow-sm shadow-[#fc2779]/25 transition-colors inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
                                 >
-                                    Stay Logged In
-                                </button>
+                                    {signingOut ? (
+                                        <>
+                                            <Loader2 className="w-4 h-4 animate-spin" />
+                                            <span>Signing out...</span>
+                                        </>
+                                    ) : (
+                                        <span>Sign Out</span>
+                                    )}
+                                </motion.button>
                             </div>
-                        </motion.div>
-                    </>
-                )}
-            </AnimatePresence>
+                        </div>
+                    </motion.div>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }

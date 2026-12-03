@@ -87,8 +87,8 @@ export function AddressForm({
     const [street, setStreet] = useState(initialData?.street ?? "")
     const [landmark, setLandmark] = useState(initialData?.landmark ?? "")
     const [areaName, setAreaName] = useState(initialData?.area_name ?? "")
-    const [city, setCity] = useState(initialData?.city ?? "")
-    const [state, setState] = useState(initialData?.state ?? "")
+    const [city, setCity] = useState(initialData?.city ?? "Imphal")
+    const [state, setState] = useState(initialData?.state ?? "Manipur")
     const [label, setLabel] = useState(initialData?.label ?? "Home")
     const [isDefault, setIsDefault] = useState(initialData?.is_default ?? defaultValues?.is_default ?? false)
 
@@ -166,8 +166,8 @@ export function AddressForm({
                 const data = await res.json()
                 if (seq === lookupSequence.current && data[0]?.Status === "Success" && data[0]?.PostOffice?.length > 0) {
                     const po = data[0].PostOffice[0]
-                    setCity(po.District || "")
-                    setState(po.State || "")
+                    setCity(po.District || "Imphal")
+                    setState(po.State || "Manipur")
                 }
             } catch (err) {
                 console.error("Pincode lookup failed:", err)

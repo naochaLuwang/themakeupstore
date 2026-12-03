@@ -157,6 +157,10 @@ it('pre-fills contact details, lets shoppers browse areas without typing pincode
 
   const streetInput = container.querySelector('textarea') as HTMLTextAreaElement
   const landmarkInput = container.querySelector('input[placeholder*="Nearby Landmark"]') as HTMLInputElement
+  const cityInput = container.querySelector('input[placeholder="City *"]') as HTMLInputElement
+  const stateInput = container.querySelector('input[placeholder="State *"]') as HTMLInputElement
+  expect(cityInput.value).toBe('Imphal East')
+  expect(stateInput.value).toBe('Manipur')
   await act(async () => {
     setInput(streetInput, '  12 Wangkhei Road  ')
     setInput(landmarkInput, '  Near Puja Lampak  ')
@@ -178,4 +182,18 @@ it('pre-fills contact details, lets shoppers browse areas without typing pincode
     is_default: true,
   }))
   expect(onSuccess).toHaveBeenCalledOnce()
+})
+it('keeps Imphal and Manipur prefilled when postal lookup returns no district or fails', async () => {
+  mocks.fetch.mockRejectedValueOnce(new Error('offline'))
+  await act(async () => {
+    root.render(<AddressForm userId="u1" defaultValues={{ full_name: 'Bina Devi', phone: '9876543210' }} />)
+  })
+  await act(async () => findButton('Continue').click())
+  await act(async () => findButton('Wangkhei').click())
+  await act(async () => findButton('Continue').click())
+
+  const cityInput = container.querySelector('input[placeholder="City *"]') as HTMLInputElement
+  const stateInput = container.querySelector('input[placeholder="State *"]') as HTMLInputElement
+  expect(cityInput.value).toBe('Imphal')
+  expect(stateInput.value).toBe('Manipur')
 })
