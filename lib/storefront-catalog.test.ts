@@ -106,4 +106,21 @@ describe('storefront catalog discovery', () => {
     expect(result.products[0]).not.toHaveProperty('product_concerns')
     expect(queryCatalog([p], categories, [], state(), { category: 'unknown' }).total).toBe(0)
   })
+  it('applies early-access flash pricing and sorting only for eligible user tiers', () => {
+    const now = Date.parse('2026-12-10T00:00:00Z')
+    const sale: FlashSaleRow = {
+      id: 'sale', scope: 'product', product_id: 'sale-product', category_id: null, brand: null,
+      discount_type: 'percentage', discount_value: 80, label: 'VIP',
+      starts_at: '2026-12-10T12:00:00Z', ends_at: '2026-12-11T12:00:00Z', is_active: true,
+      early_access_config: { gold_hours: 24, silver_hours: 6 },
+    }
+    const gold = queryCatalog([product('regular'), product('sale-product')], categories, [sale], state('price=under-500&sort=price_asc'), {}, now, undefined, [], 'gold')
+    expect(gold.products.map(p => p.id)).toEqual(['sale-product'])
+    const guest = queryCatalog([product('regular'), product('sale-product')], categories, [sale], state('price=under-500&sort=price_asc'), {}, now, undefined, [], null)
+    expect(guest.total).toBe(0)
+    expect(guest.validUntil).toBe(now + 60_000)
+    const silverClose = queryCatalog([product('regular'), product('sale-product')], categories, [sale], state('price=under-500&sort=price_asc'), {}, Date.parse('2026-12-10T05:59:59Z'), undefined, [], 'silver')
+    expect(silverClose.total).toBe(0)
+    expect(silverClose.validUntil).toBe(Date.parse('2026-12-10T06:00:00Z'))
+  })
 })

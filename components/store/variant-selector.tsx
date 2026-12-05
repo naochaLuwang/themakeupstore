@@ -12,7 +12,7 @@ import { motion, AnimatePresence } from "framer-motion"
 export default function VariantSelector({ product, variants = [], onVariantChange }: any) {
     const addItem = useCart((state) => state.addItem)
     const supabase = createClient()
-    const { sales, now } = useFlashSales()
+    const { sales, now, userTier } = useFlashSales()
 
     const hasVariants = product.has_variants && variants && variants.length > 0;
 
@@ -50,7 +50,7 @@ export default function VariantSelector({ product, variants = [], onVariantChang
     const currentPrice = Number(selectedVariant?.price ?? product?.base_price ?? 0)
     const currentMrp = Number(selectedVariant?.mrp ?? product?.mrp ?? currentPrice)
 
-    const pricing = variantFlashPricing({ ...selectedVariant, id:selectedVariant?.id || product.id, price:currentPrice }, product, sales, now)
+    const pricing = variantFlashPricing({ ...selectedVariant, id:selectedVariant?.id || product.id, price:currentPrice }, product, sales, now, userTier)
     const salePrice = pricing.salePrice
 
     const savingsAmount = currentMrp - salePrice

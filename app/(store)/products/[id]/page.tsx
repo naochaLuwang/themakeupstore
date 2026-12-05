@@ -2,6 +2,7 @@ import type { Metadata } from "next"
 import { createClient } from "@/utils/supabase/server"
 import { notFound } from "next/navigation"
 import ProductClient from "./product-client"
+import { readCurrentSessionUserTier } from "@/lib/loyalty-tier-server"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
     const { id } = await params
@@ -168,12 +169,15 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         }
     }
 
-    // Fetch active flash sales (scope-based matching)
-    const { data: allFlashSales } = await supabase
-        .from('flash_sales')
-        .select('*')
-        .eq('is_active', true)
-        .gt('ends_at', now)
+    // Fetch active flash sales (scope-based matching) and signed-in customer tier
+    const [{ data: allFlashSales }, initialUserTier] = await Promise.all([
+        supabase
+            .from('flash_sales')
+            .select('*')
+            .eq('is_active', true)
+            .gt('ends_at', now),
+        readCurrentSessionUserTier(),
+    ])
 
     // Find brand link
     let brandLink = null
@@ -191,5 +195,5 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         }
     }
 
-    return <ProductClient key={id} initialProduct={initialProduct} activeBXGY={activeBXGY} activeGift={activeGift} initialFlashSales={allFlashSales || []} brandLink={brandLink} />
+    return <ProductClient key={id} initialProduct={initialProduct} activeBXGY={activeBXGY} activeGift={activeGift} initialFlashSales={allFlashSales || []} initialUserTier={initialUserTier} brandLink={brandLink} />
 }

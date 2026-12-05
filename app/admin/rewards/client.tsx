@@ -5,6 +5,7 @@ import { Award, Users, Coins, TrendingDown, Loader2, BarChart3, Package, Ticket,
 import { toast } from "sonner"
 import { backfillDeliveredOrderPoints } from "@/app/actions/loyalty"
 import { reconcileStuckPendingPoints } from "@/app/actions/rewards-admin"
+import { loyaltyTierLabel } from "@/lib/loyalty-tiers"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 
@@ -127,7 +128,7 @@ export function AdminRewardsClient({ stats, stuckPending }: { stats: any; stuckP
                             return (
                                 <div key={tier}>
                                     <div className="flex items-center justify-between mb-1">
-                                        <span className="text-sm font-medium capitalize text-slate-700">{tier}</span>
+                                        <span className="text-sm font-medium text-slate-700">{loyaltyTierLabel(tier)}</span>
                                         <span className="text-xs font-semibold text-slate-900">{count as number} ({pct}%)</span>
                                     </div>
                                     <div className="w-full h-2 rounded-full bg-slate-100">

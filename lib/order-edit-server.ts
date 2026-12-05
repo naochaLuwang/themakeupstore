@@ -150,7 +150,7 @@ export async function calculateOrderEdit(db: SupabaseClient, input: EditRequest)
         ].filter((id): id is string => !!id)
       ),
     ]
-    const price = variantFlashPricing(v, { ...product, categoryIds }, (flash.data as FlashSaleRow[]) || [])
+    const price = variantFlashPricing(v, { ...product, categoryIds }, (flash.data as FlashSaleRow[]) || [], Date.now(), snapshot.userTier)
     const wholesaleRule = wholesale.data?.find((r) => r.category_id === product.category_id && r.is_active)
     const sellingPrice =
       order.payment_method === 'B2B_INVOICE'

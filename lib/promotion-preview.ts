@@ -1,10 +1,12 @@
 import type { PricedItem, FreeItem } from '@/lib/cart-quote'
 import { pickBestFlashSale, calculateDiscountedPrice, type FlashSaleRow } from '@/lib/flash-sale-helper'
+import type { LoyaltyTier } from '@/lib/loyalty-tiers'
 import { lineSubtotal, type PriceGroup } from '@/lib/line-pricing'
 import { calculateBXGY, evaluateGiftRules, roundMoney, type BXGYRule, type GiftRule, type PromotionUse } from '@/lib/promotion-engine'
 
 export interface PromotionSnapshot {
   flashSales?: FlashSaleRow[]
+  userTier?: LoyaltyTier | null
   ownerId: string | null
   bxgyRules: BXGYRule[]
   giftRules: GiftRule[]
@@ -17,7 +19,7 @@ export interface PromotionSnapshot {
 // The browser preview and authoritative checkout use exactly the same pricing rules.
 export function evaluatePromotionSnapshot(rawItems: PricedItem[], snapshot: PromotionSnapshot) {
   const items: PricedItem[] = rawItems.map(item => {
-    const sale = snapshot.flashSales ? pickBestFlashSale(snapshot.flashSales, item.productId, item.categoryIds, item.brand, item.mrp, item.variantId) : null
+    const sale = snapshot.flashSales ? pickBestFlashSale(snapshot.flashSales, item.productId, item.categoryIds, item.brand, item.mrp, item.variantId, Date.now(), snapshot.userTier) : null
     const price = snapshot.flashSales && item.regularPrice !== undefined
       ? Math.min(item.regularPrice, sale ? calculateDiscountedPrice(item.mrp, sale.discount_type, sale.discount_value) : Infinity) : item.price
     return { ...item, price, priceBreakdown: undefined }

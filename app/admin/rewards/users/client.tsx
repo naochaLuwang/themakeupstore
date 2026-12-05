@@ -6,6 +6,7 @@ import { ArrowUpRight, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { exportRewardUsers } from '@/app/actions/loyalty'
+import { loyaltyTierLabel } from '@/lib/loyalty-tiers'
 import {
     rewardDate,
     rewardNumber,
@@ -115,9 +116,9 @@ export function AdminRewardsUsersClient({
                             className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm"
                         >
                             <option value="all">All tiers</option>
-                            <option value="gold">Gold</option>
-                            <option value="silver">Silver</option>
-                            <option value="bronze">Bronze</option>
+                            <option value="gold">M Privé</option>
+                            <option value="silver">M Pro</option>
+                            <option value="bronze">M Insider</option>
                         </select>
                     </label>
                     <label className="space-y-2 text-xs font-medium text-slate-600">
@@ -233,7 +234,7 @@ export function AdminRewardsUsersClient({
                                         <td className="px-6 py-4 tabular-nums">
                                             {rewardNumber(user.pending)}
                                         </td>
-                                        <td className="px-6 py-4 capitalize">{user.tier}</td>
+                                        <td className="px-6 py-4">{loyaltyTierLabel(user.tier)}</td>
                                         <td className="px-6 py-4 text-xs text-slate-500">
                                             {user.last_activity ? rewardDate(user.last_activity) : '—'}
                                         </td>

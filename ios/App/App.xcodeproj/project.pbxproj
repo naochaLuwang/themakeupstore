@@ -17,6 +17,7 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		E7C412C7134DBA9F8C19B061 /* StoreURLPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8CDCA1DBE2C003ECECE7A9E /* StoreURLPolicy.swift */; };
+		A1B2C3D4E5F60718293A4B5C /* StoreAppUpdateChecker.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C2D3E4F5061728394A5B6C /* StoreAppUpdateChecker.swift */; };
 		F0AB4C8A55F123A0E8641769 /* StoreShellPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6234462040CC12D607FB641 /* StoreShellPlugin.swift */; };
 		BA95519FA20811D3CA641049 /* StoreNavigationDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF9A8AC6E232AFC8C171A2DF /* StoreNavigationDelegate.swift */; };
 		2570067322CA74FE22B2E626 /* StoreBridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC02FA872E920AB9270F9DC9 /* StoreBridgeViewController.swift */; };
@@ -38,6 +39,7 @@
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		C8CDCA1DBE2C003ECECE7A9E /* StoreURLPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreURLPolicy.swift; sourceTree = "<group>"; };
+		B1C2D3E4F5061728394A5B6C /* StoreAppUpdateChecker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreAppUpdateChecker.swift; sourceTree = "<group>"; };
 		D6234462040CC12D607FB641 /* StoreShellPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreShellPlugin.swift; sourceTree = "<group>"; };
 		AF9A8AC6E232AFC8C171A2DF /* StoreNavigationDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreNavigationDelegate.swift; sourceTree = "<group>"; };
 		FC02FA872E920AB9270F9DC9 /* StoreBridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreBridgeViewController.swift; sourceTree = "<group>"; };
@@ -81,6 +83,7 @@
 				19E81E3C30480DBE0086E51C /* GoogleService-Info.plist */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				C8CDCA1DBE2C003ECECE7A9E /* StoreURLPolicy.swift */,
+				B1C2D3E4F5061728394A5B6C /* StoreAppUpdateChecker.swift */,
 				D6234462040CC12D607FB641 /* StoreShellPlugin.swift */,
 				AF9A8AC6E232AFC8C171A2DF /* StoreNavigationDelegate.swift */,
 				FC02FA872E920AB9270F9DC9 /* StoreBridgeViewController.swift */,
@@ -185,6 +188,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E7C412C7134DBA9F8C19B061 /* StoreURLPolicy.swift in Sources */,
+				A1B2C3D4E5F60718293A4B5C /* StoreAppUpdateChecker.swift in Sources */,
 				F0AB4C8A55F123A0E8641769 /* StoreShellPlugin.swift in Sources */,
 				BA95519FA20811D3CA641049 /* StoreNavigationDelegate.swift in Sources */,
 				2570067322CA74FE22B2E626 /* StoreBridgeViewController.swift in Sources */,
@@ -344,7 +348,7 @@
 				APS_ENVIRONMENT = development;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = VJ6CZ336M8;
 				INFOPLIST_FILE = App/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "The Makeup Store";
@@ -354,7 +358,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = com.themakeupstorewangkhei.twa;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -376,7 +380,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				"CODE_SIGN_IDENTITY[sdk=iphoneos*]" = "Apple Distribution";
 				CODE_SIGN_STYLE = Manual;
-				CURRENT_PROJECT_VERSION = 4;
+				CURRENT_PROJECT_VERSION = 5;
 				DEVELOPMENT_TEAM = "";
 				"DEVELOPMENT_TEAM[sdk=iphoneos*]" = VJ6CZ336M8;
 				INFOPLIST_FILE = App/Info.plist;
@@ -387,7 +391,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.2.1;
+				MARKETING_VERSION = 1.2.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.themakeupstorewangkhei.twa;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				PROVISIONING_PROFILE_SPECIFIER = "";

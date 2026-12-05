@@ -5,7 +5,7 @@ import { createPortal } from "react-dom"
 import Link from "next/link"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
-import { Heart, ShoppingBag, Plus, X, Check, Palette, Star, StarHalf, ThumbsUp, Clock, Sparkles } from "lucide-react"
+import { Heart, ShoppingBag, Plus, X, Check, Palette, Star, StarHalf, ThumbsUp, Clock, Sparkles, Lock, Zap, Crown } from "lucide-react"
 import { rememberBrowseOrigin } from "@/lib/storefront-navigation"
 import { rememberViewedProduct } from "@/lib/storefront-history"
 import { createClient } from "@/utils/supabase/client"
@@ -14,7 +14,8 @@ import { motion, AnimatePresence } from "framer-motion"
 import { useState, useEffect, useMemo, useRef } from "react"
 import { toast } from "sonner"
 import { useProductPromo } from "@/components/store/promotion-badge-context"
-import { productFlashPricing, variantFlashPricing, flashSaleMatchesTarget, flashSaleStatus, type FlashSaleRow } from "@/lib/flash-sale-helper"
+import { productFlashPricing, variantFlashPricing, variantFlashTeaserPricing, flashSaleIsEarlyAccess, pickFlashSaleTeaser, type FlashSaleRow } from "@/lib/flash-sale-helper"
+import { loyaltyTierLabel, type LoyaltyTier } from "@/lib/loyalty-tiers"
 import type { ActiveFlashSale } from "@/lib/active-flash-sales"
 import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { productInStock } from "@/lib/product-stock"
@@ -92,7 +93,7 @@ function RatingStars({ rating, size = 10 }: { rating: number; size?: number }) {
 
 
 
-export function ProductCard({ product, priority, activeFlashSale, upcomingFlashSale, catalogSales }: { product: any; priority?: boolean; activeFlashSale?: ActiveFlashSale | null; upcomingFlashSale?: ActiveFlashSale | null; catalogSales?: FlashSaleRow[] }) {
+export function ProductCard({ product, priority, activeFlashSale, upcomingFlashSale, catalogSales, userTier }: { product: any; priority?: boolean; activeFlashSale?: ActiveFlashSale | null; upcomingFlashSale?: ActiveFlashSale | null; catalogSales?: FlashSaleRow[]; userTier?: LoyaltyTier | null }) {
     const [isWishlisted, setIsWishlisted] = useState(false)
     const [isPending, setIsPending] = useState(false)
     const [showVariantSelector, setShowVariantSelector] = useState(false)
@@ -100,18 +101,26 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
     const [averageRating, setAverageRating] = useState(0)
     const [mounted, setMounted] = useState(false)
 
-    const productCategoryIds = product.product_categories
+    const productCategoryIds = useMemo(() => product.product_categories
         ? [...(product.category_id ? [product.category_id] : []), ...product.product_categories.map((pc: any) => pc.category_id).filter(Boolean)]
-        : (product.category_id ? [product.category_id] : [])
+        : (product.category_id ? [product.category_id] : []), [product.category_id, product.product_categories])
     const { activePromo } = useProductPromo(product.id, product.category_id, product.brand, productCategoryIds)
 
-    const { sales: contextSales, now, loaded } = useFlashSales()
+    const { sales: contextSales, now, loaded, userTier: contextUserTier } = useFlashSales()
+    const resolvedTier = loaded ? contextUserTier : (userTier ?? contextUserTier)
     const sales = useMemo(() => catalogSales ?? (loaded ? contextSales : [activeFlashSale, upcomingFlashSale].filter((s): s is ActiveFlashSale => !!s)), [catalogSales, loaded, contextSales, activeFlashSale, upcomingFlashSale])
-    const pricing = productFlashPricing(product, sales, now)
+    const pricing = productFlashPricing(product, sales, now, resolvedTier)
     const flashSaleLive = pricing.flashSale
-    const flashSaleUpcoming = sales.filter(s => flashSaleStatus(s, now) === 'scheduled' &&
-        (product.product_variants || []).some((v: {id:string}) => flashSaleMatchesTarget(s, product.id, productCategoryIds, product.brand || null,v.id)))
-        .sort((a,b) => Date.parse(a.starts_at)-Date.parse(b.starts_at))[0]
+    const isEarlyAccessLive = !!flashSaleLive && flashSaleIsEarlyAccess(flashSaleLive, now, resolvedTier)
+    const flashTeaser = useMemo(() => {
+        if (flashSaleLive) return null
+        const variantIds = (product.product_variants || []).map((v: { id: string }) => v.id)
+        return pickFlashSaleTeaser(sales, product.id, productCategoryIds, product.brand || null, variantIds, now, resolvedTier)
+    }, [flashSaleLive, sales, product.id, productCategoryIds, product.brand, product.product_variants, now, resolvedTier])
+    const teaserPricing = useMemo(
+        () => variantFlashTeaserPricing(pricing.variant, product, flashTeaser),
+        [pricing.variant, product, flashTeaser]
+    )
 
     const supabase = createClient()
     const router = useRouter()
@@ -239,37 +248,14 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                 )}
                 <div className="absolute inset-0 bg-black/[0.03]" />
 
-                {/* BADGES */}
+                {/* BADGES — clean top-left tag only; sale/early-access ribbon sits along bottom edge */}
                 {product.is_new && (
                     <div className="absolute top-2 left-2 z-10 bg-[#fc2779] text-white px-2.5 py-0.5 rounded-full">
                         <span className="text-[8px] font-bold uppercase tracking-wider">NEW</span>
                     </div>
                 )}
-                {flashSaleLive && (
-                    <div className="absolute top-3 left-3 z-10">
-                        <div className="bg-amber-500 text-white text-[7px] font-black uppercase tracking-wider px-2 py-1 shadow-sm rounded-sm">
-                            {flashSaleLive.label || 'FLASH'}
-                        </div>
-                    </div>
-                )}
-                {/* Scheduled flash sale teaser */}
-                {flashSaleUpcoming && !flashSaleLive && (
-                    <div className="absolute top-3 left-3 z-10 bg-slate-900/85 backdrop-blur-sm text-white text-[8px] font-mono px-2 py-1 rounded-sm flex items-center gap-1">
-                        <Clock className="w-2.5 h-2.5 text-amber-400" />
-                        <span>Starts in</span>
-                        <FlashSaleStartCountdown startsAt={flashSaleUpcoming.starts_at} />
-                    </div>
-                )}
-                {/* Countdown timer for flash sale */}
-                {flashSaleLive && (
-                    <div className="absolute top-9 left-3 z-10 bg-black/80 text-white text-[8px] font-mono px-2 py-1 rounded-sm">
-                        <FlashSaleCountdown endsAt={flashSaleLive.ends_at} />
-                    </div>
-                )}
                 {product.tag && (() => {
-                    let tagTop = 8
-                    if (product.is_new) tagTop += 24
-                    if (flashSaleLive || flashSaleUpcoming) tagTop += 28
+                    const tagTop = product.is_new ? 32 : 8
                     const tagText = String(product.tag).toUpperCase()
                     const isBestseller = tagText === "BESTSELLER"
                     const isJustLanded = tagText === "JUST LANDED" || tagText === "JUSTLANDED"
@@ -292,6 +278,52 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                         </div>
                     )
                 })()}
+
+                {/* Bottom-edge Early Access / Flash Sale ribbon */}
+                {flashSaleLive && (
+                    <div
+                        data-flash-ribbon={isEarlyAccessLive ? "early-access" : "flash"}
+                        className={`absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-1.5 px-2.5 py-1.5 text-white ${
+                            isEarlyAccessLive
+                                ? "bg-gradient-to-r from-[#fc2779] to-[#e11d74]"
+                                : "bg-slate-900/90 backdrop-blur-xs"
+                        }`}
+                    >
+                        <span className="inline-flex items-center gap-1 text-[8px] font-black uppercase tracking-wider truncate">
+                            {isEarlyAccessLive ? (
+                                <Crown className="w-2.5 h-2.5 shrink-0" />
+                            ) : (
+                                <Zap className="w-2.5 h-2.5 shrink-0 text-amber-400" />
+                            )}
+                            <span className="truncate">
+                                {isEarlyAccessLive ? `${loyaltyTierLabel(resolvedTier)} Early Access` : (flashSaleLive.label || "FLASH SALE")}
+                            </span>
+                        </span>
+                        <span className="text-[8px] font-mono font-semibold shrink-0 opacity-95">
+                            <FlashSaleCountdown endsAt={flashSaleLive.ends_at} />
+                        </span>
+                    </div>
+                )}
+
+                {flashTeaser && !flashSaleLive && (
+                    <div
+                        data-flash-ribbon="teaser"
+                        className="absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-1.5 px-2.5 py-1.5 bg-slate-900/88 backdrop-blur-xs text-white"
+                    >
+                        <span className="inline-flex items-center gap-1 text-[8px] font-bold uppercase tracking-wider truncate">
+                            <Lock className="w-2.5 h-2.5 shrink-0 text-pink-300" />
+                            <span className="truncate">
+                                {flashTeaser.activeTiers.length > 0
+                                    ? `${flashTeaser.activeTiers.map((t) => loyaltyTierLabel(t)).join(" & ")} Early`
+                                    : (flashTeaser.sale.label || "Upcoming Deal")}
+                            </span>
+                        </span>
+                        <span className="text-[8px] font-mono shrink-0 text-pink-200 flex items-center gap-1">
+                            <span>{flashTeaser.activeTiers.length > 0 ? (resolvedTier === "silver" ? "M Pro in" : "In") : "In"}</span>
+                            <FlashSaleStartCountdown startsAt={new Date(flashTeaser.viewerStartsAt).toISOString()} />
+                        </span>
+                    </div>
+                )}
 
                 {productIsOutOfStock && (
                     <div className="absolute inset-0 z-20 bg-white/55 flex items-center justify-center">
@@ -344,33 +376,73 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                 <div className="mt-auto pt-2.5 border-t border-slate-50">
                     <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-[15px] font-bold text-slate-900 tracking-tight">
-                            ₹{Math.round(salePrice).toLocaleString()}
+                            ₹{Math.round(salePrice).toLocaleString("en-IN")}
                         </span>
                         {hasDiscount && (
                             <>
                                 <span className="text-[11px] text-slate-400 line-through font-medium">
-                                    ₹{Math.round(mrp).toLocaleString()}
+                                    ₹{Math.round(mrp).toLocaleString("en-IN")}
                                 </span>
-                                <span className="text-[10px] font-semibold text-[#fc2779]">{discountPercentage}% OFF</span>
+                                <span className="text-[10px] font-bold text-[#fc2779]">{discountPercentage}% OFF</span>
                             </>
                         )}
                     </div>
-                    {hasDiscount && (
+
+                    {isEarlyAccessLive ? (
+                        <div data-deal-callout="early-access" className="mt-1.5 rounded-md bg-pink-50 border border-pink-100 px-2 py-1">
+                            <p className="text-[10px] font-bold text-[#fc2779] leading-tight">
+                                {loyaltyTierLabel(resolvedTier)} Price · Get it for ₹{Math.round(salePrice).toLocaleString("en-IN")}
+                            </p>
+                            {discountAmount > 0 && (
+                                <p className="text-[9px] font-semibold text-emerald-700 mt-0.5">
+                                    Save ₹{Math.round(discountAmount).toLocaleString("en-IN")} with Early Access
+                                </p>
+                            )}
+                        </div>
+                    ) : flashSaleLive && discountAmount > 0 ? (
+                        <div data-deal-callout="flash" className="mt-1.5 rounded-md bg-amber-50/90 border border-amber-200/80 px-2 py-1">
+                            <p className="text-[10px] font-bold text-amber-900 leading-tight">
+                                Flash Deal · Get it for ₹{Math.round(salePrice).toLocaleString("en-IN")}
+                            </p>
+                            <p className="text-[9px] font-semibold text-emerald-700 mt-0.5">
+                                Save ₹{Math.round(discountAmount).toLocaleString("en-IN")}
+                            </p>
+                        </div>
+                    ) : flashTeaser && teaserPricing?.isBetterThanRegular ? (
+                        <div data-deal-callout="teaser" className="mt-1.5 rounded-md bg-gradient-to-r from-pink-50/90 to-rose-50/60 border border-pink-200/70 px-2 py-1">
+                            <p className="text-[10px] font-bold text-[#fc2779] leading-tight">
+                                {flashTeaser.activeTiers.length === 1
+                                    ? `${loyaltyTierLabel(flashTeaser.activeTiers[0])} Price:`
+                                    : flashTeaser.activeTiers.length > 1
+                                    ? "Early Access Price:"
+                                    : "Flash Price:"}{" "}
+                                Get it for ₹{Math.round(teaserPricing.teaserPrice).toLocaleString("en-IN")}
+                            </p>
+                            {teaserPricing.discountPct > 0 && (
+                                <p className="text-[9px] font-medium text-slate-600 mt-0.5">
+                                    {flashTeaser.activeTiers.length > 0
+                                        ? `${teaserPricing.discountPct}% off · Unlock with ${loyaltyTierLabel(flashTeaser.activeTiers[0])}`
+                                        : `${teaserPricing.discountPct}% off when sale opens`}
+                                </p>
+                            )}
+                        </div>
+                    ) : hasDiscount ? (
                         <div className="mt-0.5">
                             <span className="text-[9px] font-bold text-emerald-600 tracking-tight">
-                                ↯ You saved ₹{Math.round(discountAmount).toLocaleString()}
+                                You save ₹{Math.round(discountAmount).toLocaleString("en-IN")}
                             </span>
                         </div>
-                    )}
+                    ) : null}
+
                     {activePromo?.type === 'gift' && !hasDiscount && (
-                        <div className="mt-0.5">
+                        <div className="mt-1">
                             <span className="text-[9px] font-bold text-purple-600 tracking-tight">
                                 🎁 Free Gift available
                             </span>
                         </div>
                     )}
                     {activePromo?.type === 'bogo' && !hasDiscount && (
-                        <div className="mt-0.5">
+                        <div className="mt-1">
                             <span className="block text-[9px] font-bold text-[#fc2779] tracking-tight truncate">
                                 🏷️ {activePromo.ruleName || "Buy X Get Y"}
                             </span>
@@ -386,7 +458,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                     {activePromo?.type === 'bogo' && hasDiscount && (
                         <div className="mt-0.5">
                             <span className="block text-[9px] font-medium text-[#fc2779] truncate">
-                                {activePromo.ruleName || "BOGO"}
+                                + {activePromo.ruleName || "BOGO"}
                             </span>
                         </div>
                     )}
@@ -462,7 +534,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                         const isVOut = vStock <= 0
                                         const vBase = Number(v.price)
                                         const vMrp = Number(v.mrp || vBase)
-                                        const variantPricing = variantFlashPricing(v, product, sales, now)
+                                        const variantPricing = variantFlashPricing(v, product, sales, now, resolvedTier)
                                         const vSale = variantPricing.salePrice
 
                                         return (

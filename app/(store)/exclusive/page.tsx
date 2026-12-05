@@ -53,10 +53,10 @@ export default function ExclusivePage() {
     const [tempBrands, setTempBrands] = React.useState<string[]>([])
     const [tempPriceRange, setTempPriceRange] = React.useState<number | null>(null)
 
-    const {sales:flashSales,now:flashNow}=useFlashSales()
-    const products=React.useMemo(()=>pricedFlashCatalog(rawProducts,flashSales,flashNow,{sort,
+    const {sales:flashSales,now:flashNow,userTier}=useFlashSales()
+    const products=React.useMemo(()=>pricedFlashCatalog(rawProducts,flashSales,flashNow,{sort,userTier,
         min:selectedPriceRange===null?0:PRICE_RANGES[selectedPriceRange].min,
-        max:selectedPriceRange===null?Infinity:PRICE_RANGES[selectedPriceRange].max}),[rawProducts,flashSales,flashNow,sort,selectedPriceRange])
+        max:selectedPriceRange===null?Infinity:PRICE_RANGES[selectedPriceRange].max}),[rawProducts,flashSales,flashNow,sort,selectedPriceRange,userTier])
     const sortRef = React.useRef<HTMLDivElement>(null)
 
     React.useEffect(() => {

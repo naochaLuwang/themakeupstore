@@ -6,6 +6,7 @@ import { merchandiseQuote } from '@/lib/cart-quote'
 import { quoteFingerprint } from '@/lib/verified-payment'
 import { checkoutQuote, type PricingInput } from '@/lib/checkout-pricing'
 import { cachedFlashSales } from '@/lib/flash-sale-cache'
+import { flashSaleBoundaries } from '@/lib/flash-sale-helper'
 import { cachedPromotionDefinitions } from '@/lib/promotion-cache'
 import { loadPromotionSnapshot } from '@/lib/promotion-data'
 import { CartStockError } from '@/lib/cart-stock'
@@ -16,7 +17,7 @@ export async function getPromotionPreview() {
     const [identity, definitions, flashSales] = await Promise.all([auth.auth.getUser(), cachedPromotionDefinitions(), cachedFlashSales()])
     const previewCatalog = await loadPromotionSnapshot(await createAdminClient(), identity.data.user?.id || null, definitions)
     previewCatalog.flashSales = flashSales
-    const boundaries = flashSales.flatMap(s => [s.starts_at, s.ends_at]).map(Date.parse).filter(t => t > Date.now())
+    const boundaries = flashSaleBoundaries(flashSales, previewCatalog.userTier).filter(t => t > Date.now())
     previewCatalog.expiresAt = Math.min(previewCatalog.expiresAt, ...boundaries)
     return { success: true as const, previewCatalog }
   } catch (error) {

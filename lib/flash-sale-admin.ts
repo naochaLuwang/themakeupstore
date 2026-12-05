@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { emptyFlashTargets, flashTargets, type FlashSaleRow, type FlashTargets } from '@/lib/flash-sale-helper'
+import { emptyFlashTargets, flashTargets, normalizeEarlyAccessConfig, type FlashSaleRow, type FlashTargets } from '@/lib/flash-sale-helper'
 const ids = z.array(z.string().uuid()).max(1000).default([]).transform(v => [...new Set(v)])
 const brands = z.array(z.string().trim().min(1).max(100)).max(100).default([]).transform(v => [...new Set(v)])
 export const flashTargetsSchema = z.object({
@@ -7,11 +7,20 @@ export const flashTargetsSchema = z.object({
     .transform(v => [...new Map(v.map(x => [x.variant_id, x])).values()]),
   category_ids: ids, brands, exclude_product_ids: ids, exclude_variant_ids: ids, exclude_category_ids: ids, exclude_brands: brands,
 })
+export const flashEarlyAccessSchema = z.object({
+  gold_hours: z.number().int().min(0).max(168).default(0),
+  silver_hours: z.number().int().min(0).max(168).default(0),
+}).superRefine((cfg, ctx) => {
+  if (cfg.silver_hours > cfg.gold_hours) {
+    ctx.addIssue({ code: 'custom', path: ['silver_hours'], message: 'M Pro early access cannot exceed M Privé early access' })
+  }
+}).optional()
 export const flashSaleSchema = z.object({
   name: z.string().trim().min(1, 'Enter a campaign name').max(120), label: z.string().trim().max(120).default(''),
   scope: z.enum(['product', 'category', 'brand', 'all']), target_config: flashTargetsSchema,
   discount_type: z.enum(['percentage', 'fixed']), discount_value: z.number().finite().positive().max(100000000),
   starts_at: z.string().datetime({ offset: true }), ends_at: z.string().datetime({ offset: true }),
+  early_access_config: flashEarlyAccessSchema,
   lifecycle: z.enum(['draft', 'published', 'paused', 'ended']).default('draft'),
 }).superRefine((sale, ctx) => {
   if (Date.parse(sale.ends_at) <= Date.parse(sale.starts_at)) ctx.addIssue({ code: 'custom', path: ['ends_at'], message: 'End time must be after start time' })
@@ -30,7 +39,8 @@ export interface FlashCategory { id: string; name: string }
 export function normalizeFlashInput(row: FlashSaleRow): FlashSaleInput {
   return { name: row.name || row.label || 'Flash sale', label: row.label || '', scope: row.scope as FlashSaleInput['scope'],
     target_config: flashTargets(row), discount_type: row.discount_type as FlashSaleInput['discount_type'], discount_value: Number(row.discount_value),
-    starts_at: row.starts_at, ends_at: row.ends_at, lifecycle: row.lifecycle || (row.is_active ? 'published' : 'paused') }
+    starts_at: row.starts_at, ends_at: row.ends_at, early_access_config: normalizeEarlyAccessConfig(row.early_access_config),
+    lifecycle: row.lifecycle || (row.is_active ? 'published' : 'paused') }
 }
 export function normalizedTargets(input: FlashSaleInput): FlashTargets {
   const t = input.target_config

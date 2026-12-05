@@ -12,7 +12,7 @@ function run(command, args) {
 }
 const binary = path.join(temp, 'native-tests')
 try {
-  run('xcrun', ['swiftc', '-module-cache-path', path.join(temp, 'modules'), 'ios/App/App/StoreURLPolicy.swift', 'ios/NativeTests/main.swift', '-o', binary])
+  run('xcrun', ['swiftc', '-module-cache-path', path.join(temp, 'modules'), 'ios/App/App/StoreURLPolicy.swift', 'ios/App/App/StoreAppUpdateChecker.swift', 'ios/NativeTests/main.swift', '-o', binary])
   run(binary, [])
 } finally {
   rmSync(temp, { recursive: true, force: true })

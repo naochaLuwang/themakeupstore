@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { BXGYRule } from '@/lib/promotion-engine'
 import { matchesOffer } from '@/lib/promotion-engine'
-import { variantFlashPricing, type FlashSaleRow } from '@/lib/flash-sale-helper'
+import { flashSaleBoundaries, variantFlashPricing, type FlashSaleRow } from '@/lib/flash-sale-helper'
+import type { LoyaltyTier } from '@/lib/loyalty-tiers'
 
 interface Variant {
   id: string; title: string; price: number; stock: number; image_url: string | null
@@ -65,13 +66,13 @@ export async function loadEligibleCatalog(db: SupabaseClient, rule: BXGYRule): P
 const productCategories = (p: OfferCatalogProduct) => [...new Set([p.category_id, ...(p.product_categories || []).map(c => c.category_id)].filter((id): id is string => !!id))]
 
 export function eligibleProductsPage(catalog: OfferCatalog, rule: BXGYRule, sales: FlashSaleRow[],
-  filters: { search?: string; brand?: string; category?: string; page?: number }, now = Date.now()): EligibleProductsPage {
+  filters: { search?: string; brand?: string; category?: string; page?: number }, now = Date.now(), userTier: LoyaltyTier | null = null): EligibleProductsPage {
   const search = (filters.search || '').trim().toLocaleLowerCase()
   const products = catalog.products.map(p => {
     const categoryIds = productCategories(p)
     return { id: p.id, name: p.name, brand: p.brand || '', image: p.thumbnail_url || '', categoryIds,
       variants: (p.product_variants || []).map(v => {
-        const pricing = variantFlashPricing(v, { ...p, categoryIds }, sales, now)
+        const pricing = variantFlashPricing(v, { ...p, categoryIds }, sales, now, userTier)
         return { id: v.id, title: v.title || '', stock: Math.max(0, Number(v.stock) || 0), image: v.image_url || p.thumbnail_url || '',
           mrp: pricing.mrp, price: pricing.salePrice, regularPrice: pricing.regularPrice }
       }).sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id)) }
@@ -79,7 +80,7 @@ export function eligibleProductsPage(catalog: OfferCatalog, rule: BXGYRule, sale
     (!filters.brand || p.brand === filters.brand) && (!filters.category || p.categoryIds.includes(filters.category)))
     .sort((a, b) => Number(b.variants.some(v => v.stock > 0)) - Number(a.variants.some(v => v.stock > 0)) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
   const pages = Math.max(1, Math.ceil(products.length / 20)), page = Math.min(Math.max(1, filters.page || 1), pages)
-  const boundaries = [rule.expires_at, ...sales.flatMap(s => [s.starts_at, s.ends_at])].filter((d): d is string => !!d).map(Date.parse).filter(t => t > now)
+  const boundaries = [rule.expires_at, ...flashSaleBoundaries(sales, userTier).map((t) => new Date(t).toISOString())].filter((d): d is string => !!d).map(Date.parse).filter(t => t > now)
   return { rule, products: products.slice((page - 1) * 20, page * 20), total: products.length, page, pages,
     brands: [...new Set(catalog.products.map(p => p.brand).filter(Boolean))].sort(), categories: catalog.categories,
     expiresAt: Math.min(now + 30_000, ...boundaries) }

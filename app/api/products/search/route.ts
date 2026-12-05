@@ -10,7 +10,10 @@ export async function GET(request: Request) {
       category: params.get('scope')?.slice(0, 100), extraCategories: params.getAll('extra').slice(0, 5),
       concern: params.get('concern')?.slice(0, 100),
     }, params.get('suggest') === '1' ? 5 : undefined)
-    return NextResponse.json(result, { headers: { 'Cache-Control': 'public, max-age=0, must-revalidate' } })
+    const headers: Record<string, string> = result.userTier
+      ? { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
+      : { 'Cache-Control': 'public, max-age=0, must-revalidate' }
+    return NextResponse.json(result, { headers })
   } catch {
     return NextResponse.json({ error: 'Products could not be loaded. Please retry.' }, { status: 503, headers: { 'Cache-Control': 'no-store' } })
   }

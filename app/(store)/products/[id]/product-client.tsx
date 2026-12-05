@@ -11,7 +11,7 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Tag, Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Clock
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2
 } from "lucide-react"
 import { toast } from "sonner"
 import { Capacitor } from "@capacitor/core"
@@ -51,60 +51,31 @@ function stripHtml(html: string): string {
         .trim()
 }
 
-import { variantFlashPricing, type FlashSaleRow } from "@/lib/flash-sale-helper"
+import { flashSaleIsEarlyAccess, pickFlashSaleTeaser, variantFlashPricing, variantFlashTeaserPricing, type FlashSaleRow } from "@/lib/flash-sale-helper"
+import type { LoyaltyTier } from "@/lib/loyalty-tiers"
+import { ProductDealBox, ProductGalleryRibbon } from "@/components/store/product-deal-box"
 
 function calculateDiscountPercentage(finalPrice: number, originalPrice: number): number {
     if (originalPrice <= 0) return 0
     return Math.round(((originalPrice - finalPrice) / originalPrice) * 100)
 }
 
-function FlashSaleCountdown({ endsAt }: { endsAt: string }) {
-    const [timeLeft, setTimeLeft] = useState(() => {
-        const end = new Date(endsAt).getTime()
-        const now = Date.now()
-        return Math.max(0, end - now)
-    })
-
-    useEffect(() => {
-        const end = new Date(endsAt).getTime()
-        const update = () => {
-            const now = Date.now()
-            setTimeLeft(Math.max(0, end - now))
-        }
-        update()
-        const interval = setInterval(update, 1000)
-        return () => clearInterval(interval)
-    }, [endsAt])
-
-    if (timeLeft <= 0) return <span>ENDED</span>
-
-    const hours = Math.floor(timeLeft / (1000 * 60 * 60))
-    const minutes = Math.floor((timeLeft % (1000 * 60 * 60)) / (1000 * 60))
-    const seconds = Math.floor((timeLeft % (1000 * 60)) / 1000)
-
-    return (
-        <span className="flex items-center gap-1">
-            <Clock className="w-2.5 h-2.5" />
-            {hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m ${seconds}s`}
-        </span>
-    )
-}
-
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], brandLink }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; brandLink?: string | null }) {
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null }) {
     const router = useRouter()
     const supabase = createClient()
-    const { sales: liveFlashSales, loaded: flashLoaded } = useFlashSales()
+    const { sales: liveFlashSales, loaded: flashLoaded, userTier: contextUserTier } = useFlashSales()
     const flashSales = flashLoaded ? liveFlashSales : initialFlashSales
-    const flashNow = useFlashSaleClock(flashSales)
-    const getVariantPrice = (variant: any) => variantFlashPricing(variant, initialProduct, flashSales, flashNow)
+    const userTier = flashLoaded ? contextUserTier : (initialUserTier ?? contextUserTier)
+    const flashNow = useFlashSaleClock(flashSales, userTier)
+    const getVariantPrice = (variant: any) => variantFlashPricing(variant, initialProduct, flashSales, flashNow, userTier)
     const addItem = useCart((s) => s.addItem)
     const addToRecentlyViewed = useRecentlyViewed((s) => s.addItem)
 
     // Use context as fallback when server-side query fails
-    const productCategoryIds = [
+    const productCategoryIds = useMemo(() => [
         ...(initialProduct.category_id ? [initialProduct.category_id] : []),
         ...(initialProduct.product_categories || []).map((pc: any) => pc.category_id).filter(Boolean)
-    ]
+    ], [initialProduct.category_id, initialProduct.product_categories])
     const { activePromo } = useProductPromo(initialProduct.id, initialProduct.category_id, initialProduct.brand, productCategoryIds)
     const resolvedBXGY = activeBXGY || (activePromo?.type === 'bogo' ? { name: activePromo.ruleName, buy_quantity: 2, pricing_mode: activePromo.pricingMode } : null)
     const resolvedGift = activeGift || (activePromo?.type === 'gift' ? {
@@ -277,6 +248,17 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const currentVariant = product.product_variants?.find((v: any) => v.id === selectedVariantData?.id)
     const currentPricing = currentVariant ? getVariantPrice(currentVariant) : null
     const activeFlashSale = currentPricing?.flashSale || null
+    const isEarlyAccessLive = !!activeFlashSale && flashSaleIsEarlyAccess(activeFlashSale, flashNow, userTier)
+    const flashTeaser = useMemo(() => {
+        if (activeFlashSale) return null
+        const variantIds = (initialProduct.product_variants || []).map((v: { id: string }) => v.id)
+        return pickFlashSaleTeaser(flashSales, initialProduct.id, productCategoryIds, initialProduct.brand || null, variantIds, flashNow, userTier)
+    }, [activeFlashSale, flashSales, initialProduct.id, initialProduct.brand, initialProduct.product_variants, productCategoryIds, flashNow, userTier])
+    const teaserVariant = currentVariant || initialProduct.product_variants?.find((v: any) => Number(v.stock || 0) > 0) || initialProduct.product_variants?.[0] || { id: initialProduct.id, price: Number(initialProduct.base_price || 0) }
+    const teaserPricing = useMemo(
+        () => variantFlashTeaserPricing(teaserVariant, initialProduct, flashTeaser),
+        [teaserVariant, initialProduct, flashTeaser]
+    )
     const currentSalePrice = currentPricing?.salePrice
     const sellingPrice = useMemo(() => {
         if (!product) return 0
@@ -613,19 +595,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </div>
                         )}
                     </div>
-                    {activeFlashSale && (
-                        <div className="absolute top-4 left-0 bg-amber-500 text-white text-[9px] font-black px-2 py-1 rounded-r-sm tracking-wider shadow-lg z-10">
-                            {activeFlashSale.label || 'FLASH SALE'}
-                        </div>
-                    )}
-                    {/* Countdown timer for flash sale */}
-                    {activeFlashSale && (
-                        <div className="absolute top-10 left-0 bg-black/80 text-white text-[8px] font-mono px-2 py-1 rounded-r-sm shadow-lg z-10">
-                            <FlashSaleCountdown endsAt={activeFlashSale.ends_at} />
-                        </div>
-                    )}
+                    <ProductGalleryRibbon
+                        activeFlashSale={activeFlashSale}
+                        isEarlyAccessLive={isEarlyAccessLive}
+                        userTier={userTier}
+                        flashTeaser={flashTeaser}
+                    />
                     {discountPct > 0 && (
-                        <div className={`absolute ${activeFlashSale ? 'top-10' : 'top-4'} left-0 bg-[#fc2779] text-white text-[11px] font-black px-2.5 py-1 rounded-r-sm tracking-wider`}>
+                        <div className="absolute top-4 left-0 bg-[#fc2779] text-white text-[11px] font-black px-2.5 py-1 rounded-r-sm tracking-wider z-10">
                             {discountPct}% OFF
                         </div>
                     )}
@@ -672,38 +649,56 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 </div>
 
                 {/* Pricing */}
-                <div className="px-4 py-3 border-b border-gray-100">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xl font-black text-gray-900">
-                                ₹{Math.round(currentSalePrice ?? finalPrice ?? sellingPrice)}
-                            </span>
-                            {discountPct > 0 && (
-                                <>
-                                    <span className="text-sm text-gray-400 line-through">₹{Math.round(displayMrp)}</span>
-                                    <span className="text-[11px] font-bold text-[#fc2779] bg-[#fc2779]/10 px-2 py-0.5 rounded">{discountPct}% off</span>
-                                </>
-                            )}
+                <div className="px-4 py-3 border-b border-gray-100 space-y-3">
+                    <div>
+                        <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xl font-black text-gray-900">
+                                    ₹{Math.round(currentSalePrice ?? finalPrice ?? sellingPrice).toLocaleString("en-IN")}
+                                </span>
+                                {discountPct > 0 && (
+                                    <>
+                                        <span className="text-sm text-gray-400 line-through">₹{Math.round(displayMrp).toLocaleString("en-IN")}</span>
+                                        <span className="text-[11px] font-bold text-[#fc2779] bg-[#fc2779]/10 px-2 py-0.5 rounded">{discountPct}% OFF</span>
+                                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
+                                            You save ₹{Math.max(0, Math.round(displayMrp - (currentSalePrice ?? finalPrice ?? sellingPrice))).toLocaleString("en-IN")}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                            <button
+                                onClick={async () => {
+                                    const url = window.location.href
+                                    if (Capacitor.isNativePlatform()) {
+                                        await Share.share({ title: document.title, url })
+                                    } else if (navigator.share) {
+                                        navigator.share({ title: document.title, url }).catch(() => { })
+                                    } else {
+                                        navigator.clipboard.writeText(url)
+                                            .then(() => toast.success("Link copied!"))
+                                            .catch(() => { })
+                                    }
+                                }}
+                                className="w-9 h-9 rounded-full border border-gray-300 flex items-center justify-center shrink-0"
+                            >
+                                <Share2 className="w-4 h-4 text-gray-500" />
+                            </button>
                         </div>
-                        <button
-                            onClick={async () => {
-                                const url = window.location.href
-                                if (Capacitor.isNativePlatform()) {
-                                    await Share.share({ title: document.title, url })
-                                } else if (navigator.share) {
-                                    navigator.share({ title: document.title, url }).catch(() => { })
-                                } else {
-                                    navigator.clipboard.writeText(url)
-                                        .then(() => toast.success("Link copied!"))
-                                        .catch(() => { })
-                                }
-                            }}
-                            className="w-9 h-9 rounded-full border border-gray-300 flex items-center justify-center"
-                        >
-                            <Share2 className="w-4 h-4 text-gray-500" />
-                        </button>
+                        <p className="text-[11px] text-gray-400 mt-1">inclusive of all taxes</p>
                     </div>
-                    <p className="text-[11px] text-gray-400 mt-1">inclusive of all taxes</p>
+                    <ProductDealBox
+                        salePrice={currentSalePrice ?? finalPrice ?? sellingPrice}
+                        mrp={displayMrp}
+                        activeFlashSale={activeFlashSale}
+                        isEarlyAccessLive={isEarlyAccessLive}
+                        userTier={userTier}
+                        flashTeaser={flashTeaser}
+                        teaserPricing={teaserPricing}
+                        resolvedBXGY={resolvedBXGY}
+                        resolvedGift={resolvedGift}
+                        giftQualified={giftQualified}
+                        giftRemaining={giftRemaining}
+                    />
                 </div>
 
                 {/* Variant Selector */}
@@ -762,59 +757,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 )
                             })}
                         </div>
-                    </div>
-                )}
-
-                {/* Promotion Callout — above Sold By */}
-                {(resolvedBXGY || resolvedGift) && (
-                    <div className="px-4 space-y-2 py-3">
-                        {resolvedBXGY && (
-                            <div className="flex items-center gap-4 p-3 border border-slate-200 rounded-xl bg-white">
-                                <div className="relative shrink-0">
-                                    {resolvedBXGY.get_product?.thumbnail_url ? (
-                                        <img src={resolvedBXGY.get_product.thumbnail_url} alt={resolvedBXGY.get_product.name} className="w-16 h-16 rounded-lg object-cover border border-slate-100" />
-                                    ) : (
-                                        <div className="w-16 h-16 rounded-lg bg-pink-100 flex items-center justify-center">
-                                            <Tag className="w-6 h-6 text-[#fc2779]" />
-                                        </div>
-                                    )}
-                                    <span className="absolute -top-1.5 -right-1.5 bg-[#fc2779] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full max-w-[80px] truncate">{resolvedBXGY.name || "BOGO"}</span>
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                    <p className="text-sm font-semibold text-gray-900 truncate">{resolvedBXGY.get_product?.name || resolvedBXGY.name}</p>
-                                    <p className="text-xs text-slate-500 mt-0.5">Buy 2 Get 1 Free · Cheapest eligible unit free</p>
-                                    {resolvedBXGY.pricing_mode === 'replace_discounts' && <p className="text-xs text-slate-500 mt-1">Offer units use original prices; extra units keep their discounts.</p>}
-                                </div>
-                            </div>
-                        )}
-                        {resolvedGift && (
-                            <div className={`flex items-center gap-4 p-3 border rounded-xl ${giftQualified ? 'border-slate-200 bg-white' : 'border-slate-100 bg-slate-50/50'}`}>
-                                <div className="relative shrink-0">
-                                    {(() => {
-                                        const giftImg = (resolvedGift.gift_product_ref?.images?.[0]) || resolvedGift.gift_product?.thumbnail_url
-                                        const giftName = resolvedGift.gift_product_ref?.name || resolvedGift.gift_product?.name || resolvedGift.name
-                                        return giftImg ? (
-                                            <img src={giftImg} alt={giftName} className={`w-16 h-16 rounded-lg object-cover border shrink-0 ${giftQualified ? 'border-slate-100' : 'border-slate-100 opacity-50'}`} />
-                                        ) : (
-                                            <div className={`w-16 h-16 rounded-lg flex items-center justify-center ${giftQualified ? 'bg-purple-100' : 'bg-slate-100'}`}>
-                                                <ShoppingBag className={`w-6 h-6 ${giftQualified ? 'text-purple-400' : 'text-slate-300'}`} />
-                                            </div>
-                                        )
-                                    })()}
-                                    <span className={`absolute -top-1.5 -right-1.5 text-[9px] font-black px-1.5 py-0.5 rounded-full ${giftQualified ? 'bg-purple-500 text-white' : 'bg-slate-200 text-slate-400'}`}>
-                                        {giftQualified ? 'FREE' : 'GIFT'}
-                                    </span>
-                                </div>
-                                <div className="min-w-0 flex-1">
-                                    <p className={`text-sm font-semibold truncate ${giftQualified ? 'text-gray-900' : 'text-slate-400'}`}>
-                                        {resolvedGift.gift_product_ref?.name || resolvedGift.gift_product?.name || resolvedGift.name}
-                                    </p>
-                                    <p className={`text-xs mt-0.5 ${giftQualified ? 'text-slate-500' : 'text-slate-400'}`}>
-                                        {giftQualified ? 'Free Gift with Purchase' : `Add ₹${giftRemaining.toLocaleString()} more to get free gift`}
-                                    </p>
-                                </div>
-                            </div>
-                        )}
                     </div>
                 )}
 
@@ -1036,18 +978,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 <div className="absolute top-3 right-3 w-9 h-9 bg-white/80 backdrop-blur rounded-full flex items-center justify-center shadow-sm">
                                     <Maximize2 className="w-4 h-4 text-slate-500" />
                                 </div>
-                                {activeFlashSale && (
-                                    <div className="absolute top-4 left-0 bg-amber-500 text-white text-[10px] font-black px-2.5 py-1 rounded-r-sm tracking-wider shadow-lg z-10">
-                                        {activeFlashSale.label || 'FLASH SALE'}
-                                    </div>
-                                )}
-                                {activeFlashSale && (
-                                    <div className="absolute top-10 left-0 bg-black/80 text-white text-[8px] font-mono px-2 py-1 rounded-r-sm shadow-lg z-10">
-                                        <FlashSaleCountdown endsAt={activeFlashSale.ends_at} />
-                                    </div>
-                                )}
+                                <ProductGalleryRibbon
+                                    activeFlashSale={activeFlashSale}
+                                    isEarlyAccessLive={isEarlyAccessLive}
+                                    userTier={userTier}
+                                    flashTeaser={flashTeaser}
+                                />
                                 {discountPct > 0 && (
-                                    <div className={`absolute ${activeFlashSale ? 'top-16' : 'top-4'} left-0 bg-[#fc2779] text-white text-xs font-black px-3 py-1.5 rounded-r-sm tracking-wider`}>
+                                    <div className="absolute top-4 left-0 bg-[#fc2779] text-white text-xs font-black px-3 py-1.5 rounded-r-sm tracking-wider z-10">
                                         {discountPct}% OFF
                                     </div>
                                 )}
@@ -1098,17 +1036,35 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             )}
 
                             {/* Pricing */}
-                            <div className="flex items-center gap-3 flex-wrap">
-                                <span className="text-2xl font-black text-gray-900">
-                                    ₹{Math.round(currentSalePrice ?? finalPrice ?? sellingPrice)}
-                                </span>
-                                {discountPct > 0 && (
-                                    <>
-                                        <span className="text-base text-gray-400 line-through">₹{Math.round(displayMrp)}</span>
-                                        <span className="text-xs font-bold text-[#fc2779] bg-[#fc2779]/10 px-2.5 py-0.5 rounded">{discountPct}% off</span>
-                                    </>
-                                )}
-                                <p className="text-xs text-gray-400 w-full">inclusive of all taxes</p>
+                            <div className="space-y-3">
+                                <div className="flex items-center gap-3 flex-wrap">
+                                    <span className="text-2xl font-black text-gray-900">
+                                        ₹{Math.round(currentSalePrice ?? finalPrice ?? sellingPrice).toLocaleString("en-IN")}
+                                    </span>
+                                    {discountPct > 0 && (
+                                        <>
+                                            <span className="text-base text-gray-400 line-through">₹{Math.round(displayMrp).toLocaleString("en-IN")}</span>
+                                            <span className="text-xs font-bold text-[#fc2779] bg-[#fc2779]/10 px-2.5 py-0.5 rounded">{discountPct}% OFF</span>
+                                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded">
+                                                You save ₹{Math.max(0, Math.round(displayMrp - (currentSalePrice ?? finalPrice ?? sellingPrice))).toLocaleString("en-IN")}
+                                            </span>
+                                        </>
+                                    )}
+                                    <p className="text-xs text-gray-400 w-full">inclusive of all taxes</p>
+                                </div>
+                                <ProductDealBox
+                                    salePrice={currentSalePrice ?? finalPrice ?? sellingPrice}
+                                    mrp={displayMrp}
+                                    activeFlashSale={activeFlashSale}
+                                    isEarlyAccessLive={isEarlyAccessLive}
+                                    userTier={userTier}
+                                    flashTeaser={flashTeaser}
+                                    teaserPricing={teaserPricing}
+                                    resolvedBXGY={resolvedBXGY}
+                                    resolvedGift={resolvedGift}
+                                    giftQualified={giftQualified}
+                                    giftRemaining={giftRemaining}
+                                />
                             </div>
 
                             {/* Variant Selector */}
@@ -1167,59 +1123,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                             )
                                         })}
                                     </div>
-                                </div>
-                            )}
-
-                            {/* Promotion Callout — above Sold By */}
-                            {(resolvedBXGY || resolvedGift) && (
-                                <div className="space-y-2">
-                                    {resolvedBXGY && (
-                                        <div className="flex items-center gap-4 p-3 border border-slate-200 rounded-xl bg-white">
-                                            <div className="relative shrink-0">
-                                                {resolvedBXGY.get_product?.thumbnail_url ? (
-                                                    <img src={resolvedBXGY.get_product.thumbnail_url} alt={resolvedBXGY.get_product.name} className="w-16 h-16 rounded-lg object-cover border border-slate-100" />
-                                                ) : (
-                                                    <div className="w-16 h-16 rounded-lg bg-pink-100 flex items-center justify-center">
-                                                        <Tag className="w-6 h-6 text-[#fc2779]" />
-                                                    </div>
-                                                )}
-                                                <span className="absolute -top-1.5 -right-1.5 bg-[#fc2779] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full max-w-[80px] truncate">{resolvedBXGY.name || "BOGO"}</span>
-                                            </div>
-                                            <div className="min-w-0 flex-1">
-                                                <p className="text-sm font-semibold text-gray-900 truncate">{resolvedBXGY.get_product?.name || resolvedBXGY.name}</p>
-                                                <p className="text-xs text-slate-500 mt-0.5">Buy 2 Get 1 Free · Cheapest eligible unit free</p>
-                                    {resolvedBXGY.pricing_mode === 'replace_discounts' && <p className="text-xs text-slate-500 mt-1">Offer units use original prices; extra units keep their discounts.</p>}
-                                            </div>
-                                        </div>
-                                    )}
-                                    {resolvedGift && (
-                                        <div className={`flex items-center gap-4 p-3 border rounded-xl ${giftQualified ? 'border-slate-200 bg-white' : 'border-slate-100 bg-slate-50/50'}`}>
-                                            <div className="relative shrink-0">
-                                                {(() => {
-                                                    const giftImg = (resolvedGift.gift_product_ref?.images?.[0]) || resolvedGift.gift_product?.thumbnail_url
-                                                    const giftName = resolvedGift.gift_product_ref?.name || resolvedGift.gift_product?.name || resolvedGift.name
-                                                    return giftImg ? (
-                                                        <img src={giftImg} alt={giftName} className={`w-16 h-16 rounded-lg object-cover border shrink-0 ${giftQualified ? 'border-slate-100' : 'border-slate-100 opacity-50'}`} />
-                                                    ) : (
-                                                        <div className={`w-16 h-16 rounded-lg flex items-center justify-center ${giftQualified ? 'bg-purple-100' : 'bg-slate-100'}`}>
-                                                            <ShoppingBag className={`w-6 h-6 ${giftQualified ? 'text-purple-400' : 'text-slate-300'}`} />
-                                                        </div>
-                                                    )
-                                                })()}
-                                                <span className={`absolute -top-1.5 -right-1.5 text-[9px] font-black px-1.5 py-0.5 rounded-full ${giftQualified ? 'bg-purple-500 text-white' : 'bg-slate-200 text-slate-400'}`}>
-                                                    {giftQualified ? 'FREE' : 'GIFT'}
-                                                </span>
-                                            </div>
-                                            <div className="min-w-0 flex-1">
-                                                <p className={`text-sm font-semibold truncate ${giftQualified ? 'text-gray-900' : 'text-slate-400'}`}>
-                                                    {resolvedGift.gift_product_ref?.name || resolvedGift.gift_product?.name || resolvedGift.name}
-                                                </p>
-                                                <p className={`text-xs mt-0.5 ${giftQualified ? 'text-slate-500' : 'text-slate-400'}`}>
-                                                    {giftQualified ? 'Free Gift with Purchase' : `Add ₹${giftRemaining.toLocaleString()} more to get free gift`}
-                                                </p>
-                                            </div>
-                                        </div>
-                                    )}
                                 </div>
                             )}
 

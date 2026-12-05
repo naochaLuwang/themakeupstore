@@ -7,6 +7,7 @@ import { ArrowLeft, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { exportRewardHistory } from '@/app/actions/loyalty'
+import { loyaltyTierLabel } from '@/lib/loyalty-tiers'
 import {
     rewardDate,
     rewardNumber,
@@ -86,7 +87,7 @@ export function RewardUserDetailClient({
                 ))}
             </dl>
             <p className="text-xs text-slate-500">
-                All-time account figures · stored tier: <span className="capitalize">{user.tier}</span> ·
+                All-time account figures · stored tier: <span>{loyaltyTierLabel(user.tier)}</span> ·
                 recorded available earnings: {rewardNumber(data.summary.recordedEarned)} · expired:{' '}
                 {rewardNumber(data.summary.expired)}. Historical balance and lifetime discrepancies are
                 retained for review.

@@ -8,6 +8,7 @@ import { requestFingerprint, paymentClient } from '@/lib/verified-payment'
 import type { EditRequest } from '@/lib/order-edit'
 import { notifyBackInStock } from './back-in-stock-notify'
 import { variantFlashPricing, type FlashSaleRow } from '@/lib/flash-sale-helper'
+import { readUserLoyaltyTier } from '@/lib/loyalty-tier-server'
 import { validManualDiscountAmount } from '@/lib/order-discounts'
 
 const requestSchema = z
@@ -212,7 +213,7 @@ export async function settleOrderEdit(input: {
   }
 }
 
-export async function searchOrderEditProducts(term: string) {
+export async function searchOrderEditProducts(term: string, userId?: string | null) {
   const { supabase } = await requireAdmin()
   const query = term
     .trim()
@@ -221,10 +222,11 @@ export async function searchOrderEditProducts(term: string) {
     .trim()
   if (query.length < 2) return { success: true as const, products: [] }
   try {
-    const [products, skuVariants, flash] = await Promise.all([
+    const [products, skuVariants, flash, userTier] = await Promise.all([
       supabase.from('products').select('id').ilike('name', `%${query}%`).limit(30),
       supabase.from('product_variants').select('id').ilike('sku', `%${query}%`).limit(30),
       supabase.from('flash_sales').select('*').eq('is_active', true).gte('ends_at', new Date().toISOString()),
+      readUserLoyaltyTier(supabase, userId),
     ])
     if (products.error || skuVariants.error || flash.error) throw new Error('Could not search the catalog.')
     const conditions = [
@@ -273,7 +275,9 @@ export async function searchOrderEditProducts(term: string) {
         const pricing = variantFlashPricing(
           v,
           { ...product, categoryIds },
-          (flash.data as FlashSaleRow[]) || []
+          (flash.data as FlashSaleRow[]) || [],
+          Date.now(),
+          userTier
         )
         return [
           {

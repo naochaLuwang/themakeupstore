@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { BXGYRule, GiftRule } from '@/lib/promotion-engine'
 import type { PromotionSnapshot } from '@/lib/promotion-preview'
+import { readUserLoyaltyTier } from '@/lib/loyalty-tier-server'
 
 export const PROMOTION_CACHE_TAG = 'store-promotion-definitions'
 export interface PromotionDefinitions { bxgyRules: BXGYRule[]; giftRules: GiftRule[] }
@@ -54,11 +55,12 @@ export async function loadPromotionSnapshot(db: SupabaseClient, ownerId: string 
   const ids = [...bxgyRules, ...giftRules].map(r => r.id)
   const storeIds = [...new Set(giftRules.map(r => r.gift_product_id).filter((id): id is string => !!id))]
   const dedicatedIds = [...new Set(giftRules.map(r => r.gift_product_ref_id).filter((id): id is string => !!id))]
-  const [used, variants, products, dedicated] = await Promise.all([
+  const [used, variants, products, dedicated, userTier] = await Promise.all([
     ownerId && ids.length ? db.from('checkout_promotion_uses').select('kind,promotion_id').eq('user_id', ownerId).in('promotion_id', ids) : Promise.resolve({ data: [], error: null }),
     storeIds.length ? db.from('product_variants').select('id,product_id,title,price,stock,is_default,image_url').in('product_id', storeIds) : Promise.resolve({ data: [], error: null }),
     storeIds.length ? db.from('products').select('id,name,thumbnail_url').eq('status', 'active').in('id', storeIds) : Promise.resolve({ data: [], error: null }),
     dedicatedIds.length ? db.from('gift_products').select('id,name,price,stock,is_active,images').in('id', dedicatedIds) : Promise.resolve({ data: [], error: null }),
+    readUserLoyaltyTier(db, ownerId),
   ])
   if ([used, variants, products, dedicated].some(r => r.error)) throw new Error('Could not check offer availability')
   const giftOptions: PromotionSnapshot['giftOptions'] = giftRules.flatMap(rule => {
@@ -75,7 +77,7 @@ export async function loadPromotionSnapshot(db: SupabaseClient, ownerId: string 
   })
   const dates = [...bxgyRules, ...giftRules].flatMap(r => [r.starts_at, r.expires_at])
     .filter((d): d is string => !!d && Date.parse(d) > Date.now()).map(d => Date.parse(d))
-  return { ...definitions, ownerId, giftOptions,
+  return { ...definitions, ownerId, userTier, giftOptions,
     usedBXGY: (used.data || []).filter(r => r.kind === 'bxgy').map(r => r.promotion_id),
     usedGifts: (used.data || []).filter(r => r.kind === 'gift').map(r => r.promotion_id),
     expiresAt: Math.min(Date.now() + 30_000, ...dates) }

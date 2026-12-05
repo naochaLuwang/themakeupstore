@@ -220,3 +220,29 @@ it('reprices instantly at sale expiry, including BXGY units, fixed-gift eligibil
  expect(preview.items).toEqual(fresh.items)
  expect(preview.freeItems).toEqual(fresh.freeItems)
 })
+it('enforces tier early-access pricing server-side at checkout from delivered/paid tier eligibility',async()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date('2026-12-10T00:00:00Z'))
+ tables.buy_x_get_y=[];tables.free_gifts=[]
+ tables.flash_sales=[{
+  is_active:true,lifecycle:'published',scope:'all',discount_type:'percentage',discount_value:40,
+  starts_at:'2026-12-10T12:00:00Z',ends_at:'2026-12-11T12:00:00Z',
+  early_access_config:{gold_hours:24,silver_hours:6},
+ }]
+ // Gold (M Privé) customer via loyalty_points gets the ₹600 early-access price 12h early
+ tables.loyalty_points=[{user_id:ids[8],tier:'gold'}]
+ const goldQuote=await checkoutQuote(db(),ids[8],cart(1),input())
+ expect(goldQuote.items[0].price).toBe(600)
+ // Silver (M Pro, 6h early) and Bronze (M Insider) still pay ₹800 at 12h before public start
+ tables.loyalty_points=[{user_id:ids[8],tier:'silver'}]
+ const silverEarly=await checkoutQuote(db(),ids[8],cart(1),input())
+ expect(silverEarly.items[0].price).toBe(800)
+ // Guest (null userId) also pays ₹800
+ const guestQuote=await merchandiseQuote(db(),null,cart(1))
+ expect(guestQuote.items[0].price).toBe(800)
+ // If loyalty_points row is missing, qualifying delivered/paid orders determine tier (unpaid pending COD does NOT)
+ tables.loyalty_points=[]
+ tables.orders=[{id:'o-unpaid',user_id:ids[8],status:'pending',payment_status:'unpaid',total:50000}]
+ expect((await checkoutQuote(db(),ids[8],cart(1),input())).items[0].price).toBe(800)
+ tables.orders=[{id:'o-paid',user_id:ids[8],status:'confirmed',payment_status:'paid',total:25000}]
+ expect((await checkoutQuote(db(),ids[8],cart(1),input())).items[0].price).toBe(600)
+})

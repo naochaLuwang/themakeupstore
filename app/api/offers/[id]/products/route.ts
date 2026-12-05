@@ -6,6 +6,7 @@ import { cachedEligibleCatalog } from '@/lib/eligible-offer-cache'
 import { cachedFlashSales } from '@/lib/flash-sale-cache'
 import { activeOffer, supportsBXGY } from '@/lib/promotion-engine'
 import { eligibleProductsPage } from '@/lib/eligible-offer-products'
+import { readUserLoyaltyTier } from '@/lib/loyalty-tier-server'
 
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -28,10 +29,11 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
       if (used.error) throw new Error('Could not check eligibility')
       if (used.data?.length) return unavailable()
     }
+    const userTier = identity.data.user ? await readUserLoyaltyTier(await createAdminClient(), identity.data.user.id) : null
     const [catalog, sales] = await Promise.all([cachedEligibleCatalog(rule), cachedFlashSales()])
     if (!catalog || !activeOffer(rule)) return unavailable()
     return NextResponse.json(eligibleProductsPage(catalog, rule, sales, { page, search: params.get('search') || '',
-      brand: params.get('brand') || '', category: params.get('category') || '' }), { headers })
+      brand: params.get('brand') || '', category: params.get('category') || '' }, Date.now(), userTier), { headers })
   } catch {
     return NextResponse.json({ message: 'Could not load eligible products. Please try again.' }, { status: 503, headers })
   }

@@ -1,13 +1,27 @@
 import { redirect } from "next/navigation"
 import { getLoyaltyData } from "@/app/actions/loyalty"
-import { ChevronLeft, ChevronRight, Award, Crown, Star, Zap, Coins, Sparkles, History } from "lucide-react"
+import { LOYALTY_TIERS, loyaltyTierLabel, normalizeLoyaltyTier, type LoyaltyTier } from "@/lib/loyalty-tiers"
+import { AdminTierSwitcher } from "@/components/store/admin-tier-switcher"
+import { ChevronLeft, ChevronRight, Crown, Star, Zap, History, Check, Lock } from "lucide-react"
 import Link from "next/link"
 
-const TIERS = [
-    { id: "bronze", label: "Bronze", range: "₹0 – ₹9,999", icon: Star, color: "text-orange-600", bg: "bg-orange-50", border: "border-orange-200", ring: "ring-orange-300" },
-    { id: "silver", label: "Silver", range: "₹10,000 – ₹24,999", icon: Zap, color: "text-slate-600", bg: "bg-slate-50", border: "border-slate-300", ring: "ring-slate-300" },
-    { id: "gold", label: "Gold", range: "₹25,000+", icon: Crown, color: "text-amber-600", bg: "bg-amber-50", border: "border-amber-300", ring: "ring-amber-300" },
-]
+const TIER_STYLES: Record<LoyaltyTier, {
+    icon: typeof Star
+    color: string
+    bg: string
+    border: string
+    ring: string
+    badge: string
+}> = {
+    bronze: { icon: Star, color: "text-orange-600", bg: "bg-orange-50", border: "border-orange-200", ring: "ring-orange-300", badge: "bg-orange-100 text-orange-700" },
+    silver: { icon: Zap, color: "text-slate-600", bg: "bg-slate-50", border: "border-slate-300", ring: "ring-slate-300", badge: "bg-slate-100 text-slate-600" },
+    gold: { icon: Crown, color: "text-amber-600", bg: "bg-amber-50", border: "border-amber-300", ring: "ring-amber-300", badge: "bg-amber-100 text-amber-700" },
+}
+
+const TIERS = LOYALTY_TIERS.map((tier) => ({
+    ...tier,
+    ...TIER_STYLES[tier.id],
+}))
 
 function fmt(n: number) {
     return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n)
@@ -17,8 +31,9 @@ export default async function RewardsPage() {
     const data = await getLoyaltyData()
     if (!data) redirect("/login")
 
-    const { points, totalSpend, nextTier, transactions } = data
-    const tierIndex = TIERS.findIndex(t => t.id === points.tier)
+    const { points, totalSpend, nextTier, transactions, adminTierOverride } = data
+    const normalizedTier = normalizeLoyaltyTier(points.tier)
+    const tierIndex = Math.max(0, TIERS.findIndex(t => t.id === normalizedTier))
     const currentTier = TIERS[tierIndex]
     const progress = nextTier ? Math.min(100, (totalSpend / nextTier.minSpend) * 100) : 100
     const recentCount = (transactions || []).length
@@ -80,15 +95,35 @@ export default async function RewardsPage() {
                     </div>
                 </div>
 
+                {adminTierOverride && (
+                    <AdminTierSwitcher
+                        mode={adminTierOverride.mode}
+                        effectiveTier={adminTierOverride.effectiveTier}
+                        actualTier={adminTierOverride.actualTier}
+                    />
+                )}
+
+                {/* Transaction History — paired directly below balance for quick ledger access */}
+                <Link href="/rewards/history" className="block rounded-2xl border border-slate-100 bg-white p-4 shadow-sm mb-6 hover:border-slate-200 transition-colors">
+                    <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center">
+                                <History className="w-4 h-4 text-slate-500" />
+                            </div>
+                            <div>
+                                <p className="text-xs font-bold text-slate-800">Transaction History</p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">{recentCount} recent activities</p>
+                            </div>
+                        </div>
+                        <ChevronRight className="w-4 h-4 text-slate-300" />
+                    </div>
+                </Link>
+
                 {/* Tier Indicator — horizontal row of circles like Nykaa/Tira */}
                 <div className="rounded-2xl bg-white border border-slate-100 shadow-sm p-5 mb-6">
                     <div className="flex items-center justify-between mb-4">
                         <h2 className="text-[10px] font-bold text-slate-800 uppercase tracking-wider">Your Tier</h2>
-                        <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                            points.tier === "gold" ? "bg-amber-100 text-amber-700"
-                            : points.tier === "silver" ? "bg-slate-100 text-slate-600"
-                            : "bg-orange-100 text-orange-700"
-                        }`}>
+                        <span className={`text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${currentTier.badge}`}>
                             {currentTier.label}
                         </span>
                     </div>
@@ -97,7 +132,7 @@ export default async function RewardsPage() {
                     <div className="flex items-center justify-center gap-3 mb-4">
                         {TIERS.map((tier, i) => {
                             const Icon = tier.icon
-                            const isCurrent = points.tier === tier.id
+                            const isCurrent = normalizedTier === tier.id
                             const isReached = tierIndex >= i
 
                             return (
@@ -133,51 +168,90 @@ export default async function RewardsPage() {
                                 <div className="h-full rounded-full bg-gradient-to-r from-pink-400 to-pink-500 transition-all" style={{ width: `${progress}%` }} />
                             </div>
                             <p className="text-[9px] text-slate-400 mt-1.5">
-                                Next tier: {nextTier.tier === "gold" ? "Gold" : "Silver"} · Unlocks at {fmt(nextTier.minSpend)}
+                                Next tier: {loyaltyTierLabel(nextTier.tier)} · Unlocks at {fmt(nextTier.minSpend)}
                             </p>
                         </div>
                     )}
                     {!nextTier && (
                         <div className="rounded-xl bg-amber-50 p-3 text-center">
-                            <p className="text-[11px] font-semibold text-amber-700">You&apos;re at the top tier — enjoy all Gold perks!</p>
+                            <p className="text-[11px] font-semibold text-amber-700">You&apos;re at the top tier — enjoy early sale access &amp; all M Privé perks!</p>
                         </div>
                     )}
                 </div>
 
-                {/* Transaction History — always visible */}
-                <Link href="/rewards/history" className="block rounded-xl border border-slate-100 bg-white p-4 shadow-sm mb-4 hover:border-slate-200 transition-colors">
-                    <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                            <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center">
-                                <History className="w-4 h-4 text-slate-400" />
-                            </div>
-                            <div>
-                                <p className="text-xs font-bold text-slate-800">Transaction History</p>
-                                <p className="text-[9px] text-slate-400 mt-0.5">{recentCount} recent activities</p>
-                            </div>
-                        </div>
-                        <ChevronRight className="w-4 h-4 text-slate-300" />
+                {/* Tier Benefits */}
+                <section aria-labelledby="tier-benefits-heading" className="rounded-2xl bg-white border border-slate-100 shadow-sm p-5 mb-6">
+                    <div className="flex items-center justify-between mb-4">
+                        <h2 id="tier-benefits-heading" className="text-[10px] font-bold text-slate-800 uppercase tracking-wider">
+                            Tier Benefits
+                        </h2>
+                        <Link href="/legal/rewards-terms" className="text-[10px] font-semibold text-slate-400 hover:text-slate-700 transition-colors">
+                            Terms
+                        </Link>
                     </div>
-                </Link>
 
-                {/* How It Works */}
-                <div className="mb-6 rounded-xl border border-slate-100 bg-white p-4 shadow-sm">
-                    <h2 className="text-[10px] font-bold text-slate-800 uppercase tracking-wider mb-3">How It Works</h2>
-                    <div className="space-y-2.5">
-                        {[
-                            { icon: Sparkles, text: "Earn 1 coin per ₹100 spent, credited as soon as your product is delivered" },
-                            { icon: Coins, text: "Use all your M Coins at checkout — 1 coin = ₹1 off your order" },
-                            { icon: Award, text: "Level up your tier: Bronze (₹0+), Silver (₹10K+), Gold (₹25K+)" },
-                        ].map((item, i) => (
-                            <div key={i} className="flex items-start gap-2.5">
-                                <div className="w-6 h-6 rounded-lg bg-pink-50 flex items-center justify-center shrink-0 mt-0.5">
-                                    <item.icon className="w-3.5 h-3.5 text-pink-500" />
+                    <div className="space-y-3">
+                        {TIERS.map((tier, i) => {
+                            const Icon = tier.icon
+                            const isCurrent = normalizedTier === tier.id
+                            const isUnlocked = tierIndex >= i
+
+                            return (
+                                <div
+                                    key={tier.id}
+                                    data-tier-benefit={tier.id}
+                                    className={`rounded-xl border p-3.5 transition-colors ${
+                                        isCurrent
+                                            ? `${tier.border} ${tier.bg}`
+                                            : isUnlocked
+                                            ? "border-slate-100 bg-slate-50/50"
+                                            : "border-slate-100 bg-white"
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2 mb-2.5">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                            <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                                                isUnlocked ? "bg-white shadow-xs" : "bg-slate-50 border border-slate-100"
+                                            }`}>
+                                                <Icon className={`w-4 h-4 ${isUnlocked ? tier.color : "text-slate-300"}`} />
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-bold text-slate-900 leading-tight">{tier.label}</p>
+                                                <p className="text-[10px] text-slate-400 font-medium">{tier.range}</p>
+                                            </div>
+                                        </div>
+
+                                        {isCurrent ? (
+                                            <span className="shrink-0 text-[9px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-white text-[#fc2779] border border-pink-100">
+                                                Current
+                                            </span>
+                                        ) : isUnlocked ? (
+                                            <span className="shrink-0 text-[9px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
+                                                Unlocked
+                                            </span>
+                                        ) : (
+                                            <span className="shrink-0 inline-flex items-center gap-1 text-[9px] font-semibold text-slate-400 px-2 py-0.5 rounded-full bg-slate-50 border border-slate-100">
+                                                <Lock className="w-2.5 h-2.5" />
+                                                Unlocks at {fmt(tier.minSpend)}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <ul className="space-y-1.5">
+                                        {tier.benefits.map((benefit) => (
+                                            <li key={benefit} className="flex items-start gap-2">
+                                                <Check className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${isUnlocked ? tier.color : "text-slate-300"}`} />
+                                                <span className={`text-xs leading-snug ${isUnlocked ? "text-slate-700" : "text-slate-500"}`}>
+                                                    {benefit}
+                                                </span>
+                                            </li>
+                                        ))}
+                                    </ul>
                                 </div>
-                                <p className="text-xs text-slate-600 leading-relaxed">{item.text}</p>
-                            </div>
-                        ))}
+                            )
+                        })}
                     </div>
-                </div>
+                </section>
             </div>
         </div>
     )

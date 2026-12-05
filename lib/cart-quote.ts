@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { variantFlashPricing, type FlashSaleRow } from '@/lib/flash-sale-helper'
+import { flashSaleBoundaries, variantFlashPricing, type FlashSaleRow } from '@/lib/flash-sale-helper'
 import type { PriceGroup } from '@/lib/line-pricing'
 import { loadPromotionDefinitions, loadPromotionSnapshot } from '@/lib/promotion-data'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
@@ -69,6 +69,7 @@ export async function merchandiseQuote(db: SupabaseClient, userId: string | null
     loadPromotionSnapshot(db, userId, definitions),
   ])
   if (categoryError) throw new Error('Could not verify product categories')
+  const userTier = snapshot.userTier || null
   const items: PricedItem[] = paid.map(item => {
     const variant = rows.find(r => r.id === item.variantId)
     if (!variant) throw new Error('Product not found')
@@ -76,15 +77,14 @@ export async function merchandiseQuote(db: SupabaseClient, userId: string | null
     if (!product) throw new Error('Product not found')
     const categoryIds = [...new Set([product.category_id, ...(categories || []).filter(c => c.product_id === variant.product_id).map(c => c.category_id)].filter(Boolean))] as string[]
     const mrp = monetaryAmount(variant.price)
-    const pricing = variantFlashPricing({ ...variant, price: mrp }, { ...product, id: variant.product_id, categoryIds }, (flashRes.data || []) as FlashSaleRow[])
+    const pricing = variantFlashPricing({ ...variant, price: mrp }, { ...product, id: variant.product_id, categoryIds }, (flashRes.data || []) as FlashSaleRow[], Date.now(), userTier)
     // The store displays and charges whole-rupee selling prices consistently.
     return { variantId: variant.id, productId: variant.product_id, name: product.name, variantTitle: variant.title || '',
       quantity: item.quantity, stock: variant.stock, image: variant.image_url || product.thumbnail_url || '',
       mrp, price: pricing.salePrice, regularPrice: pricing.regularPrice, categoryId: categoryIds[0] || '', categoryIds, brand: product.brand || '' }
   })
   snapshot.flashSales = (flashRes.data || []) as FlashSaleRow[]
-  const flashDates = (flashRes.data || []).flatMap(f => [f.starts_at, f.ends_at])
-    .filter((d): d is string => !!d && Date.parse(d) > Date.now()).map(d => Date.parse(d))
+  const flashDates = flashSaleBoundaries((flashRes.data || []) as FlashSaleRow[], userTier).filter(d => d > Date.now())
   snapshot.expiresAt = Math.min(snapshot.expiresAt, ...flashDates)
   const quote: ReturnType<typeof evaluatePromotionSnapshot> & { previewCatalog?: PromotionSnapshot } = evaluatePromotionSnapshot(items, snapshot)
   quote.previewCatalog = snapshot

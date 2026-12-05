@@ -39,4 +39,26 @@ check(gate.finish(gate.generation), "current document can dismiss")
 check(!gate.finish(gate.generation), "duplicate completion ignored")
 gate.retry(); let destroyed = gate.generation; gate.destroy()
 check(!gate.finish(destroyed), "destroy rejects late completion")
-print("Passed \(checks) native URL/PKCE/startup checks")
+
+check(StoreAppUpdateChecker.isStoreVersionNewer("1.2.3", than: "1.2.2"), "newer patch version")
+check(StoreAppUpdateChecker.isStoreVersionNewer("1.3", than: "1.2.2"), "shorter newer minor version")
+check(StoreAppUpdateChecker.isStoreVersionNewer("2.0.0", than: "1.9.9"), "newer major version")
+check(!StoreAppUpdateChecker.isStoreVersionNewer("1.2.2", than: "1.2.2"), "equal version ignored")
+check(!StoreAppUpdateChecker.isStoreVersionNewer("1.2", than: "1.2.0"), "padded equal version ignored")
+check(!StoreAppUpdateChecker.isStoreVersionNewer("1.2.1", than: "1.2.2"), "older version ignored")
+check(!StoreAppUpdateChecker.isStoreVersionNewer("1.2.3-beta", than: "1.2.2"), "non-numeric version rejected")
+check(!StoreAppUpdateChecker.isStoreVersionNewer("", than: "1.2.2"), "empty version rejected")
+
+let validLookup = #"{"resultCount":1,"results":[{"version":"1.2.3","trackId":6807716530,"bundleId":"com.themakeupstorewangkhei.twa"}]}"#.data(using: .utf8)!
+let parsedUpdate = StoreAppUpdateChecker.parseAvailableUpdate(from: validLookup, currentVersion: "1.2.2")
+check(parsedUpdate?.storeVersion == "1.2.3", "parses newer store update")
+check(parsedUpdate?.appStoreURL == StoreAppUpdateChecker.appStoreURL, "uses native App Store URL")
+check(StoreAppUpdateChecker.parseAvailableUpdate(from: validLookup, currentVersion: "1.2.3") == nil, "ignores current version")
+
+let wrongBundle = #"{"resultCount":1,"results":[{"version":"1.2.3","trackId":6807716530,"bundleId":"com.evil.app"}]}"#.data(using: .utf8)!
+check(StoreAppUpdateChecker.parseAvailableUpdate(from: wrongBundle, currentVersion: "1.2.2") == nil, "rejects mismatched bundle ID")
+
+let wrongTrack = #"{"resultCount":1,"results":[{"version":"1.2.3","trackId":999999,"bundleId":"com.themakeupstorewangkhei.twa"}]}"#.data(using: .utf8)!
+check(StoreAppUpdateChecker.parseAvailableUpdate(from: wrongTrack, currentVersion: "1.2.2") == nil, "rejects mismatched track ID")
+
+print("Passed \(checks) native URL/PKCE/startup/update checks")

@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useState, useEffect } from "react"
 import { createClient } from "@/utils/supabase/client"
+import { loyaltyTierLabel } from "@/lib/loyalty-tiers"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { motion, useReducedMotion } from "framer-motion"
@@ -448,9 +449,7 @@ export function ProfileContent({
                                             : loyaltyData.points.tier === "silver" ? "bg-slate-100 text-slate-600"
                                             : "bg-orange-50 text-orange-700"
                                         }`}>
-                                            {loyaltyData.points.tier === "gold" ? "Gold"
-                                             : loyaltyData.points.tier === "silver" ? "Silver"
-                                             : "Bronze"}
+                                            {loyaltyTierLabel(loyaltyData.points.tier)}
                                         </span>
                                     </div>
                                     <div className="flex items-center gap-3 mt-1">
@@ -471,7 +470,7 @@ export function ProfileContent({
                                 <div className="px-4 pb-3.5">
                                     <div className="flex items-center justify-between mb-1">
                                         <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">
-                                            Next: {loyaltyData.nextTier.tier === "gold" ? "Gold" : "Silver"}
+                                            Next: {loyaltyTierLabel(loyaltyData.nextTier.tier)}
                                         </span>
                                         <span className="text-[8px] font-bold text-slate-400">
                                             ₹{Math.max(0, loyaltyData.nextTier.minSpend - loyaltyData.totalSpend).toLocaleString("en-IN")} away

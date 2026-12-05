@@ -58,3 +58,17 @@ it('keeps failures inline and does not navigate away',async()=>{
  expect(container.querySelector('[role="alert"]')).toHaveTextContent('Campaign changed. Refresh.')
  expect(mocks.push).not.toHaveBeenCalled()
 })
+it('configures staggered tier early access hours and submits them in payload',async()=>{
+ await render()
+ await act(async()=>{checkbox('Give higher loyalty tiers early access').click()})
+ const goldInput=container.querySelector<HTMLInputElement>('[aria-label="M Privé early access hours"]')!
+ const silverInput=container.querySelector<HTMLInputElement>('[aria-label="M Pro early access hours"]')!
+ const setInput=(el:HTMLInputElement,value:string)=>{
+  const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!
+  setter.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))
+ }
+ await act(async()=>{setInput(goldInput,'24');setInput(silverInput,'6')})
+ await saveDraft()
+ const payload=JSON.parse(mocks.save.mock.calls[0][1].get('payload'))
+ expect(payload.early_access_config).toEqual({gold_hours:24,silver_hours:6})
+})

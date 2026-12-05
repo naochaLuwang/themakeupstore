@@ -1,4 +1,5 @@
-import { productFlashPricing, type FlashSaleRow, type CatalogPricingProduct } from '@/lib/flash-sale-helper'
+import { flashSaleBoundaries, productFlashPricing, type FlashSaleRow, type CatalogPricingProduct } from '@/lib/flash-sale-helper'
+import type { LoyaltyTier } from '@/lib/loyalty-tiers'
 import { productInStock } from '@/lib/product-stock'
 
 export type CatalogSort = 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'name'
@@ -17,6 +18,7 @@ export interface CatalogResult {
   products: CatalogProduct[]; total: number
   facets: { brands: string[]; categories: CatalogCategory[] }
   suggestions: { name: string; slug: string }[]; sales: FlashSaleRow[]; validUntil: number
+  userTier?: LoyaltyTier | null
 }
 export const CATALOG_PRICES = [
   { value: 'under-500', label: 'Under ₹500', min: 0, max: 500 },
@@ -114,7 +116,7 @@ export function categoryDescendants(categories: CatalogCategory[], slugs: string
   return ids
 }
 export function queryCatalog(products: CatalogProduct[], categories: CatalogCategory[], sales: FlashSaleRow[], state: CatalogState,
-  scope: CatalogScope = {}, now = Date.now(), limit?: number, concerns: CatalogConcern[] = []): CatalogResult {
+  scope: CatalogScope = {}, now = Date.now(), limit?: number, concerns: CatalogConcern[] = [], userTier: LoyaltyTier | null = null): CatalogResult {
   const byId = new Map(categories.map(c => [c.id, c]))
   const visible = (id: string) => {
     const seen = new Set<string>()
@@ -142,7 +144,7 @@ export function queryCatalog(products: CatalogProduct[], categories: CatalogCate
     }
     const score = searchScore(product, state.q, [...ancestors].map(id => byId.get(id)?.name || '').join(' '))
     if (!score) return []
-    return [{ product, score, price: productFlashPricing(product, sales, now).salePrice, stock: catalogInStock(product), ids, ancestors }]
+    return [{ product, score, price: productFlashPricing(product, sales, now, userTier).salePrice, stock: catalogInStock(product), ids, ancestors }]
   })
   const range = CATALOG_PRICES.find(p => p.value === state.price)
   const brands = new Set(state.brands.map(normalizeSearch))
@@ -158,7 +160,7 @@ export function queryCatalog(products: CatalogProduct[], categories: CatalogCate
     if (state.sort === 'name') return a.product.name.localeCompare(b.product.name) || a.product.id.localeCompare(b.product.id)
     return Date.parse(b.product.created_at) - Date.parse(a.product.created_at) || a.product.id.localeCompare(b.product.id)
   })
-  const times = sales.flatMap(s => [Date.parse(s.starts_at), Date.parse(s.ends_at)]).filter(t => t > now)
+  const times = flashSaleBoundaries(sales, userTier).filter(t => t > now)
   return { products: filtered.slice(0, limit).map(({ product: p }) => ({
     id: p.id, name: p.name, slug: p.slug, brand: p.brand, thumbnail_url: p.thumbnail_url,
     created_at: p.created_at, has_variants: p.has_variants, tag: p.tag, category_id: p.category_id,
@@ -169,6 +171,7 @@ export function queryCatalog(products: CatalogProduct[], categories: CatalogCate
       categories: categories.filter(c => visible(c.id) && rows.some(r => r.ancestors.has(c.id))).sort((a, b) => a.name.localeCompare(b.name)) },
     suggestions: state.q.length >= 2 ? categories.filter(c => visible(c.id) && normalizeSearch(c.name).includes(normalizeSearch(state.q)))
       .slice(0, 4).map(c => ({ name: c.name, slug: c.slug })) : [], sales,
+    userTier,
     validUntil: Math.min(now + 60_000, ...times),
   }
 }

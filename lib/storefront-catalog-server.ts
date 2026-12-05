@@ -4,6 +4,8 @@ import { unstable_cache } from 'next/cache'
 import { queryCatalog, type CatalogCategory, type CatalogConcern, type CatalogProduct, type CatalogScope, type CatalogState } from './storefront-catalog'
 import type { FlashSaleRow } from './flash-sale-helper'
 import { readCatalogPages } from './catalog-pages'
+import { readCurrentSessionUserTier } from './loyalty-tier-server'
+import type { LoyaltyTier } from './loyalty-tiers'
 
 export { readCatalogPages } from './catalog-pages'
 // Anonymous catalog-only reads. Cache each small database page independently:
@@ -33,12 +35,15 @@ async function loadCatalog() {
     readCatalogPages<CatalogProduct>((from, to) => page('products', from, to,
       'id,name,slug,description,brand,category_id,base_price,thumbnail_url,created_at,has_variants,tag,discount_type,discount_value,product_categories(category_id),product_concerns(concern_id),product_variants(id,title,price,stock,image_url,hex_code,discount_type,discount_value)', true), 100),
     readStoreCategories(),
-    readCatalogPages<FlashSaleRow>((from, to) => page('flash_sales', from, to, 'id,name,product_id,category_id,brand,scope,discount_type,discount_value,label,starts_at,ends_at,is_active,lifecycle,target_config', true), 100),
+    readCatalogPages<FlashSaleRow>((from, to) => page('flash_sales', from, to, 'id,name,product_id,category_id,brand,scope,discount_type,discount_value,label,starts_at,ends_at,is_active,lifecycle,target_config,early_access_config', true), 100),
     readCatalogPages<CatalogConcern>((from, to) => page('concerns', from, to, 'id,name,slug'), 100),
   ])
   return { products, categories, flash, concerns }
 }
-export async function searchStoreCatalog(state: CatalogState, scope: CatalogScope = {}, limit?: number) {
-  const { products, categories, flash, concerns } = await loadCatalog()
-  return queryCatalog(products, categories, flash, state, scope, Date.now(), limit, concerns)
+export async function searchStoreCatalog(state: CatalogState, scope: CatalogScope = {}, limit?: number, userTier?: LoyaltyTier | null) {
+  const [{ products, categories, flash, concerns }, resolvedTier] = await Promise.all([
+    loadCatalog(),
+    userTier === undefined ? readCurrentSessionUserTier() : Promise.resolve(userTier),
+  ])
+  return queryCatalog(products, categories, flash, state, scope, Date.now(), limit, concerns, resolvedTier)
 }

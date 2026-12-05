@@ -70,12 +70,12 @@ export default function RewardsTermsPage() {
                     <section className="mb-8">
                         <h2 className="text-lg font-black tracking-tight text-slate-900 uppercase mb-3">4. Tier Progression</h2>
                         <p className="text-slate-600 mb-2">
-                            Your tier is determined by your total spending across all orders placed on your account:
+                            Your tier is determined by your total qualifying spending across delivered and paid orders on your account:
                         </p>
                         <ul className="list-disc pl-5 text-slate-600 space-y-1 mb-2">
-                            <li><strong>Bronze</strong> — ₹0 to ₹9,999</li>
-                            <li><strong>Silver</strong> — ₹10,000 to ₹24,999</li>
-                            <li><strong>Gold</strong> — ₹25,000 and above</li>
+                            <li><strong>M Insider</strong> — ₹0 to ₹9,999</li>
+                            <li><strong>M Pro</strong> — ₹10,000 to ₹24,999 (priority access on select campaigns)</li>
+                            <li><strong>M Privé</strong> — ₹25,000 and above (first early access to flash sales)</li>
                         </ul>
                         <p className="text-slate-600">
                             Tier status is recalculated after each completed order. Returns and cancellations may reduce your

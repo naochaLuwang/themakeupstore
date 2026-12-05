@@ -9,36 +9,16 @@ import { rewardFilters, rewardTxFilters, rewardId, rewardCSV, rewardDate, valida
   type CreditRequest, type CreditReceipt,
 } from '@/lib/reward-users'
 
-const TIER_THRESHOLDS = [
-  { tier: "gold", minSpend: 25000 },
-  { tier: "silver", minSpend: 10000 },
-  { tier: "bronze", minSpend: 0 },
-] as const
-
-function computeTier(totalSpend: number): string {
-  for (const t of TIER_THRESHOLDS) {
-    if (totalSpend >= t.minSpend) return t.tier
-  }
-  return "bronze"
-}
-
-async function ensureLoyaltyPoints(userId: string, tier: string) {
-  const supabase = await createAdminClient()
-  const { data: existing } = await supabase
-    .from("loyalty_points")
-    .select("id")
-    .eq("user_id", userId)
-    .maybeSingle()
-
-  if (!existing) {
-    await supabase.from("loyalty_points").insert({
-      user_id: userId,
-      balance: 0,
-      lifetime_earned: 0,
-      tier,
-    })
-  }
-}
+import { nextLoyaltyTier, type LoyaltyTier } from '@/lib/loyalty-tiers'
+import {
+  ADMIN_TIER_OVERRIDE_COOKIE,
+  normalizeAdminTierOverrideMode,
+  readCurrentSessionUserTier,
+  readUserQualifyingSpend,
+  resolveEffectiveLoyaltyTier,
+  type AdminTierOverrideMode,
+} from '@/lib/loyalty-tier-server'
+import { cookies } from "next/headers"
 
 // ─── Get user's loyalty data ───
 export async function getLoyaltyData() {
@@ -46,40 +26,73 @@ export async function getLoyaltyData() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return null
 
-  const [pointsRes, transactionsRes, ordersRes] = await Promise.all([
+  const adminDb = await createAdminClient()
+  const [pointsRes, transactionsRes, spendInfo] = await Promise.all([
     supabase.from("loyalty_points").select("balance, lifetime_earned, tier").eq("user_id", user.id).maybeSingle(),
     supabase.from("loyalty_transactions")
       .select("id, amount, type, status, created_at, note, reference_type")
       .eq("user_id", user.id)
       .order("created_at", { ascending: false })
       .limit(50),
-    supabase.from("orders")
-      .select("total")
-      .eq("user_id", user.id)
-      .neq("status", "cancelled"),
+    readUserQualifyingSpend(adminDb, user.id),
   ])
 
-  const totalSpend = (ordersRes.data || []).reduce((s: number, o: { total: number }) => s + Number(o.total), 0)
-  const tier = computeTier(totalSpend)
+  const { totalSpend, tier } = spendInfo
 
   if (pointsRes.data && pointsRes.data.tier !== tier) {
-    await (await createAdminClient()).from("loyalty_points").update({ tier, updated_at: new Date().toISOString() }).eq("user_id", user.id)
+    await adminDb.from("loyalty_points").update({ tier, updated_at: new Date().toISOString() }).eq("user_id", user.id)
     pointsRes.data.tier = tier
   }
 
   if (!pointsRes.data) {
-    await ensureLoyaltyPoints(user.id, tier)
+    await adminDb.from("loyalty_points").upsert({
+      user_id: user.id,
+      balance: 0,
+      lifetime_earned: 0,
+      tier,
+    }, { onConflict: "user_id", ignoreDuplicates: true })
   }
 
+  const override = await resolveEffectiveLoyaltyTier(adminDb, user.id, tier)
+  const points = pointsRes.data
+    ? { ...pointsRes.data, tier: override.tier }
+    : { balance: 0, lifetime_earned: 0, tier: override.tier }
+
   return {
-    points: pointsRes.data || { balance: 0, lifetime_earned: 0, tier },
+    points,
     transactions: transactionsRes.data || [],
-    totalSpend: Math.round(totalSpend),
-    nextTier: (() => {
-      const currentIdx = TIER_THRESHOLDS.findIndex(t => t.tier === tier)
-      return currentIdx > 0 ? TIER_THRESHOLDS[currentIdx - 1] : null
-    })(),
+    totalSpend,
+    nextTier: nextLoyaltyTier(override.tier),
+    adminTierOverride: override.isAdmin
+      ? { mode: override.mode, effectiveTier: override.tier, actualTier: tier }
+      : null,
   }
+}
+
+export async function getEffectiveLoyaltyTier(): Promise<LoyaltyTier | null> {
+  return readCurrentSessionUserTier()
+}
+
+export async function setAdminLoyaltyTierOverride(mode: AdminTierOverrideMode) {
+  await requireAdmin()
+  const normalized = normalizeAdminTierOverrideMode(mode)
+  if (!normalized) throw new Error('Invalid tier override')
+
+  const cookieStore = await cookies()
+  cookieStore.set(ADMIN_TIER_OVERRIDE_COOKIE, normalized, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: 60 * 60 * 24 * 30,
+  })
+
+  revalidatePath('/rewards')
+  revalidatePath('/profile')
+  revalidatePath('/shop')
+  revalidatePath('/offers')
+  revalidatePath('/search')
+  revalidatePath('/')
+  return { mode: normalized }
 }
 
 // ─── Release pending points after delivery ───

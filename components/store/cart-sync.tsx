@@ -5,6 +5,8 @@ import { useCart } from "./use-cart"
 import { createClient } from "@/utils/supabase/client"
 import { CART_SYNC_DEBOUNCE_MS } from "@/lib/cart-constants"
 import { variantFlashPricing, type FlashSaleRow } from "@/lib/flash-sale-helper"
+import { normalizeLoyaltyTier, type LoyaltyTier } from "@/lib/loyalty-tiers"
+import { getEffectiveLoyaltyTier } from "@/app/actions/loyalty"
 
 export function CartSync({ userId }: { userId: string | null }) {
     const { items, setItems, clearCart } = useCart()
@@ -64,14 +66,16 @@ export function CartSync({ userId }: { userId: string | null }) {
                 .eq('cart_id', cart.id)
 
             if (dbItems && dbItems.length > 0) {
-                // Fetch active flash sales (scope-based)
+                // Fetch active/early-access flash sales and the user's tier
                 const now = new Date().toISOString()
                 const productIds = [...new Set(dbItems.map((ci: any) => ci.product_id))]
-                const [{ data: flashRows }, { data: junctionRows }] = await Promise.all([
+                const [{ data: flashRows }, { data: junctionRows }, effectiveTier] = await Promise.all([
                     supabase.from('flash_sales').select('*')
-                        .eq('is_active', true).lte('starts_at', now).gte('ends_at', now),
+                        .eq('is_active', true).gte('ends_at', now),
                     supabase.from('product_categories').select('product_id, category_id').in('product_id', productIds),
+                    getEffectiveLoyaltyTier().catch(() => null),
                 ])
+                const userTier: LoyaltyTier = normalizeLoyaltyTier(effectiveTier)
                 const prodCats = new Map<string, string[]>()
                 for (const row of junctionRows || []) {
                     const list = prodCats.get(row.product_id) || []
@@ -83,7 +87,7 @@ export function CartSync({ userId }: { userId: string | null }) {
                 const formatted = dbItems.map((ci: any) => {
                     const variant = ci.product_variants
                     const basePrice = Number(variant.price)
-                    const pricing = variantFlashPricing({ ...variant, id:ci.product_variant_id }, { ...ci.products, id:ci.product_id, categoryIds:prodCats.get(ci.product_id) || [] }, (flashRows || []) as FlashSaleRow[])
+                    const pricing = variantFlashPricing({ ...variant, id:ci.product_variant_id }, { ...ci.products, id:ci.product_id, categoryIds:prodCats.get(ci.product_id) || [] }, (flashRows || []) as FlashSaleRow[], Date.now(), userTier)
                     return {
                         id: ci.product_variant_id,
                         productId: ci.product_id,

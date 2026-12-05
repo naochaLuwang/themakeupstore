@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Search, SlidersHorizontal, X, Loader2 } from 'lucide-react'
 import { ProductCard } from './product-card'
+import { useFlashSales } from './flash-sales-provider'
 import { CATALOG_PRICES, CATALOG_SORTS, browseCategoryFacets, catalogParams, readCatalogState, type CatalogResult, type CatalogScope, type CatalogState } from '@/lib/storefront-catalog'
 import { clearDiscoveryHistory, readDiscoveryHistory, rememberSearch, rememberViewedProduct } from '@/lib/storefront-history'
 import { rememberBrowseOrigin, restoreBrowseScroll } from '@/lib/storefront-navigation'
@@ -15,9 +16,10 @@ const cache = new Map<string, { data: CatalogResult; expires: number }>()
 const clearFilters = (state: CatalogState): CatalogState => ({ ...state, categories: [], brands: [], price: '', inStock: false })
 export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all products', presentation = 'shop', initialResult }: { search?: boolean; scope?: CatalogScope; title?: string; presentation?: 'shop' | 'collection' | 'editorial' | 'fun-size'; initialResult?: CatalogResult }) {
   const pathname = usePathname(), params = useSearchParams()
+  const { userTier: contextUserTier } = useFlashSales()
   const state = readCatalogState(new URLSearchParams(params.toString()), search)
   const stateJson = JSON.stringify(state), scopeJson = JSON.stringify(scope)
-  const key = pathname + '?' + catalogParams(state, search) + ':' + scopeJson
+  const key = (contextUserTier || 'anon') + ':' + pathname + '?' + catalogParams(state, search) + ':' + scopeJson
   const [text, setText] = useState(state.q)
   // The server result belongs to the key it arrived with; later key changes must not reuse it.
   const seed = useRef({ key, result: initialResult })
@@ -181,7 +183,7 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         if (state.q) rememberSearch(state.q)
         if (product) { rememberViewedProduct(product); discoveryEvent('product', { query: state.q, product_id: product.id }) }
       }}>
-        <div className={`grid grid-cols-2 ${presentation === 'fun-size' ? 'gap-0' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection ? 'gap-0' : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : presentation === 'fun-size' ? '' : 'gap-4 md:gap-8'}`}>{result?.products.map((product, index) => <ProductCard key={product.id} product={product} priority={index < 4} catalogSales={result.sales} />)}</div>
+        <div className={`grid grid-cols-2 ${presentation === 'fun-size' ? 'gap-0' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection ? 'gap-0' : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : presentation === 'fun-size' ? '' : 'gap-4 md:gap-8'}`}>{result?.products.map((product, index) => <ProductCard key={product.id} product={product} priority={index < 4} catalogSales={result.sales} userTier={result.userTier ?? contextUserTier} />)}</div>
       </div>}
   </section>
 }

@@ -2,6 +2,7 @@
 import { revalidatePath, revalidateTag } from 'next/cache'
 import { requireAdmin } from '@/lib/admin'
 import { flashSaleSchema, normalizeFlashInput, normalizedTargets, type FlashSaleInput } from '@/lib/flash-sale-admin'
+import { normalizeEarlyAccessConfig } from '@/lib/flash-sale-helper'
 import { flashReadIds } from '@/lib/flash-sale-data'
 import { FLASH_CACHE_TAG } from '@/lib/flash-sale-cache'
 import { uuidPattern } from '@/lib/cart-quote'
@@ -38,7 +39,7 @@ async function save(id:string|null,formData:FormData) {
     if(!parsed.success)throw new Error(parsed.error.issues.map(i=>i.message).join('. '))
     const input=parsed.data
     const targets=await validateTargets(supabase,input)
-    const row={...input,target_config:targets,is_active:input.lifecycle==='published',product_id:null,category_id:null,brand:null,
+    const row={...input,early_access_config:normalizeEarlyAccessConfig(input.early_access_config),target_config:targets,is_active:input.lifecycle==='published',product_id:null,category_id:null,brand:null,
       ...(input.lifecycle==='ended'?(id?{}:{ended_at:new Date().toISOString()}):{ended_at:null}),updated_at:new Date().toISOString()}
     let query=id?supabase.from('flash_sales').update(row).eq('id',id):supabase.from('flash_sales').insert(row)
     const expected=formData.get('expected_updated_at')

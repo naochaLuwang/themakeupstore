@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { Loader2, Search, X } from 'lucide-react'
 import { createFlashSale, updateFlashSale } from '@/app/actions/flash-sales'
 import { notifyFlashSalesChanged } from '@/lib/flash-sale-client'
-import { emptyFlashTargets, type FlashSaleRow, type FlashTargets } from '@/lib/flash-sale-helper'
+import { effectiveFlashStartsAt, emptyFlashTargets, normalizeEarlyAccessConfig, type FlashSaleRow, type FlashTargets } from '@/lib/flash-sale-helper'
 import { flashSaleSchema, normalizeFlashInput, type FlashSaleInput } from '@/lib/flash-sale-admin'
 import { previewFlashCampaign } from '@/lib/flash-sale-preview'
 import type { FlashEditorData } from '@/lib/flash-sale-data'
@@ -26,6 +26,10 @@ export function FlashSaleForm({data,initialData}:Props){
   const [label,setLabel]=useState(initial?.label || '')
   const [start,setStart]=useState(toStoreDateTime(initial?.starts_at))
   const [end,setEnd]=useState(toStoreDateTime(initial?.ends_at))
+  const initialEarly=normalizeEarlyAccessConfig(initial?.early_access_config)
+  const [earlyEnabled,setEarlyEnabled]=useState(initialEarly.gold_hours>0||initialEarly.silver_hours>0)
+  const [goldHours,setGoldHours]=useState(String(initialEarly.gold_hours||24))
+  const [silverHours,setSilverHours]=useState(String(initialEarly.silver_hours||0))
   const [search,setSearch]=useState('')
   const [excludeSearch,setExcludeSearch]=useState('')
   const [pending,setPending]=useState(false)
@@ -42,8 +46,9 @@ export function FlashSaleForm({data,initialData}:Props){
   const input=useMemo<FlashSaleInput>(()=>{
     let starts_at='',ends_at=''
     try{starts_at=fromStoreDateTime(start)||'';ends_at=fromStoreDateTime(end)||''}catch{}
-    return {name,label,scope,target_config:targets,discount_type:type,discount_value:Number(value),starts_at,ends_at,lifecycle:'draft'}
-  },[name,label,scope,targets,type,value,start,end])
+    const early_access_config=earlyEnabled?{gold_hours:Math.max(0,Math.floor(Number(goldHours)||0)),silver_hours:Math.max(0,Math.floor(Number(silverHours)||0))}:{gold_hours:0,silver_hours:0}
+    return {name,label,scope,target_config:targets,discount_type:type,discount_value:Number(value),starts_at,ends_at,early_access_config,lifecycle:'draft'}
+  },[name,label,scope,targets,type,value,start,end,earlyEnabled,goldHours,silverHours])
   const preview=useMemo(()=>previewFlashCampaign(input,data.products,data.sales,data.bxgyRules,initialData?.id),[input,data,initialData?.id])
   const submit=async(e:React.FormEvent<HTMLFormElement>)=>{
     e.preventDefault();setError('')
@@ -82,7 +87,24 @@ export function FlashSaleForm({data,initialData}:Props){
         <div className="grid grid-cols-2 gap-4"><label><span className={caption}>Discount type</span><select aria-label="Discount type" className={field} value={type} onChange={e=>setType(e.target.value as 'percentage'|'fixed')}><option value="percentage">Percentage off</option><option value="fixed">Rupees off</option></select></label><label><span className={caption}>Discount value</span><input aria-label="Discount value" className={field} type="number" required min="0.01" max={type==='percentage'?100:100000000} step="0.01" value={value} onChange={e=>setValue(e.target.value)}/></label></div>
         <p className="text-xs text-slate-500">Calculated from original variant prices. Customers keep their normal price when it is lower.</p>
         <label className="block"><span className={caption}>Storefront label (optional)</span><input aria-label="Storefront label" className={field} value={label} maxLength={120} onChange={e=>setLabel(e.target.value)} placeholder="Weekend sale"/></label>
-        <div className="grid gap-4 md:grid-cols-2"><label><span className={caption}>Starts at — IST</span><input aria-label="Starts at — IST" className={field} type="datetime-local" required value={start} onChange={e=>setStart(e.target.value)}/></label><label><span className={caption}>Ends at — IST</span><input aria-label="Ends at — IST" className={field} type="datetime-local" required value={end} onChange={e=>setEnd(e.target.value)}/></label></div>
+        <div className="grid gap-4 md:grid-cols-2"><label><span className={caption}>Starts at — IST (Public / M Insider)</span><input aria-label="Starts at — IST" className={field} type="datetime-local" required value={start} onChange={e=>setStart(e.target.value)}/></label><label><span className={caption}>Ends at — IST</span><input aria-label="Ends at — IST" className={field} type="datetime-local" required value={end} onChange={e=>setEnd(e.target.value)}/></label></div>
+        <div className="rounded-xl border border-slate-200 p-4 space-y-4">
+          <label className="flex items-center gap-3 text-sm font-semibold text-slate-800 cursor-pointer">
+            <input type="checkbox" checked={earlyEnabled} onChange={e=>setEarlyEnabled(e.target.checked)} className="h-4 w-4 accent-pink-600"/>
+            <span>Give higher loyalty tiers early access</span>
+          </label>
+          {earlyEnabled&&<div className="space-y-3">
+            <div className="grid gap-4 md:grid-cols-2">
+              <label><span className={caption}>M Privé (₹25k+) early hours</span><input aria-label="M Privé early access hours" type="number" min={0} max={168} step={1} value={goldHours} onChange={e=>setGoldHours(e.target.value)} className={field}/></label>
+              <label><span className={caption}>M Pro (₹10k+) early hours</span><input aria-label="M Pro early access hours" type="number" min={0} max={168} step={1} value={silverHours} onChange={e=>setSilverHours(e.target.value)} className={field}/></label>
+            </div>
+            {input.starts_at&&<p className="text-xs text-slate-500">
+              {`M Privé unlocks: ${new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(effectiveFlashStartsAt(input,'gold')))}`}
+              {Number(silverHours)>0?` · M Pro unlocks: ${new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(effectiveFlashStartsAt(input,'silver')))}`:''}
+              {` · Everyone else: ${new Intl.DateTimeFormat('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}).format(new Date(input.starts_at))}`}
+            </p>}
+          </div>}
+        </div>
       </div>
       <aside className="rounded-2xl border bg-white p-6 shadow-sm space-y-4 xl:sticky xl:top-6 min-w-0">
         <h2 className="text-lg font-semibold tracking-tight text-slate-900">Real price preview</h2><p className="text-sm text-slate-500">{preview.productCount} products · {preview.variantCount} variants · {preview.rows.reduce((n,r)=>n+r.stock,0)} units in stock</p>

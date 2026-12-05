@@ -13,6 +13,10 @@ final class StoreBridgeViewController: CAPBridgeViewController {
     private var readiness: DispatchWorkItem?
     private var probing = false
     private var retryURL = StoreURLPolicy.home
+    private var updateTask: URLSessionDataTask?
+    private var pendingUpdate: StoreAppUpdate?
+    private var updateCheckStarted = false
+    private var updatePromptShown = false
 
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
@@ -40,6 +44,48 @@ final class StoreBridgeViewController: CAPBridgeViewController {
         }
         showLoading()
         armWatchdog()
+        checkForAppUpdate()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        presentPendingUpdateIfNeeded()
+    }
+
+    private func checkForAppUpdate() {
+        guard !updateCheckStarted else { return }
+        updateCheckStarted = true
+        updateTask = StoreAppUpdateChecker.fetchAvailableUpdate { [weak self] update in
+            guard let self, let update else { return }
+            self.pendingUpdate = update
+            self.presentPendingUpdateIfNeeded()
+        }
+    }
+
+    private func presentPendingUpdateIfNeeded() {
+        guard !updatePromptShown,
+              let update = pendingUpdate,
+              isViewLoaded,
+              view.window != nil,
+              presentedViewController == nil else { return }
+        updatePromptShown = true
+        pendingUpdate = nil
+        let alert = UIAlertController(
+            title: "Update Available",
+            message: "Version \(update.storeVersion) of The Makeup Store is available on the App Store.",
+            preferredStyle: .alert
+        )
+        let updateAction = UIAlertAction(title: "Update", style: .default) { _ in
+            UIApplication.shared.open(update.appStoreURL, options: [:]) { opened in
+                if !opened {
+                    UIApplication.shared.open(update.webStoreURL, options: [:], completionHandler: nil)
+                }
+            }
+        }
+        alert.addAction(UIAlertAction(title: "Later", style: .cancel, handler: nil))
+        alert.addAction(updateAction)
+        alert.preferredAction = updateAction
+        present(alert, animated: true)
     }
 
     func remember(_ url: URL) { if StoreURLPolicy.isStore(url) { retryURL = url } }
@@ -160,6 +206,7 @@ final class StoreBridgeViewController: CAPBridgeViewController {
     }
     deinit {
         startup.destroy(); watchdog?.cancel(); readiness?.cancel(); loadingObservation?.invalidate()
+        updateTask?.cancel()
         shellPlugin?.cancelAuthentication()
     }
 }

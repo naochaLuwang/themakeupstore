@@ -186,7 +186,7 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
     setSearching(true)
     setSearchError('')
     const timer = setTimeout(() => {
-      void searchOrderEditProducts(search)
+      void searchOrderEditProducts(search, order.user_id)
         .then((result) => {
           if (!active) return
           setResults(result.products)
