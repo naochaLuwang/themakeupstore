@@ -22,7 +22,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
                 product_categories(category_id, category:category_id(slug, name)),
                 product_images(*),
                 product_variants(*, variant_images(*)),
-                product_reviews(id, rating, title, comment, created_at, user_name, is_approved)
+                product_reviews(id, rating, title, comment, created_at, user_name, is_approved, is_verified, variant_title, photo_urls, helpful_count)
             `).eq("status", "active")
             .eq("id", id)
             .eq("product_reviews.is_approved", true)

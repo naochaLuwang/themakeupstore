@@ -199,7 +199,15 @@ function Sidebar({
             <SheetTitle>Sidebar</SheetTitle>
             <SheetDescription>Displays the mobile sidebar.</SheetDescription>
           </SheetHeader>
-          <div className="flex h-full w-full flex-col">{children}</div>
+          <div
+            style={{
+              paddingTop: "var(--safe-area-inset-top, env(safe-area-inset-top, 0px))",
+              paddingBottom: "var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))",
+            }}
+            className="flex h-full w-full flex-col"
+          >
+            {children}
+          </div>
         </SheetContent>
       </Sheet>
     )

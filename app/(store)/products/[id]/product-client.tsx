@@ -24,6 +24,7 @@ import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { useFlashSaleClock } from "@/hooks/use-flash-sale-clock"
 import { useProductPromo } from "@/components/store/promotion-badge-context"
 import { outOfStockLast, productInStock } from "@/lib/product-stock"
+import { computeRatingDistribution } from "@/lib/review-utils"
 import { isInGuestWishlist, toggleGuestWishlist } from "@/lib/guest-wishlist"
 import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
@@ -124,6 +125,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
     const [averageRating, setAverageRating] = useState(initialAvgRating)
     const [totalReviews, setTotalReviews] = useState(productReviews.length)
+    const reviewDistribution = useMemo(() => computeRatingDistribution(productReviews), [productReviews])
     const [isWishlisted, setIsWishlisted] = useState(false)
     const [wishlistLoading, setWishlistLoading] = useState(false)
     const [user, setUser] = useState<any>(null)
@@ -916,7 +918,34 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     </div>
 
                     {product.product_reviews && product.product_reviews.length > 0 && (
-                        <div className="mt-4">
+                        <div className="mt-4 space-y-3">
+                            <div className="rounded-xl bg-gray-50/80 border border-gray-100 p-3 space-y-1.5">
+                                {([5, 4, 3, 2, 1] as const).map((star) => {
+                                    const count = reviewDistribution.counts[star]
+                                    const pct = reviewDistribution.total > 0 ? Math.round((count / reviewDistribution.total) * 100) : 0
+                                    return (
+                                        <div key={star} className="flex items-center gap-2 text-[11px] text-gray-600">
+                                            <span className="w-6">{star}★</span>
+                                            <div className="flex-1 h-1.5 bg-gray-200 rounded-full overflow-hidden">
+                                                <div className="h-full bg-amber-400 rounded-full" style={{ width: `${pct}%` }} />
+                                            </div>
+                                            <span className="w-6 text-right text-gray-400 tabular-nums">{count}</span>
+                                        </div>
+                                    )
+                                })}
+                                {reviewDistribution.allPhotos.length > 0 && (
+                                    <div className="pt-2 border-t border-gray-200/70">
+                                        <p className="text-[11px] font-semibold text-gray-700 mb-1.5">Customer Photos ({reviewDistribution.allPhotos.length})</p>
+                                        <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                                            {reviewDistribution.allPhotos.slice(0, 6).map((p, idx) => (
+                                                <button key={`${p.reviewId}-${idx}`} type="button" onClick={() => setReviewsModalVisible(true)} className="w-12 h-12 rounded-lg overflow-hidden border border-gray-200 shrink-0">
+                                                    <img src={p.url} alt="" className="w-full h-full object-cover" />
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
                             {product.product_reviews.slice(0, 2).map((r: any) => (
                                 <ReviewCard key={r.id} review={r} />
                             ))}
@@ -1342,10 +1371,48 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </button>
                         </div>
                         {product.product_reviews.length > 0 ? (
-                            <div className="grid grid-cols-2 gap-4">
-                                {product.product_reviews.slice(0, 4).map((r: any) => (
-                                    <ReviewCard key={r.id} review={r} />
-                                ))}
+                            <div className="space-y-6">
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 rounded-2xl border border-gray-100 bg-gray-50/70 p-4">
+                                    <div className="space-y-1.5">
+                                        {([5, 4, 3, 2, 1] as const).map((star) => {
+                                            const count = reviewDistribution.counts[star]
+                                            const pct = reviewDistribution.total > 0 ? Math.round((count / reviewDistribution.total) * 100) : 0
+                                            return (
+                                                <div key={star} className="flex items-center gap-2 text-xs text-gray-600">
+                                                    <span className="w-7 font-medium">{star}★</span>
+                                                    <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
+                                                        <div className="h-full bg-amber-400 rounded-full" style={{ width: `${pct}%` }} />
+                                                    </div>
+                                                    <span className="w-8 text-right text-gray-400 tabular-nums">{count}</span>
+                                                </div>
+                                            )
+                                        })}
+                                    </div>
+                                    {reviewDistribution.allPhotos.length > 0 && (
+                                        <div>
+                                            <p className="text-xs font-bold text-gray-800 mb-2">
+                                                Customer Photos ({reviewDistribution.allPhotos.length})
+                                            </p>
+                                            <div className="flex flex-wrap gap-2">
+                                                {reviewDistribution.allPhotos.slice(0, 8).map((p, idx) => (
+                                                    <button
+                                                        key={`${p.reviewId}-${idx}`}
+                                                        type="button"
+                                                        onClick={() => setReviewsModalVisible(true)}
+                                                        className="w-16 h-16 rounded-lg overflow-hidden border border-gray-200 hover:opacity-90"
+                                                    >
+                                                        <img src={p.url} alt="" className="w-full h-full object-cover" />
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                                <div className="grid grid-cols-2 gap-4">
+                                    {product.product_reviews.slice(0, 4).map((r: any) => (
+                                        <ReviewCard key={r.id} review={r} />
+                                    ))}
+                                </div>
                             </div>
                         ) : (
                             <button onClick={() => setReviewsModalVisible(true)} className="text-sm text-gray-400 hover:text-gray-600">
@@ -1462,6 +1529,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
             <ReviewModal
                 visible={reviewsModalVisible}
                 productId={product.id}
+                variants={product?.product_variants || []}
                 onClose={() => setReviewsModalVisible(false)}
             />
 

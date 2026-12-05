@@ -126,7 +126,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
 
     useEffect(() => {
         if (fulfillmentType === "pickup") {
-            setShippingMethod({ id: "pickup", name: "Wangkhei Store Pickup", price: 0, delivery_time_label: "Ready in ~2 hours at Wangkhei Store" })
+            setShippingMethod({ id: "pickup", name: "Wangkhei Store Pickup", price: 0, delivery_time_label: "Ready in ~2 hours (9:00 AM – 6:00 PM)" })
             setShippingPincode("795005")
             return
         }
@@ -153,6 +153,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
 
             if (method) {
                 setShippingMethod({ id: method.id, name: method.name, price: Number(method.price), delivery_time_label: method.delivery_time_label })
+            } else {
+                setShippingMethod({ id: "", name: "", price: 0, delivery_time_label: "" })
             }
             setShippingPincode(selectedAddress.pincode)
         }
@@ -194,8 +196,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             ? {
                 full_name: pickupName.trim(),
                 phone: pickupPhone.trim(),
-                street: "The Makeup Store, Wangkhei",
-                city: "Imphal",
+                street: "Michael Plaza 1st Floor, Wangkhei Angom Leikai",
+                city: "Imphal East",
                 state: "Manipur",
                 pincode: "795005",
             }
@@ -212,6 +214,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             ...prev.map((a: any) => (newAddr?.is_default ? { ...a, is_default: false } : a)),
         ])
         setSelectedAddress(newAddr)
+        if (!pickupName.trim() && newAddr?.full_name) setPickupName(newAddr.full_name)
+        if (!pickupPhone.trim() && newAddr?.phone) setPickupPhone(newAddr.phone)
         setIsAddModalOpen(false)
     }
 
@@ -513,6 +517,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const ineligiblePromos = allPromos.filter((p: any) => {
         try { return !checkPromoEligibility(p, items).isEligible } catch { return true }
     })
+    const personalWelcomePromo = allPromos.find((p: any) => Boolean(p?.assigned_user_id))
 
     return (
         <div className="min-h-screen bg-gray-50/80 pb-24">
@@ -733,25 +738,56 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 </button>
                             </div>
                         ) : (
-                            <button
-                                onClick={() => { if (!loading && !hasAutomaticOffer) setShowPromoPicker(true); else if (hasAutomaticOffer) toast.info("Coupons cannot be combined with these offers") }}
-                                className="w-full bg-white border border-gray-200 rounded-xl p-3 flex items-center gap-3"
-                            >
-                                <div className="w-9 h-9 bg-pink-50 rounded-lg flex items-center justify-center shrink-0">
-                                    <Ticket className="w-4 h-4 text-gray-900" />
-                                </div>
-                                <span className="flex-1 text-sm font-semibold text-gray-900 text-left">
-                                    {eligiblePromos.length > 0
-                                        ? `${eligiblePromos.length} coupon${eligiblePromos.length > 1 ? "s" : ""} available`
-                                        : "View all coupons"}
-                                </span>
-                                {eligiblePromos.length > 0 && (
-                                    <span className="h-5 min-w-[22px] px-1.5 bg-pink-600 text-white text-[10px] font-extrabold rounded-full flex items-center justify-center">
-                                        {eligiblePromos.length}
+                            <div className="space-y-2">
+                                {!hasAutomaticOffer && personalWelcomePromo && (() => {
+                                    const welcomeEligible = checkPromoEligibility(personalWelcomePromo, items).isEligible
+                                    const minReq = Number(personalWelcomePromo.min_order_amount || 999)
+                                    const needed = Math.max(0, Math.round(minReq - currentSubtotal))
+                                    return (
+                                        <div className="rounded-xl border border-pink-200 bg-pink-50/75 p-3 flex items-center justify-between gap-3">
+                                            <div className="min-w-0">
+                                                <p className="text-xs font-bold text-gray-900">
+                                                    Welcome Gift · Save ₹{Number(personalWelcomePromo.discount_value || 200)} ({personalWelcomePromo.code})
+                                                </p>
+                                                <p className="text-[11px] text-pink-700 mt-0.5">
+                                                    {welcomeEligible
+                                                        ? "Unlocked! Tap Apply to save instantly."
+                                                        : `Add ₹${needed.toLocaleString("en-IN")} more (min ₹${minReq.toLocaleString("en-IN")}) to unlock.`}
+                                                </p>
+                                            </div>
+                                            {welcomeEligible && (
+                                                <button
+                                                    type="button"
+                                                    disabled={loading}
+                                                    onClick={() => handleApplyPromo(personalWelcomePromo)}
+                                                    className="shrink-0 h-8 px-3.5 rounded-full bg-[#fc2779] text-white text-xs font-bold hover:bg-[#e0226b] transition-colors disabled:opacity-40"
+                                                >
+                                                    Apply
+                                                </button>
+                                            )}
+                                        </div>
+                                    )
+                                })()}
+                                <button
+                                    onClick={() => { if (!loading && !hasAutomaticOffer) setShowPromoPicker(true); else if (hasAutomaticOffer) toast.info("Coupons cannot be combined with these offers") }}
+                                    className="w-full bg-white border border-gray-200 rounded-xl p-3 flex items-center gap-3"
+                                >
+                                    <div className="w-9 h-9 bg-pink-50 rounded-lg flex items-center justify-center shrink-0">
+                                        <Ticket className="w-4 h-4 text-gray-900" />
+                                    </div>
+                                    <span className="flex-1 text-sm font-semibold text-gray-900 text-left">
+                                        {eligiblePromos.length > 0
+                                            ? `${eligiblePromos.length} coupon${eligiblePromos.length > 1 ? "s" : ""} available`
+                                            : "View all coupons"}
                                     </span>
-                                )}
-                                <ChevronRight className="w-4 h-4 text-gray-400" />
-                            </button>
+                                    {eligiblePromos.length > 0 && (
+                                        <span className="h-5 min-w-[22px] px-1.5 bg-pink-600 text-white text-[10px] font-extrabold rounded-full flex items-center justify-center">
+                                            {eligiblePromos.length}
+                                        </span>
+                                    )}
+                                    <ChevronRight className="w-4 h-4 text-gray-400" />
+                                </button>
+                            </div>
                         )}
                     </div>
                 </section>
@@ -812,8 +848,14 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125V9M2.25 6h18m10.5 0V9" />
                                 </svg>
                                 <div className="text-left">
-                                    <p className="text-sm font-semibold text-gray-900">Cash on Delivery</p>
-                                    <p className="text-[11px] text-gray-400">Pay when your order is delivered</p>
+                                    <p className="text-sm font-semibold text-gray-900">
+                                        {fulfillmentType === "pickup" ? "Pay at Store" : "Cash on Delivery"}
+                                    </p>
+                                    <p className="text-[11px] text-gray-400">
+                                        {fulfillmentType === "pickup"
+                                            ? "Pay by cash or UPI at Michael Plaza when collecting"
+                                            : "Pay when your order is delivered"}
+                                    </p>
                                 </div>
                             </div>
                         </button>
@@ -901,7 +943,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 </section>}
                 {reviewRequired && !hasStockProblems && hasPaidItems && !pendingPaidOrder && <section className="rounded-xl border border-pink-100 bg-white p-4" aria-label="Review updated checkout">
                     <p className="text-sm font-semibold text-gray-900">Your basket has been updated</p>
-                    <p className="mt-1 text-xs text-gray-500">Review your offers and delivery charges before continuing.</p>
+                    <p className="mt-1 text-xs text-gray-500">Review your offers and {fulfillmentType === "pickup" ? "pickup details" : "delivery charges"} before continuing.</p>
                     <button ref={reviewTotalRef} type="button" onClick={handleReviewTotal} disabled={loading || checkingOffers || !!offerError || !hasFulfillmentReady} className="mt-3 min-h-10 rounded-lg bg-pink-600 px-4 text-xs font-semibold text-white disabled:opacity-40">
                         {loading ? 'Checking total…' : `Confirm updated total · ${currency(adjustedTotal)}`}
                     </button>
@@ -968,9 +1010,11 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <div className="px-5 py-2 flex justify-between">
                                     <div>
                                         <span className="text-sm text-gray-500">
-                                            Shipping{shippingLabel !== "Standard" && shippingLabel !== "FREE" ? ` (${shippingLabel})` : ""}
+                                            {fulfillmentType === "pickup"
+                                                ? "Store Pickup (Michael Plaza)"
+                                                : `Shipping${shippingLabel !== "Standard" && shippingLabel !== "FREE" ? ` (${shippingLabel})` : ""}`}
                                         </span>
-                                        {shippingPrice > 0 && currentSubtotal < FREE_SHIPPING_THRESHOLD && (
+                                        {fulfillmentType === "delivery" && shippingPrice > 0 && currentSubtotal < FREE_SHIPPING_THRESHOLD && (
                                             <p className="text-[10px] font-semibold text-pink-500 mt-0.5">
                                                 Free shipping above ₹2,999
                                             </p>
@@ -1064,6 +1108,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <span>Review updated total</span>
                             ) : paymentMethod === "razorpay" && adjustedTotal > 0 ? (
                                 <span>Pay ₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                            ) : fulfillmentType === "pickup" ? (
+                                <span>Place Order • Pay at Store</span>
                             ) : (
                                 <span>Place Order • COD</span>
                             )}

@@ -18,6 +18,7 @@ interface OrderItem {
 interface Order extends OrderDiscountFields {
     id: string
     created_at: string
+    order_type?: string | null
     total: number
     shipping_price: number
     shipping_label: string | null
@@ -74,12 +75,17 @@ export function ReceiptPage({ order }: { order: Order }) {
     const { day, month, year, time } = formatDate(order.created_at)
     const shortId = order.id.slice(0, 8).toUpperCase()
     const addr = order.shipping_address || {}
+    const isPickup = order.order_type === "pickup"
     const paymentLabel = order.payment_method === "razorpay"
         ? `RAZORPAY`
-        : order.payment_method === "cod"
-        ? "CASH ON DELIVERY"
-        : (order.payment_method || "COD").toUpperCase()
-    const paymentBadge = order.payment_status === "paid" ? "PAID" : order.payment_status === "unpaid" ? "COD" : order.payment_status.toUpperCase()
+        : order.payment_method === "cod" || order.payment_method === "COD"
+        ? isPickup ? "PAY AT STORE" : "CASH ON DELIVERY"
+        : (order.payment_method || (isPickup ? "PAY AT STORE" : "COD")).toUpperCase()
+    const paymentBadge = order.payment_status === "paid"
+        ? "PAID"
+        : order.payment_status === "unpaid"
+        ? isPickup ? "AT PICKUP" : "COD"
+        : order.payment_status.toUpperCase()
 
     useEffect(() => {
         const t = setTimeout(() => setPrintReady(true), 100)
@@ -295,7 +301,7 @@ export function ReceiptPage({ order }: { order: Order }) {
                             </div>
                         )}
                         <div className="flex justify-between mb-2">
-                            <span style={{ color: "#77736B" }}>Shipping</span>
+                            <span style={{ color: "#77736B" }}>{isPickup ? "Store Pickup" : "Shipping"}</span>
                             <span className="tabular-nums">{shipping === 0 ? "FREE" : formatCurrency(shipping)}</span>
                         </div>
 
@@ -332,16 +338,26 @@ export function ReceiptPage({ order }: { order: Order }) {
                         {dottedLine()}
                     </div>
 
-                    {/* ── SHIPPING TO ── */}
+                    {/* ── SHIPPING TO / PICKUP DETAILS ── */}
                     <div className="mb-8">
                         <p className="font-mono text-[9px] uppercase tracking-[0.3em] mb-3 font-medium" style={{ color: "#77736B" }}>
-                            Shipping To
+                            {isPickup ? "Store Pickup" : "Shipping To"}
                         </p>
                         <div className="font-mono text-[10px] leading-relaxed" style={{ color: "#171717" }}>
                             {addr.full_name && <p>{addr.full_name}</p>}
-                            {addr.address && <p>{addr.address}</p>}
-                            {addr.city && addr.state && (
-                                <p>{addr.city}{addr.pincode ? `, ${addr.state} ${addr.pincode}` : `, ${addr.state}`}</p>
+                            {isPickup ? (
+                                <>
+                                    <p>Michael Plaza 1st Floor, Wangkhei Angom Leikai</p>
+                                    <p>Imphal East, Manipur 795005</p>
+                                    <p className="mt-1" style={{ color: "#77736B" }}>Hours: 9:00 AM – 6:00 PM</p>
+                                </>
+                            ) : (
+                                <>
+                                    {(addr.street || addr.address) && <p>{addr.street || addr.address}</p>}
+                                    {addr.city && addr.state && (
+                                        <p>{addr.city}{addr.pincode ? `, ${addr.state} ${addr.pincode}` : `, ${addr.state}`}</p>
+                                    )}
+                                </>
                             )}
                             {addr.phone && <p className="mt-1" style={{ color: "#77736B" }}>{addr.phone}</p>}
                         </div>
@@ -357,7 +373,9 @@ export function ReceiptPage({ order }: { order: Order }) {
                             Your order has been confirmed.
                         </p>
                         <p className="font-mono text-[10px] leading-relaxed mt-1" style={{ color: "#77736B" }}>
-                            We&rsquo;ll send you another note when your order is on its way.
+                            {isPickup
+                                ? "We\u2019ll notify you when your order is ready for pickup at Michael Plaza."
+                                : "We\u2019ll send you another note when your order is on its way."}
                         </p>
                     </div>
 

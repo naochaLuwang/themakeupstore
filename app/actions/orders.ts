@@ -162,7 +162,7 @@ export async function placeOrder(
                 shipping_price: quote.shippingPrice, shipping_label: quote.shippingLabel,
                 shipping_method_id: isPickup ? null : pricingInput.shippingMethodId,
                 shipping_address: isPickup
-                    ? { full_name: String(formData.full_name).trim(), phone: String(formData.phone).trim(), street: 'The Makeup Store, Wangkhei', city: 'Imphal', state: 'Manipur', pincode: '795005', delivery_label: quote.deliveryTimeLabel || quote.shippingLabel }
+                    ? { full_name: String(formData.full_name).trim(), phone: String(formData.phone).trim(), street: 'Michael Plaza 1st Floor, Wangkhei Angom Leikai', city: 'Imphal East', state: 'Manipur', pincode: '795005', delivery_label: quote.deliveryTimeLabel || quote.shippingLabel }
                     : { ...formData, delivery_label: quote.deliveryTimeLabel || quote.shippingLabel },
                 promo_code: pricingInput.promoCode || null, promo_discount_amount: quote.promoDiscount,
                 bxgy_discount_amount: quote.bxgyDiscount, gift_card_discount: quote.giftCardDiscount, coin_discount_amount: quote.coinDiscount,

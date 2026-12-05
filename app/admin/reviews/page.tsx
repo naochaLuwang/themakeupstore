@@ -66,8 +66,22 @@ export default async function ReviewModeratorPage() {
                                         ))}
                                     </div>
                                     <div className="max-w-[320px]">
+                                        {review.variant_title && (
+                                            <span className="inline-block mb-1 px-2 py-0.5 rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600">
+                                                Shade: {review.variant_title}
+                                            </span>
+                                        )}
                                         <p className="font-semibold text-sm text-slate-900 mb-1">{review.title}</p>
                                         <p className="text-slate-600 text-xs leading-relaxed line-clamp-2">"{review.comment}"</p>
+                                        {Array.isArray(review.photo_urls) && review.photo_urls.length > 0 && (
+                                            <div className="flex gap-1.5 mt-2">
+                                                {review.photo_urls.slice(0, 3).map((url: string, idx: number) => (
+                                                    <a key={`${url}-${idx}`} href={url} target="_blank" rel="noreferrer" className="w-10 h-10 rounded-md overflow-hidden border border-slate-200 block">
+                                                        <img src={url} alt="" className="w-full h-full object-cover" />
+                                                    </a>
+                                                ))}
+                                            </div>
+                                        )}
                                     </div>
                                 </td>
 

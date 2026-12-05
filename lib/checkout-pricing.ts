@@ -37,7 +37,7 @@ export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems
   let shippingBasePrice = 0
   let shippingPrice = 0
   let shippingLabel = 'Wangkhei Store Pickup'
-  let deliveryTimeLabel: string | null = 'Ready in ~2 hours at Wangkhei Store'
+  let deliveryTimeLabel: string | null = 'Ready in ~2 hours (9:00 AM – 6:00 PM)'
 
   if (!isPickup) {
     if (!input.shippingMethodId || !uuidPattern.test(input.shippingMethodId)) {

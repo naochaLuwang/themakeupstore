@@ -23,6 +23,8 @@ import { cartStockIssue } from "@/lib/cart-stock"
 import { outOfStockLast } from "@/lib/product-stock"
 import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
+import { useFlashSales } from "@/components/store/flash-sales-provider"
+import { pickTopUpMinis, topUpShelfSubtitle } from "@/lib/cart-topups"
 
 const OfferProductsPanel = dynamic(() => import("@/components/store/offer-products-panel"), { ssr: false })
 
@@ -33,11 +35,14 @@ export default function CartPage() {
     const router = useRouter()
     const reduceMotion = useReducedMotion()
     const { checking: checkingOffers, error: offerError, refresh: refreshOffers } = usePromotions()
-    const { items, removeItem, updateQuantity, bxgyDiscounts, giftProgress, hasAutomaticOffer } = useCart() as any
+    const { items, addItem, removeItem, updateQuantity, bxgyDiscounts, giftProgress, hasAutomaticOffer, appliedPromo, setAppliedPromo, getDiscountAmount } = useCart() as any
+    const { sales: flashSales, now: flashNow, userTier } = useFlashSales()
     const [mounted, setMounted] = useState(false)
     const [recommendations, setRecommendations] = useState<any[]>([])
+    const [topUpCandidates, setTopUpCandidates] = useState<any[]>([])
     const [couponCode, setCouponCode] = useState("")
     const [applyingCoupon, setApplyingCoupon] = useState(false)
+    const [welcomePromo, setWelcomePromo] = useState<any | null>(null)
     const supabase = createClient()
     const viewedItems = useRecentlyViewed((s) => s.items)
     const recentlyViewed = outOfStockLast(viewedItems)
@@ -46,6 +51,46 @@ export default function CartPage() {
     useEffect(() => { document.title = "Shopping Cart | THE MAKEUP STORE WANGKHEI" }, [])
 
     useEffect(() => { setMounted(true) }, [])
+
+    useEffect(() => {
+        let cancelled = false
+        import("@/app/actions/promo")
+            .then((mod) => (typeof mod.getActivePromos === "function" ? mod.getActivePromos() : []))
+            .then((promos) => {
+                if (cancelled || !Array.isArray(promos)) return
+                const personal = promos.find((p: any) => Boolean(p?.assigned_user_id)) || null
+                setWelcomePromo(personal)
+            })
+            .catch(() => { })
+        import("@/app/actions/cart-topups")
+            .then((mod) => (typeof mod.getCartTopUpCandidates === "function" ? mod.getCartTopUpCandidates() : []))
+            .then((rows) => {
+                if (!cancelled && Array.isArray(rows)) setTopUpCandidates(rows)
+            })
+            .catch(() => { })
+        return () => { cancelled = true }
+    }, [])
+
+    const applyCartCoupon = async (rawCode: string) => {
+        if (hasAutomaticOffer) return toast.error("Coupons cannot be combined with these offers")
+        const clean = rawCode.trim().toUpperCase()
+        if (!clean || applyingCoupon) return
+        setApplyingCoupon(true)
+        try {
+            const res = await validatePromoCode(clean, items)
+            if (res.success) {
+                setAppliedPromo?.(res)
+                toast.success(`Coupon ${clean} applied!`)
+                setCouponCode("")
+            } else {
+                toast.error(res.message || "Invalid coupon")
+            }
+        } catch {
+            toast.error("Failed to apply coupon")
+        } finally {
+            setApplyingCoupon(false)
+        }
+    }
 
     const handleRemove = async (variantId: string) => {
         removeItem(variantId)
@@ -125,7 +170,38 @@ export default function CartPage() {
         : offerError ? 'Unable to verify availability' : 'Checking availability…'
     const giftItems = useMemo(() => items.filter((i: any) => i.is_gift), [items])
     const totalBXGYDiscount = useMemo(() => (bxgyDiscounts || []).reduce((sum: number, d: any) => sum + d.discount_amount, 0), [bxgyDiscounts])
-    const totalSaving = totalDiscount + totalBXGYDiscount
+    const promoDiscount = mounted && typeof getDiscountAmount === "function" ? getDiscountAmount() : 0
+    const totalSaving = totalDiscount + totalBXGYDiscount + promoDiscount
+    const topUpMinis = useMemo(() => {
+        const inBagIds = new Set<string>(items.map((i: any) => String(i.productId)))
+        return pickTopUpMinis(topUpCandidates, inBagIds, flashSales, flashNow, userTier, 8)
+    }, [topUpCandidates, items, flashSales, flashNow, userTier])
+
+    const handleQuickAddMini = (mini: { product: any; variant: any; salePrice: number; mrp: number }) => {
+        const p = mini.product
+        const v = mini.variant
+        const catIds = [
+            ...(p.category_id ? [p.category_id] : []),
+            ...(Array.isArray(p.product_categories) ? p.product_categories.map((pc: any) => pc.category_id).filter(Boolean) : []),
+        ]
+        addItem?.({
+            id: v.id || p.id,
+            productId: p.id,
+            variantId: v.id || p.id,
+            name: p.name,
+            price: mini.salePrice,
+            mrp: mini.mrp,
+            originalPrice: mini.mrp,
+            image: v.image_url || p.thumbnail_url,
+            quantity: 1,
+            variantTitle: v.title || "Standard",
+            categoryId: p.category_id,
+            categoryIds: catIds,
+            brand: p.brand || "",
+            stock: Number(v.stock || 0),
+        })
+        toast.success(`Added ${p.name} to bag`)
+    }
     const discountMap = useMemo(() => {
         const map: Record<string, { amount: number; freeQty: number }> = {}
             ; (bxgyDiscounts || []).forEach((d: any) => {
@@ -168,6 +244,89 @@ export default function CartPage() {
     if (!mounted) return null
 
     const totalQty = items.filter((i: any) => !i.is_gift && !i.is_bxgy_free).reduce((a: number, b: any) => a + b.quantity, 0)
+
+    const welcomeBanner = !hasAutomaticOffer && !appliedPromo && welcomePromo ? (() => {
+        const minReq = Number(welcomePromo.min_order_amount || 999)
+        const needed = Math.max(0, Math.round(minReq - subtotal))
+        const eligible = needed === 0
+        return (
+            <div className="rounded-xl border border-pink-200 bg-pink-50/75 p-3.5 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900">
+                        Welcome Gift · ₹{Number(welcomePromo.discount_value || 200)} Off ({welcomePromo.code})
+                    </p>
+                    <p className="text-[11px] text-pink-700 mt-0.5">
+                        {eligible
+                            ? "Your bag qualifies! Tap Apply to save now."
+                            : `Add ₹${needed.toLocaleString("en-IN")} more (min ₹${minReq.toLocaleString("en-IN")}) to unlock.`}
+                    </p>
+                </div>
+                {eligible && (
+                    <button
+                        type="button"
+                        disabled={applyingCoupon || checkingOffers}
+                        onClick={() => applyCartCoupon(welcomePromo.code)}
+                        className="shrink-0 h-8 px-3.5 rounded-full bg-[#fc2779] text-white text-xs font-bold hover:bg-[#e0226b] transition-colors disabled:opacity-50"
+                    >
+                        {applyingCoupon ? "Applying..." : "Apply"}
+                    </button>
+                )}
+            </div>
+        )
+    })() : null
+
+    const topUpSubtitle = topUpShelfSubtitle(
+        subtotal,
+        !appliedPromo && welcomePromo ? Number(welcomePromo.min_order_amount || 999) : null
+    )
+    const renderTopUpShelf = (mobile = false) => topUpMinis.length > 0 ? (
+        <div className={mobile ? "px-5 mb-5" : "mt-10 pt-8 border-t border-slate-100"}>
+            <div className="flex items-baseline justify-between gap-2 mb-3">
+                <div>
+                    <h3 className={mobile ? "text-sm font-extrabold tracking-wider text-gray-900" : "text-xs font-semibold uppercase tracking-widest text-slate-500"}>
+                        Complete Your Bag · Under ₹299
+                    </h3>
+                    <p className="text-[11px] font-medium text-[#fc2779] mt-0.5">{topUpSubtitle}</p>
+                </div>
+            </div>
+            <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
+                {topUpMinis.map((mini) => (
+                    <div
+                        key={mini.product.id}
+                        className="w-36 shrink-0 rounded-xl border border-slate-100 bg-white p-2.5 flex flex-col justify-between shadow-[0_1px_4px_rgba(0,0,0,0.03)]"
+                    >
+                        <div>
+                            <Link href={`/products/${mini.product.id}`} className="block aspect-square rounded-lg bg-slate-50 overflow-hidden mb-2">
+                                <img
+                                    src={mini.variant.image_url || mini.product.thumbnail_url || "/placeholder.png"}
+                                    alt={mini.product.name}
+                                    className="w-full h-full object-cover"
+                                />
+                            </Link>
+                            <p className="text-[11px] font-semibold text-slate-900 line-clamp-2 leading-snug">
+                                {mini.product.name}
+                            </p>
+                        </div>
+                        <div className="mt-2 flex items-center justify-between gap-1.5">
+                            <div className="min-w-0">
+                                <span className="text-xs font-bold text-slate-900">₹{mini.salePrice}</span>
+                                {mini.mrp > mini.salePrice && (
+                                    <span className="ml-1 text-[10px] text-slate-400 line-through">₹{mini.mrp}</span>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => handleQuickAddMini(mini)}
+                                className="h-7 px-2.5 rounded-full bg-gray-900 text-white text-[10px] font-bold hover:bg-[#fc2779] transition-colors shrink-0"
+                            >
+                                + Add
+                            </button>
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    ) : null
 
     // Desktop layout
     const freeShippingRemaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal)
@@ -388,45 +547,48 @@ export default function CartPage() {
                         </div>
 
                         {/* Coupon */}
-                        <div className="mt-6 pt-6 border-t border-slate-100">
-                            <div className="flex gap-3">
-                                <input
-                                    type="text"
-                                    placeholder="Enter coupon code"
-                                    value={couponCode}
-                                    onChange={e => setCouponCode(e.target.value.toUpperCase())}
-                                    className="flex-1 max-w-xs h-10 px-4 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-200 focus:border-slate-300"
-                                />
-                                <button
-                                    onClick={async () => {
-                                        if (hasAutomaticOffer) return toast.error("Coupons cannot be combined with these offers")
-                                        if (!couponCode.trim()) return
-                                        setApplyingCoupon(true)
-                                        try {
-                                            const res = await validatePromoCode(couponCode.trim(), items)
-                                            if (res.success) {
-                                                toast.success(`Coupon ${couponCode} applied! Proceed to checkout to see discount.`)
-                                                setCouponCode("")
-                                            } else {
-                                                toast.error(res.message || "Invalid coupon")
-                                            }
-                                        } catch {
-                                            toast.error("Failed to apply coupon")
-                                        } finally {
-                                            setApplyingCoupon(false)
-                                        }
-                                    }}
-                                    disabled={checkingOffers || hasAutomaticOffer || applyingCoupon || !couponCode.trim()}
-                                    className="h-10 px-5 text-xs font-semibold uppercase tracking-wider text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 inline-flex items-center gap-2"
-                                >
-                                    {applyingCoupon ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                                    Apply
-                                </button>
-                            </div>
+                        <div className="mt-6 pt-6 border-t border-slate-100 space-y-3">
+                            {welcomeBanner}
+                            {appliedPromo ? (
+                                <div className="flex items-center justify-between rounded-lg border border-pink-200 bg-pink-50/60 px-4 py-2.5 max-w-md">
+                                    <div>
+                                        <p className="text-xs font-bold text-slate-900">{appliedPromo.code} applied</p>
+                                        <p className="text-[11px] font-semibold text-pink-600">Saving ₹{Math.round(promoDiscount).toLocaleString("en-IN")}</p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => { setAppliedPromo?.(null); toast.info("Coupon removed") }}
+                                        className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+                                    >
+                                        Remove
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="flex gap-3">
+                                    <input
+                                        type="text"
+                                        placeholder="Enter coupon code"
+                                        value={couponCode}
+                                        onChange={e => setCouponCode(e.target.value.toUpperCase())}
+                                        className="flex-1 max-w-xs h-10 px-4 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-200 focus:border-slate-300"
+                                    />
+                                    <button
+                                        onClick={() => applyCartCoupon(couponCode)}
+                                        disabled={checkingOffers || hasAutomaticOffer || applyingCoupon || !couponCode.trim()}
+                                        className="h-10 px-5 text-xs font-semibold uppercase tracking-wider text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors disabled:opacity-50 inline-flex items-center gap-2"
+                                    >
+                                        {applyingCoupon ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                                        Apply
+                                    </button>
+                                </div>
+                            )}
                         </div>
 
+                        {renderTopUpShelf(false)}
+
                         {/* Recommendations */}
-                        {recommendations.length > 0 && (
+                        {renderTopUpShelf(true)}
+                {recommendations.length > 0 && (
                             <div className="mt-10 pt-8 border-t border-slate-100">
                                 <h3 className="text-xs font-semibold uppercase tracking-widest text-slate-400 mb-5">You Might Also Like</h3>
                                 <div className="flex gap-5 overflow-x-auto no-scrollbar pb-2">
@@ -473,17 +635,26 @@ export default function CartPage() {
                                         <span className="font-medium text-purple-600">FREE</span>
                                     </div>
                                 )}
+                                {promoDiscount > 0 && appliedPromo && (
+                                    <div className="flex justify-between text-sm">
+                                        <span className="text-pink-600 flex items-center gap-1.5">
+                                            <Tag className="w-3.5 h-3.5" />
+                                            Coupon ({appliedPromo.code})
+                                        </span>
+                                        <span className="font-medium text-pink-600">-₹{Math.round(promoDiscount).toLocaleString()}</span>
+                                    </div>
+                                )}
                                 <div className="flex justify-between text-sm">
                                     <span className="text-slate-500">Shipping</span>
                                     <span className="font-medium text-slate-500">Calculated at checkout</span>
                                 </div>
                                 <div className="border-t border-slate-200 pt-3 flex justify-between items-baseline">
                                     <span className="text-sm font-semibold text-slate-900">Total</span>
-                                    <span className="text-xl font-light text-slate-900">₹{Math.max(0, subtotal - totalBXGYDiscount).toLocaleString()}</span>
+                                    <span className="text-xl font-light text-slate-900">₹{Math.max(0, roundMoney(subtotal - totalBXGYDiscount - promoDiscount)).toLocaleString()}</span>
                                 </div>
-                                {(totalDiscount > 0 || totalBXGYDiscount > 0) && (
+                                {(totalDiscount > 0 || totalBXGYDiscount > 0 || promoDiscount > 0) && (
                                     <div className="flex justify-between items-center pt-1">
-                                        <span className="text-[11px] font-semibold text-emerald-600">You will save ₹{(totalDiscount + totalBXGYDiscount).toLocaleString()} on this order</span>
+                                        <span className="text-[11px] font-semibold text-emerald-600">You will save ₹{Math.round(totalDiscount + totalBXGYDiscount + promoDiscount).toLocaleString()} on this order</span>
                                     </div>
                                 )}
                             </div>
@@ -630,6 +801,26 @@ export default function CartPage() {
                         })}
                     </div>
                 )}
+                {(welcomeBanner || appliedPromo) && (
+                    <div className="px-5 mb-3">
+                        {welcomeBanner}
+                        {appliedPromo && (
+                            <div className="rounded-xl border border-pink-200 bg-pink-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                                <div>
+                                    <p className="text-xs font-bold text-gray-900">{appliedPromo.code} applied</p>
+                                    <p className="text-[11px] font-semibold text-pink-600">Saving ₹{Math.round(promoDiscount).toLocaleString("en-IN")}</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => { setAppliedPromo?.(null); toast.info("Coupon removed") }}
+                                    className="text-xs font-semibold text-gray-500 hover:text-gray-800"
+                                >
+                                    Remove
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                )}
                 <CartOfferCards onShop={setOfferRuleId} className="px-5 mb-3" />
                 <div className="px-5 pb-4 space-y-3">
                     <AnimatePresence initial={false}>
@@ -756,6 +947,7 @@ export default function CartPage() {
                     })}
                     </AnimatePresence>
                 </div>
+                {renderTopUpShelf(true)}
                 {recommendations.length > 0 && (
                     <div className="px-5 mb-4">
                         <h3 className="text-sm font-extrabold tracking-wider text-gray-900 mb-3">YOU MIGHT ALSO LIKE</h3>
@@ -779,7 +971,7 @@ export default function CartPage() {
                     <div className="flex items-center justify-between">
                         <div>
                             <p className="text-[10px] font-black tracking-wider text-gray-400">GRAND TOTAL</p>
-                            <p className="text-[22px] font-black text-gray-900">₹{Math.max(0, subtotal - totalBXGYDiscount).toLocaleString()}</p>
+                            <p className="text-[22px] font-black text-gray-900">₹{Math.max(0, roundMoney(subtotal - totalBXGYDiscount - promoDiscount)).toLocaleString()}</p>
                         </div>
                         {checkoutBlocked ? (
                             <button type="button" disabled className="h-[42px] bg-gray-300 text-white text-[11px] font-black uppercase tracking-wider rounded-lg flex items-center justify-center gap-1.5 px-6 cursor-not-allowed">

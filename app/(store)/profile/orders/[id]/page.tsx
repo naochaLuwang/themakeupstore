@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/utils/supabase/client"
-import { ArrowLeft, Package, Clock, Truck, CheckCircle2, RefreshCw, XCircle } from "lucide-react"
+import { ArrowLeft, Package, Clock, Truck, CheckCircle2, RefreshCw, XCircle, Store } from "lucide-react"
 import { toast } from "sonner"
 import { useCart } from "@/components/store/use-cart"
 import { orderDiscounts } from "@/lib/order-discounts"
@@ -24,11 +24,18 @@ const PICKUP_STEP_MAP: Record<string, number> = {
   picked_up: 3,
 }
 
-const steps = [
+const deliverySteps = [
     { id: "placed", label: "Placed", icon: Clock },
     { id: "packed", label: "Packed", icon: Package },
     { id: "transit", label: "In Transit", icon: Truck },
     { id: "delivered", label: "Delivered", icon: CheckCircle2 },
+]
+
+const pickupSteps = [
+    { id: "placed", label: "Placed", icon: Clock },
+    { id: "packed", label: "Packed", icon: Package },
+    { id: "ready", label: "Ready", icon: Store },
+    { id: "picked_up", label: "Picked Up", icon: CheckCircle2 },
 ]
 
 export default function OrderDetailPage() {
@@ -331,7 +338,7 @@ export default function OrderDetailPage() {
                     <div className="relative mb-5 mt-1">
                         <div className="absolute top-3.5 left-4 right-4 h-0.5 bg-gray-200" />
                         <div className="flex justify-between">
-                            {steps.map((step, idx) => {
+                            {(isPickup ? pickupSteps : deliverySteps).map((step, idx) => {
                                 if (isCancelled && idx > 0) return null
                                 const active = idx <= currentStep && !isCancelled
                                 const current = idx === currentStep && !isCancelled
@@ -390,6 +397,13 @@ export default function OrderDetailPage() {
                         <p className="text-[13px] text-gray-900">Order No: MUS-{order.id.toUpperCase()}</p>
                         <p className="text-[13px] text-gray-400">{formatDate(order.created_at)}</p>
                     </div>
+
+                    {isPickup && (
+                        <div className="my-3 rounded-lg bg-pink-50/70 border border-pink-100 px-3.5 py-2.5 text-center">
+                            <p className="text-[11px] font-bold text-gray-900">Store Pickup — Michael Plaza 1st Floor</p>
+                            <p className="text-[10px] text-gray-600 mt-0.5">Wangkhei Angom Leikai, Imphal East · 9:00 AM – 6:00 PM</p>
+                        </div>
+                    )}
 
                     <p className="text-[10px] tracking-wider text-gray-300 my-2.5 text-center">- - - - - - - - - - - - - - - -</p>
 
@@ -469,7 +483,7 @@ export default function OrderDetailPage() {
                             <span className="text-[13px] font-medium text-gray-900">₹{Math.round(subtotal)}</span>
                         </div>
                         <div className="flex justify-between mb-1.5">
-                            <span className="text-[13px] text-gray-500">Shipping</span>
+                            <span className="text-[13px] text-gray-500">{isPickup ? "Store Pickup" : "Shipping"}</span>
                             <span className="text-[13px] font-medium text-gray-900">
                                 {shipping ? `₹${shipping}` : "FREE"}
                             </span>

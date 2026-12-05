@@ -14,7 +14,7 @@ export default async function OrderSuccessPage(props: { searchParams: Promise<{ 
     const { data: order } = await supabase
         .from("orders")
         .select(`
-            id, created_at, total, shipping_price, shipping_label,
+            id, created_at, order_type, total, shipping_price, shipping_label,
             payment_method, payment_status, razorpay_payment_id,
             promo_code, promo_discount_amount, bxgy_discount_amount, coin_discount_amount, gift_card_discount,
             manual_discount_amount, additional_charges, additional_charges_label,
