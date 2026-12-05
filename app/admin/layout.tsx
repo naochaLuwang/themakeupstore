@@ -4,6 +4,7 @@ import { SidebarProvider, SidebarTrigger, SidebarInset } from "@/components/ui/s
 import { createClient } from "@/utils/supabase/server"
 import { redirect } from "next/navigation"
 import { Separator } from "@/components/ui/separator"
+import type { SidebarCounts } from "@/lib/admin-sidebar-utils"
 
 export default async function AdminLayout({
     children,
@@ -27,9 +28,27 @@ export default async function AdminLayout({
         redirect("/")
     }
 
+    let sidebarCounts: SidebarCounts = {}
+    try {
+        const [ordersRes, returnsRes, reviewsRes, messagesRes] = await Promise.all([
+            supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "pending"),
+            supabase.from("return_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
+            supabase.from("product_reviews").select("id", { count: "exact", head: true }).eq("is_approved", false),
+            supabase.from("contact_messages").select("id", { count: "exact", head: true }).eq("status", "unread"),
+        ])
+        sidebarCounts = {
+            orders: ordersRes.count ?? 0,
+            returns: returnsRes.count ?? 0,
+            reviews: reviewsRes.count ?? 0,
+            messages: messagesRes.count ?? 0,
+        }
+    } catch {
+        sidebarCounts = {}
+    }
+
     return (
         <SidebarProvider className="min-w-0 bg-slate-50">
-            <AdminSidebar />
+            <AdminSidebar counts={sidebarCounts} />
             <SidebarInset className="min-w-0 bg-slate-50">
                 {/* Header Bar */}
                 <header

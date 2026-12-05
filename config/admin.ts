@@ -16,12 +16,10 @@ import {
     ShoppingCart,
     Tag,
     Receipt,
-    Archive,
     History,
     Store,
     Image,
     AlertTriangle,
-    Sparkles,
     Gift,
     Award,
     MessageSquare,
@@ -36,57 +34,90 @@ import {
     Megaphone,
     Briefcase,
     LayoutGrid,
+    Calculator,
 } from "lucide-react"
+import type { SidebarGroup, SidebarItem } from "@/lib/admin-sidebar-utils"
 
-export interface SidebarItem {
-    title: string
-    href: string
-    icon: any
-}
+export type { SidebarItem, SidebarGroup }
+
+const navGroups: SidebarGroup[] = [
+    {
+        id: "overview",
+        label: "Overview",
+        items: [
+            { title: "Dashboard", href: "/admin", icon: LayoutDashboard, keywords: ["home", "kpi", "stats"] },
+            { title: "Sales Report", href: "/admin/reports/sales", icon: BarChart3, keywords: ["analytics", "orders"] },
+            { title: "Revenue Report", href: "/admin/reports/revenue", icon: DollarSign, keywords: ["analytics", "gst", "profit"] },
+            { title: "Visitor History", href: "/admin/visitor-history", icon: Activity, keywords: ["traffic", "sessions"] },
+        ],
+    },
+    {
+        id: "orders",
+        label: "Orders & Store",
+        items: [
+            { title: "Orders", href: "/admin/orders", icon: ClipboardList, badgeKey: "orders", keywords: ["pickup", "delivery", "dispatch", "labels"] },
+            { title: "Return Requests", href: "/admin/return-requests", icon: RotateCcw, badgeKey: "returns", keywords: ["refund", "rma"] },
+            { title: "Live Carts", href: "/admin/live-carts", icon: ShoppingCart, keywords: ["bag", "active"] },
+            { title: "Abandoned Carts", href: "/admin/abandoned-carts", icon: Timer, keywords: ["recovery", "dropped"] },
+            { title: "In-Store POS", href: "/pos", icon: Calculator, keywords: ["counter", "billing", "walkin", "barcode"] },
+        ],
+    },
+    {
+        id: "catalog",
+        label: "Catalog & Stock",
+        items: [
+            { title: "Products", href: "/admin/products", icon: ShoppingBag, quickCreateHref: "/admin/products/add", quickCreateLabel: "Add Product", keywords: ["sku", "shades"] },
+            { title: "Inventory", href: "/admin/inventory", icon: PackageSearch, keywords: ["stock", "oos", "variants"] },
+            { title: "Back in Stock", href: "/admin/inventory/demand", icon: Bell, keywords: ["demand", "waitlist", "notify"] },
+            { title: "Pricing", href: "/admin/pricing", icon: TrendingUp, keywords: ["mrp", "discount"] },
+            { title: "Categories", href: "/admin/categories", icon: FolderTree, keywords: ["brands", "exclusive", "essentials"] },
+            { title: "Tags", href: "/admin/tags", icon: Tag },
+            { title: "Concerns", href: "/admin/concerns", icon: AlertTriangle, keywords: ["skin", "hair"] },
+            { title: "Purchase", href: "/admin/purchase", icon: Receipt, keywords: ["procurement", "supplier"] },
+            { title: "Purchase History", href: "/admin/purchase/list", icon: History, keywords: ["po", "grn"] },
+        ],
+    },
+    {
+        id: "marketing",
+        label: "Promotions & App",
+        items: [
+            { title: "Promos", href: "/admin/promos", icon: Tag, quickCreateHref: "/admin/promos/new", quickCreateLabel: "New Promo", keywords: ["coupon", "welcome", "discount"] },
+            { title: "Flash Sales", href: "/admin/flash-sales", icon: Clock, quickCreateHref: "/admin/flash-sales/new", quickCreateLabel: "New Flash Sale", keywords: ["early access", "deals"] },
+            { title: "Buy X Get Y", href: "/admin/bxgy", icon: Percent, keywords: ["bogo", "offer"] },
+            { title: "Free Gifts", href: "/admin/free-gifts", icon: Gift },
+            { title: "Gift Products", href: "/admin/gift-products", icon: Package },
+            { title: "Hero Banners", href: "/admin/hero-banners", icon: Image, keywords: ["carousel", "homepage"] },
+            { title: "Home Deals", href: "/admin/home-deals", icon: LayoutGrid, keywords: ["promo grids", "just landed"] },
+            { title: "Broadcast", href: "/admin/broadcast", icon: Megaphone, quickCreateHref: "/admin/broadcast/new", quickCreateLabel: "New Broadcast", keywords: ["push", "fcm", "notifications"] },
+        ],
+    },
+    {
+        id: "customers",
+        label: "Customers & Support",
+        items: [
+            { title: "Customers", href: "/admin/customers", icon: UserCheck, keywords: ["directory", "history"] },
+            { title: "Rewards", href: "/admin/rewards", icon: Award, keywords: ["m coins", "loyalty", "tiers"] },
+            { title: "Invite & App QR", href: "/admin/growth", icon: Gift, keywords: ["referral", "qr", "200", "poster"] },
+            { title: "Reward Users", href: "/admin/rewards/users", icon: Users, keywords: ["coins", "ledger", "credit"] },
+            { title: "Reviews", href: "/admin/reviews", icon: Star, badgeKey: "reviews", keywords: ["ratings", "photos", "moderation"] },
+            { title: "Messages", href: "/admin/messages", icon: Mail, badgeKey: "messages", keywords: ["inbox", "contact"] },
+            { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquare, keywords: ["templates", "logs"] },
+        ],
+    },
+    {
+        id: "settings",
+        label: "Logistics & Settings",
+        items: [
+            { title: "Shipping", href: "/admin/shipping", icon: MapPin, keywords: ["zones", "pincode", "radius"] },
+            { title: "Delivery Partners", href: "/admin/delivery-partners", icon: Truck, keywords: ["courier"] },
+            { title: "Wholesale", href: "/admin/wholesale", icon: Store, keywords: ["b2b"] },
+            { title: "Careers", href: "/admin/careers", icon: Briefcase, keywords: ["jobs"] },
+            { title: "Legal Settings", href: "/admin/settings/legal", icon: Settings, keywords: ["privacy", "terms", "return policy"] },
+        ],
+    },
+]
 
 export const adminConfig = {
-    navItems: [
-        { title: "Dashboard", href: "/admin", icon: LayoutDashboard },
-        { title: "Orders", href: "/admin/orders", icon: ClipboardList },
-        { title: "Inventory", href: "/admin/inventory", icon: PackageSearch },
-        { title: "Pricing", href: "/admin/pricing", icon: TrendingUp },
-        { title: "Products", href: "/admin/products", icon: ShoppingBag },
-        { title: "Live Carts", href: "/admin/live-carts", icon: ShoppingCart },
-        { title: "Customers", href: "/admin/customers", icon: UserCheck },
-        { title: "Back in Stock", href: "/admin/inventory/demand", icon: Bell },
-        // { title: "Stock", href: "/admin/stock", icon: Archive },
-        { title: "Return Requests", href: "/admin/return-requests", icon: RotateCcw },
-        { title: "Concerns", href: "/admin/concerns", icon: AlertTriangle },
-
-        // { title: "Abandoned Carts", href: "/admin/abandoned-carts", icon: Timer },
-        { title: "Categories", href: "/admin/categories", icon: FolderTree },
-        { title: "Tags", href: "/admin/tags", icon: Tag },
-        { title: "Promos", href: "/admin/promos", icon: Tag },
-        { title: "Flash Sales", href: "/admin/flash-sales", icon: Clock },
-        { title: "Free Gifts", href: "/admin/free-gifts", icon: Gift },
-        { title: "Gift Products", href: "/admin/gift-products", icon: Package },
-        { title: "Buy X Get Y", href: "/admin/bxgy", icon: Percent },
-        { title: "Hero Banners", href: "/admin/hero-banners", icon: Image },
-        { title: "Home Deals", href: "/admin/home-deals", icon: LayoutGrid },
-        // { title: "Showcase", href: "/admin/showcase", icon: Sparkles },
-        { title: "Broadcast", href: "/admin/broadcast", icon: Megaphone },
-
-        { title: "Messages", href: "/admin/messages", icon: Mail },
-        { title: "Reviews", href: "/admin/reviews", icon: Star },
-
-        { title: "Rewards", href: "/admin/rewards", icon: Award },
-        { title: "Invite & App QR", href: "/admin/growth", icon: Gift },
-        { title: "Reward Users", href: "/admin/rewards/users", icon: Users },
-        { title: "Revenue Report", href: "/admin/reports/revenue", icon: DollarSign },
-        { title: "Sales Report", href: "/admin/reports/sales", icon: BarChart3 },
-        { title: "Purchase", href: "/admin/purchase", icon: Receipt },
-        { title: "Purchase History", href: "/admin/purchase/list", icon: History },
-        { title: "Shipping", href: "/admin/shipping", icon: MapPin },
-        { title: "Delivery Partners", href: "/admin/delivery-partners", icon: Truck },
-        { title: "Visitor History", href: "/admin/visitor-history", icon: Activity },
-        { title: "Wholesale", href: "/admin/wholesale", icon: Store },
-        { title: "Careers", href: "/admin/careers", icon: Briefcase },
-        { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquare },
-        { title: "Legal Settings", href: "/admin/settings/legal", icon: Settings },
-    ] as SidebarItem[],
+    navGroups,
+    navItems: navGroups.flatMap((group) => group.items),
 }
