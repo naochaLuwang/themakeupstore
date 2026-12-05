@@ -1,6 +1,7 @@
 "use server"
 
 import { requireAdmin } from '@/lib/admin'
+import { createAdminClient } from '@/utils/supabase/admin'
 import {
     customerDateRange, directoryPage,
     type DirectoryParams, type CustomerDirectory, type CustomerOrder, type RecoveryDirectory,
@@ -52,4 +53,87 @@ export async function getCartRecoveryDirectory(params: { page?: string; status?:
         throw new Error('Unable to load abandoned carts. Please try again.')
     }
     return data as RecoveryDirectory
+}
+
+export async function getCustomer360Insights(id: string) {
+    await requireAdmin()
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
+
+    const db = await createAdminClient()
+    const [profileRes, loyaltyRes, referralsRes, voucherRes, addressesRes, cartRes, pushRes] = await Promise.all([
+        db.from('profiles').select('referral_code').eq('id', id).maybeSingle(),
+        db.from('loyalty_points').select('balance, lifetime_earned, tier').eq('user_id', id).maybeSingle(),
+        db.from('referrals').select('status').eq('referrer_id', id),
+        db.from('welcome_vouchers')
+            .select('code, source, promo_codes(used_count, is_active, expires_at)')
+            .eq('user_id', id)
+            .maybeSingle(),
+        db.from('user_addresses')
+            .select('id, label, full_name, phone, street, city, state, pincode, is_default')
+            .eq('user_id', id)
+            .order('is_default', { ascending: false })
+            .limit(10),
+        db.from('carts')
+            .select('id, updated_at, cart_items(quantity, product_variants(price, title, products(name)))')
+            .eq('user_id', id)
+            .maybeSingle(),
+        db.from('push_subscriptions')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', id)
+            .not('fcm_token', 'is', null),
+    ])
+
+    const referrals = referralsRes.data || []
+    const voucherRow = voucherRes.data as {
+        code: string
+        source: string
+        promo_codes?: { used_count?: number; is_active?: boolean; expires_at?: string | null } | null
+    } | null
+    let welcomeVoucher: { code: string; source: string; status: 'available' | 'redeemed' | 'expired' } | null = null
+    if (voucherRow?.promo_codes) {
+        const p = voucherRow.promo_codes
+        const isRedeemed = Number(p.used_count || 0) >= 1 || !p.is_active
+        const isExpired = !isRedeemed && !!p.expires_at && Date.parse(p.expires_at) <= Date.now()
+        welcomeVoucher = {
+            code: voucherRow.code,
+            source: voucherRow.source,
+            status: isRedeemed ? 'redeemed' : isExpired ? 'expired' : 'available',
+        }
+    }
+
+    const rawCartItems = (cartRes.data as {
+        updated_at?: string | null
+        cart_items?: Array<{
+            quantity: number
+            product_variants?: { price?: number; title?: string; products?: { name?: string } | null } | null
+        }>
+    } | null)
+    const cartItems = (rawCartItems?.cart_items || []).map((item) => ({
+        name: item.product_variants?.products?.name || 'Product',
+        variantTitle: item.product_variants?.title || '',
+        quantity: Number(item.quantity || 1),
+        price: Number(item.product_variants?.price || 0),
+    }))
+
+    return {
+        referralCode: profileRes.data?.referral_code || null,
+        loyalty: {
+            balance: Number(loyaltyRes.data?.balance || 0),
+            lifetimeEarned: Number(loyaltyRes.data?.lifetime_earned || 0),
+            tier: String(loyaltyRes.data?.tier || 'bronze'),
+        },
+        referrals: {
+            rewarded: referrals.filter((r) => r.status === 'rewarded').length,
+            pending: referrals.filter((r) => r.status === 'pending').length,
+        },
+        welcomeVoucher,
+        addresses: addressesRes.data || [],
+        activeCart: {
+            updatedAt: rawCartItems?.updated_at || null,
+            itemCount: cartItems.reduce((sum, i) => sum + i.quantity, 0),
+            subtotal: cartItems.reduce((sum, i) => sum + i.price * i.quantity, 0),
+            items: cartItems,
+        },
+        pushDevicesCount: pushRes.count ?? 0,
+    }
 }

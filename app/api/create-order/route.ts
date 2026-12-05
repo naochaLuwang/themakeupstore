@@ -15,8 +15,11 @@ export async function POST(req: NextRequest) {
         if (!user) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
         if (!orderLimiter.check(user.id).success) return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
         const raw = await req.json()
+        const isPickup = raw.fulfillmentType === 'pickup'
         const input = {
-            shippingMethodId: raw.shippingMethodId, pincode: String(raw.pincode || ''),
+            fulfillmentType: (isPickup ? 'pickup' : 'delivery') as 'delivery' | 'pickup',
+            shippingMethodId: isPickup ? '' : raw.shippingMethodId,
+            pincode: isPickup ? '795005' : String(raw.pincode || ''),
             promoCode: raw.promoCode || undefined, giftCardCode: raw.giftCardCode || undefined,
             coinAmount: raw.coinDiscount || 0,
         }

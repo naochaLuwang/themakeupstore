@@ -6,14 +6,16 @@ export function paymentClient() {
   if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) throw new Error('Payment gateway is not configured')
   return new Razorpay({ key_id: process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID, key_secret: process.env.RAZORPAY_KEY_SECRET })
 }
-export function quoteFingerprint(quote: Awaited<ReturnType<typeof checkoutQuote>>, input: { shippingMethodId: string; pincode: string; promoCode?: string; giftCardCode?: string }) {
+export function quoteFingerprint(quote: Awaited<ReturnType<typeof checkoutQuote>>, input: { shippingMethodId?: string; pincode: string; promoCode?: string; giftCardCode?: string; fulfillmentType?: 'delivery' | 'pickup' }) {
+  const isPickup = input.fulfillmentType === 'pickup'
   return createHash('sha256').update(JSON.stringify({
     items: quote.items.map(i => [i.variantId, i.quantity, i.price]).sort(),
     free: quote.freeItems.map(i => [i.ruleId, i.variantId, i.giftProductId, i.quantity]).sort(),
     couponLines:quote.promoEligibleVariantIds,
     allocations: quote.discounts?.map(d=>[d.rule_id,d.variant_id,d.free_quantity,d.discount_amount]), campaigns:quote.promotions,
     pricing:quote.items.map(i=>[i.variantId,i.mrp,i.priceBreakdown]).sort(), bxgyAllocations:quote.bxgyAllocations,
-    shipping: input.shippingMethodId, pincode: input.pincode,
+    fulfillment: isPickup ? 'pickup' : 'delivery',
+    shipping: isPickup ? 'pickup' : (input.shippingMethodId || ''), pincode: isPickup ? '795005' : input.pincode,
     promo: input.promoCode?.toUpperCase() || null, gift: input.giftCardCode?.toUpperCase() || null,
     discounts: [quote.promoDiscount, quote.bxgyDiscount, quote.giftCardDiscount, quote.coinDiscount],
     total: quote.total,

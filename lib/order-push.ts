@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { PUSH_MESSAGES, STATUS_LABELS } from '@/lib/order-status'
 import { sendFcmMulticast } from '@/lib/fcm-send'
+import { recordUserNotifications } from '@/lib/user-notifications'
 
 export type OrderPushResult = {
   state: 'accepted' | 'skipped' | 'failed'
@@ -18,6 +19,15 @@ export async function sendOrderPush(
   if (!body) return { state: 'skipped', sentCount: 0, reason: 'No push notification is configured for this status.' }
   if (!userId) return { state: 'skipped', sentCount: 0, reason: 'This order has no linked customer account.' }
 
+  const title = `Order Update: ${STATUS_LABELS[status] || status}`
+  const linkUrl = `/profile/orders/${orderId}`
+  await recordUserNotifications(supabase, [userId], {
+    title,
+    body,
+    type: 'order',
+    linkUrl,
+  })
+
   try {
     const { data, error } = await supabase.from('push_subscriptions')
       .select('fcm_token').eq('user_id', userId).not('fcm_token', 'is', null)
@@ -28,7 +38,7 @@ export async function sendOrderPush(
       console.warn('[Order push] No registered customer device', { orderId, status })
       return { state: 'skipped', sentCount: 0, reason: 'The customer has no registered app device. Ask them to enable notifications in the app.' }
     }
-    const result = await sendFcmMulticast(tokens, `Order Update: ${STATUS_LABELS[status] || status}`, body, `/profile/orders/${orderId}`)
+    const result = await sendFcmMulticast(tokens, title, body, linkUrl)
     if (result.invalidTokens.length) {
       const { error: cleanupError } = await supabase.from('push_subscriptions').delete().in('fcm_token', result.invalidTokens)
       if (cleanupError) console.warn('[Order push] Expired device cleanup failed', { orderId, status, error: cleanupError.message })

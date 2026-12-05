@@ -17,7 +17,7 @@ export async function POST(req: Request) {
             return NextResponse.json({ error: "Admin only" }, { status: 403 })
         }
 
-        const { title, body, url } = await req.json()
+        const { title, body, url, imageUrl } = await req.json()
         if (!title || !body) {
             return NextResponse.json({ error: "title and body required" }, { status: 400 })
         }
@@ -33,7 +33,9 @@ export async function POST(req: Request) {
             : { data: [], error: null }
         if (error) throw error
         const { sendFcmMulticast } = await import('@/lib/fcm-send')
-        const result = await sendFcmMulticast((devices || []).map(device => device.fcm_token), title, body, url || '/')
+        const { cleanNotificationImageUrl } = await import('@/lib/user-notifications')
+        const safeImage = cleanNotificationImageUrl(imageUrl) || undefined
+        const result = await sendFcmMulticast((devices || []).map(device => device.fcm_token), title, body, url || '/', safeImage)
 
         return NextResponse.json({
             success: true,

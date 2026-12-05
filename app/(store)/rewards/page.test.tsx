@@ -80,6 +80,8 @@ it('renders benefits for all three tiers and marks current, unlocked, and locked
   expect(goldCard.textContent).toContain('M Privé')
   expect(goldCard.textContent).toContain('Unlocks at ₹25,000')
   expect(goldCard.textContent).toContain('First early access to flash sales')
+
+  expect(host.querySelector('[data-invite-earn-card]')).toBeNull()
 })
 
 it('shows the admin tier switcher and invokes tier override for admin accounts', async () => {

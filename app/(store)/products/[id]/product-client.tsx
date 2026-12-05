@@ -11,8 +11,9 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Zap
 } from "lucide-react"
+import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { toast } from "sonner"
 import { Capacitor } from "@capacitor/core"
 import { Share } from "@capacitor/share"
@@ -23,6 +24,7 @@ import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { useFlashSaleClock } from "@/hooks/use-flash-sale-clock"
 import { useProductPromo } from "@/components/store/promotion-badge-context"
 import { outOfStockLast, productInStock } from "@/lib/product-stock"
+import { isInGuestWishlist, toggleGuestWishlist } from "@/lib/guest-wishlist"
 import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
 
@@ -152,6 +154,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         .eq("product_id", initialProduct.id)
                         .single()
                     if (wl) setIsWishlisted(true)
+                } else {
+                    setIsWishlisted(isInGuestWishlist(initialProduct.id))
                 }
 
                 const similarCatIds = new Set<string>()
@@ -314,9 +318,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         }
     }
 
-    const handleAddToBag = () => {
-        if (hasVariants && !selectedVariant) return
-        if (selectedVariantData?.stock === 0) return
+    const addSelectedVariantToBag = (): boolean => {
+        if (hasVariants && !selectedVariant) return false
+        if (selectedVariantData?.stock === 0) return false
 
         const result = addItem({
             id: selectedVariant || product.id,
@@ -338,13 +342,29 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         if (result?.capped) {
             toast.info(`Only ${result.maxQty} in stock — quantity capped`)
         }
+        return true
+    }
+
+    const handleAddToBag = () => {
+        if (!addSelectedVariantToBag()) return
         setShowAddedToast(true)
         setTimeout(() => setShowAddedToast(false), 2000)
     }
 
+    const handleBuyNow = () => {
+        if (!addSelectedVariantToBag()) return
+        router.push("/checkout")
+    }
+
     const toggleWishlist = async () => {
         if (wishlistLoading) return
-        if (!user) { router.push("/login?" + new URLSearchParams({ next: window.location.pathname + window.location.search })); return }
+        if (!user) {
+            const added = toggleGuestWishlist(product.id)
+            setIsWishlisted(added)
+            window.dispatchEvent(new CustomEvent("wishlist-updated"))
+            toast.success(added ? "Saved to wishlist" : "Removed from wishlist")
+            return
+        }
         const prev = isWishlisted
         setIsWishlisted(!prev)
         setWishlistLoading(true)
@@ -699,6 +719,27 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         giftQualified={giftQualified}
                         giftRemaining={giftRemaining}
                     />
+                    {(() => {
+                        const effectivePrice = Number(currentSalePrice ?? finalPrice ?? sellingPrice ?? 0)
+                        const coinsToEarn = Math.floor(effectivePrice / 100)
+                        const qualifiesFreeShipping = effectivePrice >= FREE_SHIPPING_THRESHOLD || cartSubtotal >= FREE_SHIPPING_THRESHOLD
+                        return (
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                {coinsToEarn > 0 && (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-[11px] font-bold text-amber-800">
+                                        <Coins className="w-3.5 h-3.5 text-amber-600" />
+                                        Earn {coinsToEarn} M Coin{coinsToEarn !== 1 ? "s" : ""}
+                                    </span>
+                                )}
+                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-[11px] font-semibold text-slate-700">
+                                    <Truck className="w-3.5 h-3.5 text-[#fc2779]" />
+                                    {qualifiesFreeShipping
+                                        ? "Qualifies for FREE Delivery"
+                                        : `Free delivery at ₹${FREE_SHIPPING_THRESHOLD.toLocaleString("en-IN")}+ · Free Store Pickup`}
+                                </span>
+                            </div>
+                        )
+                    })()}
                 </div>
 
                 {/* Variant Selector */}
@@ -944,13 +985,22 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             Notify Me
                         </button>
                     ) : (
-                        <button
-                            onClick={handleAddToBag}
-                            className="flex-1 h-12 rounded-full bg-gray-900 text-white text-sm font-semibold flex items-center justify-center gap-2"
-                        >
-                            <ShoppingBag className="w-4 h-4" />
-                            Add to Bag
-                        </button>
+                        <div className="flex-1 flex items-center gap-2">
+                            <button
+                                onClick={handleAddToBag}
+                                className="flex-1 h-12 rounded-full bg-gray-900 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5"
+                            >
+                                <ShoppingBag className="w-4 h-4" />
+                                Add to Bag
+                            </button>
+                            <button
+                                onClick={handleBuyNow}
+                                className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5"
+                            >
+                                <Zap className="w-4 h-4" />
+                                Buy Now
+                            </button>
+                        </div>
                     )}
                 </div>
 
@@ -1065,6 +1115,27 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     giftQualified={giftQualified}
                                     giftRemaining={giftRemaining}
                                 />
+                                {(() => {
+                                    const effectivePrice = Number(currentSalePrice ?? finalPrice ?? sellingPrice ?? 0)
+                                    const coinsToEarn = Math.floor(effectivePrice / 100)
+                                    const qualifiesFreeShipping = effectivePrice >= FREE_SHIPPING_THRESHOLD || cartSubtotal >= FREE_SHIPPING_THRESHOLD
+                                    return (
+                                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                            {coinsToEarn > 0 && (
+                                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-xs font-bold text-amber-800">
+                                                    <Coins className="w-3.5 h-3.5 text-amber-600" />
+                                                    Earn {coinsToEarn} M Coin{coinsToEarn !== 1 ? "s" : ""} on this item
+                                                </span>
+                                            )}
+                                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-700">
+                                                <Truck className="w-3.5 h-3.5 text-[#fc2779]" />
+                                                {qualifiesFreeShipping
+                                                    ? "Qualifies for FREE Delivery"
+                                                    : `Free delivery at ₹${FREE_SHIPPING_THRESHOLD.toLocaleString("en-IN")}+ · Free Store Pickup`}
+                                            </span>
+                                        </div>
+                                    )
+                                })()}
                             </div>
 
                             {/* Variant Selector */}
@@ -1223,13 +1294,22 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         Notify Me
                                     </button>
                                 ) : (
-                                    <button
-                                        onClick={handleAddToBag}
-                                        className="flex-1 h-12 rounded-full bg-gray-900 text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-gray-800 transition-colors"
-                                    >
-                                        <ShoppingBag className="w-4 h-4" />
-                                        Add to Bag
-                                    </button>
+                                    <>
+                                        <button
+                                            onClick={handleAddToBag}
+                                            className="flex-1 h-12 rounded-full bg-gray-900 text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-gray-800 transition-colors"
+                                        >
+                                            <ShoppingBag className="w-4 h-4" />
+                                            Add to Bag
+                                        </button>
+                                        <button
+                                            onClick={handleBuyNow}
+                                            className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#e0226b] transition-colors"
+                                        >
+                                            <Zap className="w-4 h-4" />
+                                            Buy Now
+                                        </button>
+                                    </>
                                 )}
                             </div>
                         </div>

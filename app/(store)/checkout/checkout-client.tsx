@@ -15,7 +15,7 @@ import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 import {
     Plus, Loader2, Check, ChevronRight,
-    MapPin, ShoppingBag, Ticket, X, Sparkles, Gift, Tag, Coins, Info,
+    MapPin, ShoppingBag, Ticket, X, Sparkles, Gift, Tag, Coins, Info, Store, Truck,
 } from "lucide-react"
 import { checkPromoEligibility } from "@/lib/promo-helper"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -34,7 +34,7 @@ interface CheckoutClientProps {
 }
 
 export default function CheckoutClient({ profile, initialAddresses, allPromos = [] }: CheckoutClientProps) {
-    const {checking:checkingOffers,error:offerError,refresh:refreshOffers} = usePromotions()
+    const { checking: checkingOffers, error: offerError, refresh: refreshOffers } = usePromotions()
     const supabase = createClient()
     const router = useRouter()
     const {
@@ -57,6 +57,13 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const [savedAddresses, setSavedAddresses] = useState(initialAddresses)
     const [selectedAddress, setSelectedAddress] = useState<any | null>(
         initialAddresses.find((a: any) => a.is_default) || initialAddresses[0] || null
+    )
+    const [fulfillmentType, setFulfillmentType] = useState<"delivery" | "pickup">("delivery")
+    const [pickupName, setPickupName] = useState<string>(
+        initialAddresses.find((a: any) => a.is_default)?.full_name || initialAddresses[0]?.full_name || profile?.full_name || ""
+    )
+    const [pickupPhone, setPickupPhone] = useState<string>(
+        initialAddresses.find((a: any) => a.is_default)?.phone || initialAddresses[0]?.phone || profile?.phone || ""
     )
     const [showAddressPicker, setShowAddressPicker] = useState(false)
     const [showPromoPicker, setShowPromoPicker] = useState(false)
@@ -118,6 +125,11 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     }, [])
 
     useEffect(() => {
+        if (fulfillmentType === "pickup") {
+            setShippingMethod({ id: "pickup", name: "Wangkhei Store Pickup", price: 0, delivery_time_label: "Ready in ~2 hours at Wangkhei Store" })
+            setShippingPincode("795005")
+            return
+        }
         if (!selectedAddress) {
             setShippingMethod({ id: "", name: "", price: 0, delivery_time_label: "" })
             setShippingPincode("")
@@ -145,7 +157,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             setShippingPincode(selectedAddress.pincode)
         }
         fetchShippingByPincode()
-    }, [selectedAddress, setShippingMethod, setShippingPincode])
+    }, [fulfillmentType, selectedAddress, setShippingMethod, setShippingPincode])
 
     const subtotal = getSubtotal()
     const currentSubtotal = mounted ? subtotal : 0
@@ -174,10 +186,25 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         if (!correctionFocus.current || loading) return
         const target = hasStockProblems ? checkoutItemsRef.current?.querySelector<HTMLButtonElement>('[data-stock-correction]:not([disabled])')
             : !hasPaidItems ? continueShoppingRef.current
-            : !checkingOffers && !offerError ? reviewTotalRef.current : null
+                : !checkingOffers && !offerError ? reviewTotalRef.current : null
         if (target && !target.disabled) { target.focus(); correctionFocus.current = false }
     }, [items, hasStockProblems, hasPaidItems, checkingOffers, offerError, loading, reviewRequired])
-    const isFreeShipping = currentSubtotal >= FREE_SHIPPING_THRESHOLD && selectedShippingId
+    const activeOrderAddress = useMemo(() => (
+        fulfillmentType === "pickup"
+            ? {
+                full_name: pickupName.trim(),
+                phone: pickupPhone.trim(),
+                street: "The Makeup Store, Wangkhei",
+                city: "Imphal",
+                state: "Manipur",
+                pincode: "795005",
+            }
+            : selectedAddress
+    ), [fulfillmentType, pickupName, pickupPhone, selectedAddress])
+    const hasFulfillmentReady = fulfillmentType === "pickup"
+        ? Boolean(pickupName.trim()) && Boolean(pickupPhone.trim())
+        : Boolean(selectedAddress) && Boolean(selectedShippingId)
+    const isFreeShipping = fulfillmentType === "pickup" || (currentSubtotal >= FREE_SHIPPING_THRESHOLD && selectedShippingId)
 
     const handleAddressAdded = (newAddr: any) => {
         setSavedAddresses((prev: any) => [
@@ -189,13 +216,13 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     }
 
     const handleSelectAddress = (addr: any) => {
-        if(loading)return
+        if (loading) return
         setSelectedAddress(addr)
         setShowAddressPicker(false)
     }
 
     const handleApplyPromo = async (promo: any) => {
-        if(loading)return
+        if (loading) return
         if (hasAutomaticOffer) return toast.error("Coupons cannot be combined with these offers")
         try {
             const result = await validatePromoCode(promo.code, items)
@@ -216,13 +243,13 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     }
 
     const handleRemovePromo = () => {
-        if(loading)return
+        if (loading) return
         setAppliedPromo(null)
         toast.info("Promo code removed")
     }
 
     const handleApplyGiftCard = async () => {
-        if(loading)return
+        if (loading) return
         if (!giftCardCode.trim()) return
         setApplyingGiftCard(true)
         setGiftCardError("")
@@ -239,7 +266,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     }
 
     const handleRemoveGiftCard = () => {
-        if(loading)return
+        if (loading) return
         setGiftCard(null)
         toast.info("Gift card removed")
     }
@@ -269,8 +296,13 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const checkCurrentCheckout = async () => {
         const inputKey = paidCartKey(items)
         const quoteRevision = useCart.getState().offerQuoteRevision
-        const checked = await getCheckoutQuote(items, {shippingMethodId:selectedShippingId!,pincode:String(selectedAddress.pincode),
-            promoCode:appliedPromo?.code,giftCardCode:giftCard?.code,coinAmount:coinDiscount})
+        const isPickup = fulfillmentType === "pickup"
+        const checked = await getCheckoutQuote(items, {
+            fulfillmentType,
+            shippingMethodId: isPickup ? "" : selectedShippingId!,
+            pincode: isPickup ? "795005" : String(selectedAddress.pincode),
+            promoCode: appliedPromo?.code, giftCardCode: giftCard?.code, coinAmount: coinDiscount
+        })
         if (paidCartKey(useCart.getState().items) !== inputKey) throw new Error('Your basket changed. Please review it before placing your order.')
         if (useCart.getState().offerQuoteRevision !== quoteRevision) {
             setReviewRequired(true)
@@ -285,12 +317,17 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             throw new Error(checked.message)
         }
         const quote = checked.quote
-        const oldGiftRules = items.filter(i=>i.is_gift).map(i=>i.gift_rule_id).sort().join(',')
-        const newGiftRules = quote.freeItems.map(g=>g.ruleId).sort().join(',')
+        const oldGiftRules = items.filter(i => i.is_gift).map(i => i.gift_rule_id).sort().join(',')
+        const newGiftRules = quote.freeItems.map(g => g.ruleId).sort().join(',')
         useCart.getState().applyOfferQuote(quote)
-        setShippingMethod({id:selectedShippingId!,name:quote.shippingLabel,price:quote.shippingBasePrice,delivery_time_label:quote.deliveryTimeLabel})
-        const changed = Math.round(adjustedTotal*100)!==Math.round(quote.total*100) || oldGiftRules!==newGiftRules || inputKey!==paidCartKey(quote.items)
-        return {...checked, changed}
+        setShippingMethod({
+            id: isPickup ? "pickup" : selectedShippingId!,
+            name: quote.shippingLabel,
+            price: quote.shippingBasePrice,
+            delivery_time_label: quote.deliveryTimeLabel || undefined,
+        })
+        const changed = Math.round(adjustedTotal * 100) !== Math.round(quote.total * 100) || oldGiftRules !== newGiftRules || inputKey !== paidCartKey(quote.items)
+        return { ...checked, changed }
     }
 
     const handleStockCorrection = (variantId: string, quantity?: number) => {
@@ -302,7 +339,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     }
 
     const handleReviewTotal = async () => {
-        if (stockControlLocked || hasStockProblems || !hasPaidItems || !selectedAddress || !selectedShippingId) return
+        if (stockControlLocked || hasStockProblems || !hasPaidItems || !hasFulfillmentReady) return
         setLoading(true)
         try {
             const checked = await checkCurrentCheckout()
@@ -321,11 +358,17 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         if (loading) return
         if (pendingPaidOrder) { await confirmPaidOrder(pendingPaidOrder); return }
         if (checkoutBlocked || useCart.getState().items.some(item => !!cartStockIssue(item))) return
-        if (!selectedAddress) {
-            return toast.error("Please select a delivery address")
-        }
-        if (!selectedShippingId) {
-            return toast.error("Sorry, we don't deliver to your pincode yet")
+        if (fulfillmentType === "pickup") {
+            if (!pickupName.trim() || !pickupPhone.trim()) {
+                return toast.error("Please enter your name and phone number for store pickup")
+            }
+        } else {
+            if (!selectedAddress) {
+                return toast.error("Please select a delivery address")
+            }
+            if (!selectedShippingId) {
+                return toast.error("Sorry, we don't deliver to your pincode yet")
+            }
         }
         setLoading(true)
         try {
@@ -338,15 +381,19 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 setLoading(false)
                 return
             }
-            const canonicalItems=useCart.getState().items
+            const canonicalItems = useCart.getState().items
             const commonOrderArgs = [
-                selectedAddress, canonicalItems,
-                {total:quote.total,price:quote.shippingPrice,methodName:quote.shippingLabel,deliveryTimeLabel:quote.deliveryTimeLabel,
-                    shipping_method_id:selectedShippingId,quoteFingerprint:checked.fingerprint},
-                appliedPromo?{code:appliedPromo.code,discount:quote.promoDiscount}:undefined,
-                undefined,undefined,
-                giftCard?{code:giftCard.code,amount:quote.giftCardDiscount}:undefined,
-                useCoins&&quote.coinDiscount>0?{amount:quote.coinDiscount}:undefined,
+                activeOrderAddress, canonicalItems,
+                {
+                    total: quote.total, price: quote.shippingPrice, methodName: quote.shippingLabel, deliveryTimeLabel: quote.deliveryTimeLabel || undefined,
+                    shipping_method_id: fulfillmentType === "pickup" ? null : selectedShippingId,
+                    order_type: fulfillmentType,
+                    quoteFingerprint: checked.fingerprint
+                },
+                appliedPromo ? { code: appliedPromo.code, discount: quote.promoDiscount } : undefined,
+                undefined, undefined,
+                giftCard ? { code: giftCard.code, amount: quote.giftCardDiscount } : undefined,
+                useCoins && quote.coinDiscount > 0 ? { amount: quote.coinDiscount } : undefined,
             ] as const
             const fingerprint = JSON.stringify(commonOrderArgs)
             if (checkoutAttempt.current?.fingerprint !== fingerprint) checkoutAttempt.current = { fingerprint, key: crypto.randomUUID() }
@@ -384,9 +431,10 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                         amount: amountPaise,
                         cartItems: canonicalItems,
                         quoteFingerprint: checked.fingerprint,
+                        fulfillmentType,
                         shippingPrice: isFreeShipping ? 0 : shippingPrice,
-                        shippingMethodId: selectedShippingId,
-                        pincode: selectedAddress?.pincode || null,
+                        shippingMethodId: fulfillmentType === "pickup" ? null : selectedShippingId,
+                        pincode: fulfillmentType === "pickup" ? "795005" : (selectedAddress?.pincode || null),
                         promoDiscount: discountAmount,
                         promoCode: appliedPromo?.code || null,
                         bxgyDiscount,
@@ -421,17 +469,19 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     amount,
                     currency: "INR",
                     name: "THE MAKE UP STORE WANGKHEI",
-                    description: `Order ${selectedAddress?.full_name}`,
+                    description: `Order ${activeOrderAddress?.full_name || "Customer"}`,
                     ...(isCapacitor ? { webview_intent: true } : {}),
                     prefill: {
-                        name: selectedAddress?.full_name,
+                        name: activeOrderAddress?.full_name,
                         email: profile?.email,
-                        contact: selectedAddress?.phone,
+                        contact: activeOrderAddress?.phone,
                     },
                     handler: async function (response: any) {
-                        const pending = { userId: profile.id, args: [...commonOrderArgs,
+                        const pending = {
+                            userId: profile.id, args: [...commonOrderArgs,
                             { method: 'razorpay', payment_id: response.razorpay_payment_id, order_id: response.razorpay_order_id, signature: response.razorpay_signature, status: 'paid' },
-                            checkoutKey] as Parameters<typeof placeOrder> }
+                                checkoutKey] as Parameters<typeof placeOrder>
+                        }
                         setPendingPaidOrder(pending)
                         try { sessionStorage.setItem(`checkout-payment-confirmation:${profile.id}`, JSON.stringify(pending)) }
                         catch { console.warn('Could not persist payment confirmation; keep this page open to retry') }
@@ -483,8 +533,83 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             {/* Spacer */}
             <div className="h-0" />
 
-            {/* Deliver To */}
-            {selectedAddress ? (
+            {/* Fulfillment Option: Home Delivery vs Wangkhei Store Pickup */}
+            <div className="bg-white border-b border-gray-100 px-5 py-3">
+                <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-gray-100">
+                    <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => setFulfillmentType("delivery")}
+                        className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-bold transition-all ${fulfillmentType === "delivery"
+                            ? "bg-white text-gray-900 shadow-sm"
+                            : "text-gray-500 hover:text-gray-800"
+                            }`}
+                    >
+                        <Truck className={`w-4 h-4 ${fulfillmentType === "delivery" ? "text-[#fc2779]" : "text-gray-400"}`} />
+                        <span>Home Delivery</span>
+                    </button>
+                    <button
+                        type="button"
+                        disabled={loading}
+                        onClick={() => setFulfillmentType("pickup")}
+                        className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg text-xs font-bold transition-all ${fulfillmentType === "pickup"
+                            ? "bg-white text-gray-900 shadow-sm"
+                            : "text-gray-500 hover:text-gray-800"
+                            }`}
+                    >
+                        <Store className={`w-4 h-4 ${fulfillmentType === "pickup" ? "text-[#fc2779]" : "text-gray-400"}`} />
+                        <span>Free Store Pickup</span>
+                    </button>
+                </div>
+            </div>
+
+            {/* Deliver To or Store Pickup Details */}
+            {fulfillmentType === "pickup" ? (
+                <div className="bg-white border-b border-gray-100 px-5 py-4 space-y-3">
+                    <div className="flex items-start gap-3 rounded-xl bg-pink-50/70 border border-pink-100 p-3.5">
+                        <div className="w-9 h-9 rounded-lg bg-[#fc2779] text-white flex items-center justify-center shrink-0">
+                            <Store className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-sm font-bold text-gray-900">The Makeup Store — Wangkhei</p>
+                                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">FREE</span>
+                            </div>
+                            <p className="text-xs text-gray-600 mt-0.5">Michael Plaza 1st Floor,
+                                Wangkhei Angom Leikai, Imphal East, Manipur - 795005</p>
+                            <p className="text-[11px] font-medium text-[#fc2779] mt-1">Ready in ~2 hours during store hours (9:00 AM – 6:00 PM)</p>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                            <label htmlFor="pickup-name" className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                Pickup Contact Name *
+                            </label>
+                            <input
+                                id="pickup-name"
+                                type="text"
+                                value={pickupName}
+                                onChange={(e) => setPickupName(e.target.value)}
+                                placeholder="Full name"
+                                className="w-full h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 focus:outline-none focus:border-[#fc2779]"
+                            />
+                        </div>
+                        <div>
+                            <label htmlFor="pickup-phone" className="block text-[11px] font-semibold text-gray-600 mb-1">
+                                Mobile Number *
+                            </label>
+                            <input
+                                id="pickup-phone"
+                                type="tel"
+                                value={pickupPhone}
+                                onChange={(e) => setPickupPhone(e.target.value)}
+                                placeholder="10-digit mobile number"
+                                className="w-full h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 focus:outline-none focus:border-[#fc2779]"
+                            />
+                        </div>
+                    </div>
+                </div>
+            ) : selectedAddress ? (
                 <button
                     onClick={() => setShowAddressPicker(true)}
                     className="w-full bg-white border-b border-gray-100 px-5 py-3.5 flex items-center gap-3 text-left"
@@ -609,7 +734,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                             </div>
                         ) : (
                             <button
-                                onClick={() => {if(!loading&&!hasAutomaticOffer)setShowPromoPicker(true);else if(hasAutomaticOffer)toast.info("Coupons cannot be combined with these offers")}}
+                                onClick={() => { if (!loading && !hasAutomaticOffer) setShowPromoPicker(true); else if (hasAutomaticOffer) toast.info("Coupons cannot be combined with these offers") }}
                                 className="w-full bg-white border border-gray-200 rounded-xl p-3 flex items-center gap-3"
                             >
                                 <div className="w-9 h-9 bg-pink-50 rounded-lg flex items-center justify-center shrink-0">
@@ -777,7 +902,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 {reviewRequired && !hasStockProblems && hasPaidItems && !pendingPaidOrder && <section className="rounded-xl border border-pink-100 bg-white p-4" aria-label="Review updated checkout">
                     <p className="text-sm font-semibold text-gray-900">Your basket has been updated</p>
                     <p className="mt-1 text-xs text-gray-500">Review your offers and delivery charges before continuing.</p>
-                    <button ref={reviewTotalRef} type="button" onClick={handleReviewTotal} disabled={loading || checkingOffers || !!offerError || !selectedAddress || !selectedShippingId} className="mt-3 min-h-10 rounded-lg bg-pink-600 px-4 text-xs font-semibold text-white disabled:opacity-40">
+                    <button ref={reviewTotalRef} type="button" onClick={handleReviewTotal} disabled={loading || checkingOffers || !!offerError || !hasFulfillmentReady} className="mt-3 min-h-10 rounded-lg bg-pink-600 px-4 text-xs font-semibold text-white disabled:opacity-40">
                         {loading ? 'Checking total…' : `Confirm updated total · ${currency(adjustedTotal)}`}
                     </button>
                 </section>}
@@ -797,7 +922,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <p className="text-[11px] text-gray-400">{showBreakup ? "Tap to hide details" : "Tap to view details"}</p>
                             </div>
                             <div className="text-right">
-                                <p className="text-base font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN',{maximumFractionDigits:2})}</p>
+                                <p className="text-base font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
                             </div>
                             <svg
                                 className={`w-5 h-5 text-gray-400 transition-transform duration-300 ${showBreakup ? "rotate-180" : ""}`}
@@ -894,7 +1019,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <div className="h-px bg-gray-200 mx-5" />
                                 <div className="px-5 py-4 flex justify-between">
                                     <span className="text-sm font-bold text-gray-900">Total</span>
-                                    <span className="text-lg font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN',{maximumFractionDigits:2})}</span>
+                                    <span className="text-lg font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                                 </div>
                             </div>
                         </div>
@@ -906,11 +1031,11 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 px-5 py-3 flex items-center gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] z-50">
                 <div>
                     <p className="text-[10px] font-black tracking-wider text-gray-400 uppercase">Total</p>
-                    <p className="text-xl font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN',{maximumFractionDigits:2})}</p>
+                    <p className="text-xl font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
                     <p className="text-[10px] text-gray-400">incl. taxes & fees</p>
                 </div>
                 <div className="flex-1">
-                    {!pendingPaidOrder && hasPaidItems && !hasStockProblems && !selectedAddress ? (
+                    {!pendingPaidOrder && hasPaidItems && !hasStockProblems && fulfillmentType === "delivery" && !selectedAddress ? (
                         <button
                             type="button"
                             onClick={() => setShowAddressPicker(true)}
@@ -922,7 +1047,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     ) : (
                         <button
                             onClick={handlePlaceOrder}
-                            disabled={loading || (!pendingPaidOrder && (!selectedAddress || !selectedShippingId || checkoutBlocked))}
+                            disabled={loading || (!pendingPaidOrder && (!hasFulfillmentReady || checkoutBlocked))}
                             className="w-full h-[46px] bg-pink-600 text-white text-xs font-black tracking-wider rounded-full flex items-center justify-center gap-2 disabled:opacity-40 hover:bg-pink-700 transition-colors"
                         >
                             {loading ? (
@@ -938,7 +1063,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                             ) : reviewRequired ? (
                                 <span>Review updated total</span>
                             ) : paymentMethod === "razorpay" && adjustedTotal > 0 ? (
-                                <span>Pay ₹{adjustedTotal.toLocaleString('en-IN',{maximumFractionDigits:2})}</span>
+                                <span>Pay ₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                             ) : (
                                 <span>Place Order • COD</span>
                             )}
@@ -983,8 +1108,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                     type="button"
                                     onClick={() => handleSelectAddress(addr)}
                                     className={`w-full text-left rounded-xl p-4 border-2 transition-colors ${selectedAddress?.id === addr.id
-                                            ? "border-[#fc2779] bg-pink-50/40"
-                                            : "border-gray-200 hover:border-gray-300"
+                                        ? "border-[#fc2779] bg-pink-50/40"
+                                        : "border-gray-200 hover:border-gray-300"
                                         }`}
                                 >
                                     <div className="flex items-start gap-3">
@@ -1059,8 +1184,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                             type="button"
                                             onClick={() => handleApplyPromo(promo)}
                                             className={`w-full text-left rounded-xl border-2 p-4 mb-3 transition-colors ${appliedPromo?.code === promo.code
-                                                    ? "border-green-400 bg-green-50"
-                                                    : "border-gray-200"
+                                                ? "border-green-400 bg-green-50"
+                                                : "border-gray-200"
                                                 }`}
                                         >
                                             <div className="flex items-center gap-3">
@@ -1076,8 +1201,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                     <div className="flex items-center gap-2">
                                                         <span className="text-sm font-bold text-gray-900">{promo.code}</span>
                                                         <span className={`text-[10px] font-bold ${appliedPromo?.code === promo.code
-                                                                ? "text-pink-600"
-                                                                : "text-gray-900"
+                                                            ? "text-pink-600"
+                                                            : "text-gray-900"
                                                             }`}>
                                                             {discountLabel}
                                                         </span>

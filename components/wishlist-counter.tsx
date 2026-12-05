@@ -4,13 +4,17 @@ import { useEffect, useState, useCallback } from "react"
 import { createClient } from "@/utils/supabase/client"
 import { Heart } from "lucide-react"
 import Link from "next/link"
+import { getGuestWishlistIds } from "@/lib/guest-wishlist"
 
 export function WishlistCounter({ initialCount, userId }: { initialCount: number, userId: string | undefined }) {
     const [count, setCount] = useState(initialCount)
     const supabase = createClient()
 
     const updateCount = useCallback(async () => {
-        if (!userId) return
+        if (!userId) {
+            setCount(getGuestWishlistIds().length)
+            return
+        }
         const { count: freshCount } = await supabase
             .from('wishlist')
             .select('*', { count: 'exact', head: true })
@@ -20,9 +24,12 @@ export function WishlistCounter({ initialCount, userId }: { initialCount: number
     }, [userId, supabase])
 
     useEffect(() => {
+        if (!userId) {
+            queueMicrotask(() => setCount(getGuestWishlistIds().length))
+        }
         window.addEventListener("wishlist-updated", updateCount)
         return () => window.removeEventListener("wishlist-updated", updateCount)
-    }, [updateCount])
+    }, [updateCount, userId])
 
     return (
         <Link href="/profile/wishlist" aria-label={count ? `Wishlist, ${count} items` : 'Wishlist'} className="relative h-10 w-10 justify-center flex items-center rounded-full border border-slate-200">

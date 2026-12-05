@@ -5,6 +5,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner"
 import { CartSync } from "@/components/store/cart-sync";
+import { GrowthClaimSync } from "@/components/store/growth-claim-sync";
 import { createClient } from "@/utils/supabase/server";
 import localFont from "next/font/local";
 import NextTopLoader from "nextjs-toploader";
@@ -84,9 +85,20 @@ async function AuthCartSync() {
   try {
     const supabase = await createClient();
     const { data } = await supabase.auth.getUser();
-    return <CartSync userId={data?.user?.id || null} />;
+    const uid = data?.user?.id || null;
+    return (
+      <>
+        <CartSync userId={uid} />
+        <GrowthClaimSync userId={uid} />
+      </>
+    );
   } catch {
-    return <CartSync userId={null} />;
+    return (
+      <>
+        <CartSync userId={null} />
+        <GrowthClaimSync userId={null} />
+      </>
+    );
   }
 }
 

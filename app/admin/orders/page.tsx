@@ -17,7 +17,7 @@ import { format, startOfDay, endOfDay, subDays } from "date-fns"
 import {
     Eye, Clock, Calendar as CalendarIcon, FilterX, Search, ChevronDown, ChevronUp,
     ShoppingBag, PackageCheck, X, Trash2, CreditCard, Banknote, FileText,
-    IndianRupee, Loader2, Tag, Printer, Pencil
+    IndianRupee, Loader2, Tag, Printer, Pencil, Download, CheckCircle2, Store
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import Link from "next/link"
@@ -156,6 +156,7 @@ export default function AdminOrdersPage() {
     const [activeTab, setActiveTab] = useState("pending")
     const [paymentFilter, setPaymentFilter] = useState<string>("all")
     const [modeFilter, setModeFilter] = useState<string>("all")
+    const [typeFilter, setTypeFilter] = useState<string>("all")
     const [partnerFilter, setPartnerFilter] = useState<string>("all")
     const [date, setDate] = useState<DateRange | undefined>({
         from: subDays(new Date(), 30),
@@ -172,6 +173,7 @@ export default function AdminOrdersPage() {
     const [fetchLimit, setFetchLimit] = useState(PAGE_SIZE)
     const [total, setTotal] = useState(0)
     const [selectedIds, setSelectedIds] = useState<string[]>([])
+    const [bulkUpdating, setBulkUpdating] = useState(false)
 
     const [paidRevenue, setPaidRevenue] = useState(0)
 
@@ -222,13 +224,15 @@ export default function AdminOrdersPage() {
     const stats = useMemo(() => {
         const pending = orders.filter(o => getGroupForOrder(o) === "pending").length
         const active = orders.filter(o => getGroupForOrder(o) === "active").length
+        const activePickups = orders.filter(o => o.order_type === "pickup" && !["picked_up", "cancelled"].includes(o.status)).length
         const paid = paidRevenue
-        return { pending, active, paid, total: orders.length }
+        return { pending, active, activePickups, paid, total: orders.length }
     }, [orders, paidRevenue])
 
     const filteredOrders = useMemo(() => {
         return orders.filter(order => {
             if (activeTab !== "all" && getGroupForOrder(order) !== activeTab) return false
+            if (typeFilter !== "all" && (order.order_type || "delivery") !== typeFilter) return false
             if (paymentFilter !== "all" && order.payment_status !== paymentFilter) return false
             if (modeFilter !== "all") {
                 const mode = order.payment_method === "razorpay" ? "razorpay" : order.payment_method === "B2B_INVOICE" ? "B2B_INVOICE" : "cod"
@@ -241,7 +245,7 @@ export default function AdminOrdersPage() {
                 order.id.toLowerCase().includes(q) ||
                 order.shipping_address?.phone?.includes(q)
         })
-    }, [orders, activeTab, searchQuery, paymentFilter, modeFilter, partnerFilter])
+    }, [orders, activeTab, typeFilter, searchQuery, paymentFilter, modeFilter, partnerFilter])
 
     const sortedOrders = useMemo(() => {
         const arr = [...filteredOrders]
@@ -263,18 +267,76 @@ export default function AdminOrdersPage() {
 
     const activeFilterCount = useMemo(() => {
         return (searchQuery ? 1 : 0) +
+            (typeFilter !== "all" ? 1 : 0) +
             (paymentFilter !== "all" ? 1 : 0) +
             (modeFilter !== "all" ? 1 : 0) +
             (partnerFilter !== "all" ? 1 : 0) +
             (date ? 1 : 0)
-    }, [searchQuery, paymentFilter, modeFilter, partnerFilter, date])
+    }, [searchQuery, typeFilter, paymentFilter, modeFilter, partnerFilter, date])
 
     function clearFilters() {
         setSearchQuery("")
+        setTypeFilter("all")
         setPaymentFilter("all")
         setModeFilter("all")
         setPartnerFilter("all")
         setDate(undefined)
+    }
+
+    async function runBulkStatus(targetStatus: string) {
+        if (bulkUpdating || selectedIds.length === 0) return
+        const selectedOrders = orders.filter(o => selectedIds.includes(o.id))
+        const eligible = selectedOrders.filter(o => getValidNextStatuses(o.order_type || "delivery", o.status).includes(targetStatus))
+        if (eligible.length === 0) {
+            toast.info(`None of the ${selectedIds.length} selected orders can transition directly to "${STATUS_LABELS[targetStatus] || targetStatus}".`)
+            return
+        }
+        setBulkUpdating(true)
+        let succeeded = 0
+        for (const o of eligible) {
+            const res = await updateOrderStatus(o.id, targetStatus)
+            if (res.success) succeeded += 1
+        }
+        setBulkUpdating(false)
+        setSelectedIds([])
+        if (succeeded > 0) {
+            toast.success(`Updated ${succeeded} order${succeeded !== 1 ? "s" : ""} to ${STATUS_LABELS[targetStatus] || targetStatus}`)
+        } else {
+            toast.error("Bulk status update failed")
+        }
+        fetchOrders()
+    }
+
+    function exportFilteredCsv() {
+        if (sortedOrders.length === 0) {
+            toast.info("No orders in the current view to export")
+            return
+        }
+        const safeCell = (val: unknown) => {
+            const str = String(val ?? "").replace(/"/g, '""')
+            const guarded = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str
+            return `"${guarded}"`
+        }
+        const headers = ["Order ID", "Created At", "Customer", "Phone", "Type", "Payment Mode", "Payment Status", "Status", "Total (INR)", "City"]
+        const rows = sortedOrders.map(o => [
+            o.id,
+            new Date(o.created_at).toISOString(),
+            o.shipping_address?.full_name || "",
+            o.shipping_address?.phone || "",
+            o.order_type || "delivery",
+            o.payment_method || "",
+            o.payment_status || "",
+            o.status || "",
+            Number(o.total || 0).toFixed(2),
+            o.shipping_address?.city || "",
+        ].map(safeCell).join(","))
+        const blob = new Blob([[headers.join(","), ...rows].join("\n")], { type: "text/csv;charset=utf-8;" })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement("a")
+        a.href = url
+        a.download = `orders-export-${format(new Date(), "yyyy-MM-dd")}.csv`
+        a.click()
+        URL.revokeObjectURL(url)
     }
 
     function toggleSort(key: "created_at" | "total") {
@@ -400,9 +462,31 @@ export default function AdminOrdersPage() {
         <div className="space-y-6">
 
             {/* HEADER */}
-            <div>
-                <h1 className="text-slate-900 text-2xl font-black tracking-tight">Orders</h1>
-                <p className="text-sm text-slate-500">Manage fulfillment and track revenue.</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <h1 className="text-slate-900 text-2xl font-black tracking-tight">Orders</h1>
+                    <p className="text-sm text-slate-500">Manage fulfillment and track revenue.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    {stats.activePickups > 0 && (
+                        <button
+                            type="button"
+                            onClick={() => { setTypeFilter("pickup"); setActiveTab("all") }}
+                            className="h-9 px-3.5 rounded-xl border border-teal-200 bg-teal-50 text-teal-700 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-teal-100 transition-colors"
+                        >
+                            <Store className="w-3.5 h-3.5" />
+                            {stats.activePickups} Store Pickup{stats.activePickups !== 1 ? "s" : ""} Active
+                        </button>
+                    )}
+                    <button
+                        type="button"
+                        onClick={exportFilteredCsv}
+                        className="h-9 px-3.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-slate-50 transition-colors"
+                    >
+                        <Download className="w-3.5 h-3.5" />
+                        Export CSV ({sortedOrders.length})
+                    </button>
+                </div>
             </div>
 
             {/* STAT STRIP */}
@@ -458,6 +542,16 @@ export default function AdminOrdersPage() {
                             className="w-full h-9 pl-9 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-pink-100 focus:border-pink-300 focus:bg-white transition-colors"
                         />
                     </div>
+                    <Select value={typeFilter} onValueChange={setTypeFilter}>
+                        <SelectTrigger className="h-9 w-full lg:w-32 rounded-xl border-slate-200 bg-slate-50 text-xs font-medium">
+                            <SelectValue placeholder="All types" />
+                        </SelectTrigger>
+                        <SelectContent className="rounded-xl">
+                            <SelectItem value="all" className="text-xs">All Types</SelectItem>
+                            <SelectItem value="delivery" className="text-xs">Delivery</SelectItem>
+                            <SelectItem value="pickup" className="text-xs">Store Pickup</SelectItem>
+                        </SelectContent>
+                    </Select>
                     <Select value={modeFilter} onValueChange={setModeFilter}>
                         <SelectTrigger className="h-9 w-full lg:w-32 rounded-xl border-slate-200 bg-slate-50 text-xs font-medium">
                             <SelectValue placeholder="All modes" />
@@ -828,19 +922,41 @@ export default function AdminOrdersPage() {
 
             {/* BULK ACTIONS BAR */}
             {selectedIds.length > 0 && (
-                <div className="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 bg-slate-900 text-white pl-5 pr-2 py-2 rounded-2xl shadow-sm border border-slate-800">
-                    <span className="text-xs font-semibold whitespace-nowrap">
+                <div className="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center justify-center gap-2 bg-slate-900 text-white px-4 py-2 rounded-2xl shadow-lg border border-slate-800 max-w-[95vw]">
+                    <span className="text-xs font-semibold whitespace-nowrap pr-1">
                         {selectedIds.length} selected
                     </span>
                     <button
-                        onClick={() => openLabels(selectedIds)}
-                        className="inline-flex items-center gap-2 bg-pink-600 hover:bg-pink-700 px-4 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap"
+                        disabled={bulkUpdating}
+                        onClick={() => runBulkStatus("confirmed")}
+                        className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap"
                     >
-                        <Printer className="w-4 h-4 stroke-[1.5]" /> Print Labels
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Confirm
+                    </button>
+                    <button
+                        disabled={bulkUpdating}
+                        onClick={() => runBulkStatus("packed")}
+                        className="inline-flex items-center gap-1.5 bg-slate-800 hover:bg-slate-700 disabled:opacity-40 px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                        <PackageCheck className="w-3.5 h-3.5 text-indigo-400" /> Mark Packed
+                    </button>
+                    <button
+                        disabled={bulkUpdating}
+                        onClick={() => runBulkStatus("ready_for_pickup")}
+                        className="inline-flex items-center gap-1.5 bg-teal-600 hover:bg-teal-700 disabled:opacity-40 px-3 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                        <Store className="w-3.5 h-3.5" /> Ready for Pickup
+                    </button>
+                    <button
+                        disabled={bulkUpdating}
+                        onClick={() => openLabels(selectedIds)}
+                        className="inline-flex items-center gap-1.5 bg-pink-600 hover:bg-pink-700 disabled:opacity-40 px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap"
+                    >
+                        <Printer className="w-3.5 h-3.5 stroke-[1.5]" /> Labels
                     </button>
                     <button
                         onClick={() => setSelectedIds([])}
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-white px-3 py-2 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-slate-400 hover:text-white px-2.5 py-2 transition-colors whitespace-nowrap"
                     >
                         <X className="w-4 h-4 stroke-[1.5]" /> Clear
                     </button>

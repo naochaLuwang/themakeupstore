@@ -1,8 +1,10 @@
 "use server"
 
 import { createClient } from "@/utils/supabase/server"
+import { createAdminClient } from "@/utils/supabase/admin"
 import { sendBackInStockEmail } from "@/lib/resend"
 import { sendFcmMulticast } from "@/lib/fcm-send"
+import { recordUserNotifications } from "@/lib/user-notifications"
 
 export async function notifyBackInStock(variantId: string) {
     const supabase = await createClient()
@@ -69,13 +71,30 @@ export async function notifyBackInStock(variantId: string) {
         }
     }
 
+    const pushTitle = "Back in Stock!"
+    const pushBody = `${productName}${variantName ? ` — ${variantName}` : ""} is available again`
+
+    if (userIds.length > 0) {
+        try {
+            const adminDb = await createAdminClient()
+            await recordUserNotifications(adminDb, userIds, {
+                title: pushTitle,
+                body: pushBody,
+                type: "promo",
+                linkUrl: `/products/${productId}`,
+                imageUrl,
+            })
+        } catch { /* non-fatal */ }
+    }
+
     if (allTokens.length > 0) {
         try {
             const result = await sendFcmMulticast(
                 allTokens,
-                "Back in Stock!",
-                `${productName}${variantName ? ` — ${variantName}` : ""} is available again`,
-                productUrl
+                pushTitle,
+                pushBody,
+                productUrl,
+                imageUrl || undefined
             )
             pushSent = result.sentCount
             for (const token of result.invalidTokens) {

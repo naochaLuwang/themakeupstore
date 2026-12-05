@@ -10,13 +10,15 @@ import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
 import { rememberReturnPath, consumeReturnPath, pendingReturnPath } from "@/lib/storefront-navigation"
 import { discoveryEvent } from "@/lib/storefront-events"
+import { PENDING_REFERRAL_COOKIE, PENDING_REFERRAL_STORAGE_KEY, normalizeReferralCode } from "@/lib/growth-rewards"
 import {
     Mail, Lock, User, Phone, ArrowRight,
-    Loader2, Eye, EyeOff
+    Loader2, Eye, EyeOff, Gift
 } from "lucide-react"
 
 export default function AuthPage() {
     const [mode, setMode] = useState<'login' | 'signup'>('login')
+    const [referralCode, setReferralCode] = useState('')
     const [loading, setLoading] = useState(false)
     const [socialBusy, setSocialBusy] = useState<'google' | 'apple' | null>(null)
     const [showPassword, setShowPassword] = useState(false)
@@ -32,9 +34,37 @@ export default function AuthPage() {
     const router = useRouter()
 
     useEffect(() => {
-        const next = new URLSearchParams(window.location.search).get('next')
+        const params = new URLSearchParams(window.location.search)
+        const next = params.get('next')
         if (next) rememberReturnPath(next)
+        if (params.get('mode') === 'signup') setMode('signup')
+        const refParam = normalizeReferralCode(params.get('ref'))
+        let storedRef: string | null = null
+        try {
+            storedRef = normalizeReferralCode(localStorage.getItem(PENDING_REFERRAL_STORAGE_KEY))
+        } catch { /* ignore */ }
+        const resolvedRef = refParam || storedRef
+        if (resolvedRef) {
+            setReferralCode(resolvedRef)
+            try {
+                localStorage.setItem(PENDING_REFERRAL_STORAGE_KEY, resolvedRef)
+                document.cookie = `${PENDING_REFERRAL_COOKIE}=${encodeURIComponent(resolvedRef)}; Path=/; Max-Age=${60 * 60 * 24 * 7}; SameSite=Lax`
+            } catch { /* ignore */ }
+        }
         setMounted(true); document.title = "Sign In | THE MAKEUP STORE WANGKHEI"
+    }, [])
+
+    const persistReferralInput = useCallback((raw: string) => {
+        setReferralCode(raw.toUpperCase())
+        const normalized = normalizeReferralCode(raw)
+        try {
+            if (normalized) {
+                localStorage.setItem(PENDING_REFERRAL_STORAGE_KEY, normalized)
+                document.cookie = `${PENDING_REFERRAL_COOKIE}=${encodeURIComponent(normalized)}; Path=/; Max-Age=${60 * 60 * 24 * 7}; SameSite=Lax`
+            } else {
+                localStorage.removeItem(PENDING_REFERRAL_STORAGE_KEY)
+            }
+        } catch { /* ignore */ }
     }, [])
 
     useEffect(() => {
@@ -161,9 +191,16 @@ const handleAppleLogin = useCallback(async () => {
 
         try {
             if (mode === 'signup') {
+                const normalizedRef = normalizeReferralCode(referralCode)
                 const { error } = await supabase.auth.signUp({
                     email, password,
-                    options: { data: { full_name: formData.get('fullName'), phone: formData.get('phone') } }
+                    options: {
+                        data: {
+                            full_name: formData.get('fullName'),
+                            phone: formData.get('phone'),
+                            ...(normalizedRef ? { referral_code: normalizedRef } : {}),
+                        }
+                    }
                 })
                 if (error) throw error
                 toast.success("Check your email!")
@@ -270,6 +307,16 @@ const handleAppleLogin = useCallback(async () => {
                                     <div className="relative">
                                         <Phone className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                                         <Input name="phone" type="tel" placeholder="Phone number" className="h-12 pl-11 rounded-2xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all" required />
+                                    </div>
+                                    <div className="relative">
+                                        <Gift className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                                        <Input
+                                            name="referralCode"
+                                            value={referralCode}
+                                            onChange={(e) => persistReferralInput(e.target.value)}
+                                            placeholder="Referral code (optional)"
+                                            className="h-12 pl-11 rounded-2xl border-slate-200 bg-white text-[13px] font-medium uppercase placeholder:normal-case placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all"
+                                        />
                                     </div>
                                 </motion.div>
                             )}

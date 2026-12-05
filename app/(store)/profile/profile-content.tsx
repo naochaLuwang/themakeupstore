@@ -15,7 +15,7 @@ import {
     Package, ChevronRight, User,
     MessageCircle, Info, FileText, RotateCcw,
     Gift, Clock, History, Award, Coins, Star, TrendingUp,
-    X, Loader2,
+    X, Loader2, UserPlus,
 } from "lucide-react"
 
 function formatPrice(amount: number) {
@@ -37,13 +37,14 @@ const statusCfg: Record<string, { label: string; color: string; bg: string }> = 
 }
 
 export function ProfileContent({
-    profile, user, ordersCount, wishlistCount, addressesCount, totalSpent, recentOrders, thumbMap, giftCards, loyaltyData,
+    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, totalSpent, recentOrders, thumbMap, giftCards, loyaltyData,
 }: {
     profile: any
     user: { email: string; id: string }
     ordersCount: number
     wishlistCount: number
     addressesCount: number
+    unreadNotificationsCount?: number
     totalSpent: number
     recentOrders: any[]
     thumbMap: Record<string, string>
@@ -194,6 +195,11 @@ export function ProfileContent({
                                     <Award className="w-4 h-4 text-slate-400" />
                                     <span className="text-sm font-semibold text-slate-700">M Beauty Rewards</span>
                                 </Link>
+                                <Link href="/profile/invite" className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-pink-50/70 transition-colors">
+                                    <UserPlus className="w-4 h-4 text-[#fc2779]" />
+                                    <span className="text-sm font-semibold text-slate-700">Invite &amp; Earn</span>
+                                    <span className="ml-auto text-[10px] font-bold text-[#fc2779]">100 Coins</span>
+                                </Link>
                                 <Link href="/gift-cards" className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-slate-50 transition-colors">
                                     <Gift className="w-4 h-4 text-slate-400" />
                                     <span className="text-sm font-semibold text-slate-700">Gift Cards</span>
@@ -202,6 +208,11 @@ export function ProfileContent({
                                 <Link href="/profile/notifications" className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-slate-50 transition-colors">
                                     <Bell className="w-4 h-4 text-slate-400" />
                                     <span className="text-sm font-semibold text-slate-700">Notifications</span>
+                                    {unreadNotificationsCount > 0 && (
+                                        <span className="ml-auto px-1.5 py-0.5 rounded-full bg-[#fc2779] text-[10px] font-bold text-white leading-none">
+                                            {unreadNotificationsCount}
+                                        </span>
+                                    )}
                                 </Link>
                                 <Link href="/profile/settings" className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-slate-50 transition-colors">
                                     <Settings className="w-4 h-4 text-slate-400" />
@@ -489,6 +500,21 @@ export function ProfileContent({
                         </div>
                     )}
 
+                    {/* Invite & Earn */}
+                    <Link
+                        href="/profile/invite"
+                        className="flex items-center gap-3 rounded-xl border border-pink-100 bg-white px-4 py-3.5 shadow-sm active:scale-[0.99] transition-transform"
+                    >
+                        <div className="w-10 h-10 rounded-full bg-pink-50 flex items-center justify-center flex-shrink-0">
+                            <UserPlus className="w-4 h-4 text-[#fc2779]" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                            <p className="text-sm font-bold text-slate-800">Invite &amp; Earn</p>
+                            <p className="text-[10px] text-slate-500 mt-0.5">Give ₹200 off, earn 100 M Coins</p>
+                        </div>
+                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                    </Link>
+
                     {/* Recent Orders */}
                     <div className="rounded-xl border border-slate-100 bg-white shadow-sm overflow-hidden">
                         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-50">
@@ -707,7 +733,14 @@ export function ProfileContent({
                                     <Bell className="w-4 h-4 text-slate-400" />
                                     <span className="text-sm font-medium text-slate-700">Notifications</span>
                                 </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                                <div className="flex items-center gap-2">
+                                    {unreadNotificationsCount > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded-full bg-[#fc2779] text-[10px] font-bold text-white leading-none">
+                                            {unreadNotificationsCount}
+                                        </span>
+                                    )}
+                                    <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                                </div>
                             </Link>
                             <Link href="/profile/settings"
                                 className="flex items-center justify-between px-4 py-3 active:bg-slate-50 transition-colors"

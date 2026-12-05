@@ -111,8 +111,11 @@ export async function validatePromoCode(code: string, cartItems: any[]) {
             return { success: false, message: "This promo code has reached its usage limit" }
         }
 
-        // 4. Once Per User Restriction
+        // 4. Assigned owner + Once Per User Restriction
         const { data: { user } } = await supabase.auth.getUser()
+        if (promo.assigned_user_id && promo.assigned_user_id !== user?.id) {
+            return { success: false, message: "This promo code is not valid for your account" }
+        }
         if (promo.once_per_user && user) {
             const { data: previousRedemption } = await supabase
                 .from('promo_redemptions')
@@ -254,9 +257,15 @@ export async function getActivePromos() {
         return []
     }
 
-    // NEW: Filter out "Once Per User" promos that the user has already used
+    // Filter out exhausted, unowned personal promos, and "Once Per User" promos already used
     const { data: { user } } = await supabase.auth.getUser()
-    if (user && data) {
+    const visible = (data || []).filter((promo) => {
+        if (promo.assigned_user_id && promo.assigned_user_id !== user?.id) return false
+        if (promo.usage_limit != null && Number(promo.used_count || 0) >= Number(promo.usage_limit)) return false
+        return true
+    })
+
+    if (user && visible.length > 0) {
         const { data: redemptions } = await supabase
             .from('promo_redemptions')
             .select('promo_id')
@@ -264,11 +273,11 @@ export async function getActivePromos() {
 
         if (redemptions) {
             const usedPromoIds = new Set(redemptions.map(r => r.promo_id))
-            return data.filter(promo => !promo.once_per_user || !usedPromoIds.has(promo.id))
+            return visible.filter(promo => !promo.once_per_user || !usedPromoIds.has(promo.id))
         }
     }
 
-    return data || []
+    return visible
 }
 
 
@@ -349,6 +358,7 @@ export async function getPromosForProduct(productId: string, categoryIds: string
 
     // NEW: Get user redemptions for usage check
     const { data: { user } } = await supabase.auth.getUser()
+    const visiblePromos = promos.filter((p) => !p.assigned_user_id || p.assigned_user_id === user?.id)
     const usedPromoIds = new Set()
     if (user) {
         const { data: redemptions } = await supabase
@@ -359,7 +369,7 @@ export async function getPromosForProduct(productId: string, categoryIds: string
     }
 
     // Map through promos to add 'is_eligible' flag and reasons
-    return promos.map(promo => {
+    return visiblePromos.map(promo => {
         const { isEligible, reasons } = checkProductPromoEligibility(promo, { id: productId, categoryIds })
         
         let finalEligible = isEligible

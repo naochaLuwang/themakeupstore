@@ -6,6 +6,7 @@ import { HomeDesktop } from "./home-desktop"
 import { HomeTablet } from "./home-tablet"
 import { ProductCard } from "@/components/store/product-card"
 import { productInStock } from "@/lib/product-stock"
+import { groupHomePromoSections, type HomePromoSection, type HomePromoTile } from "@/lib/home-promo-grids"
 
 export const metadata: Metadata = {
     title: "Home",
@@ -25,9 +26,9 @@ const BRAND_BLACKLIST = [
 export default async function GatewayPage() {
   const supabase = await createClient()
 
-  let bannersRes: any, catDataRes: any, prodDataRes: any, kikoProdDataRes: any, parentCatDataRes: any, showcaseItemsRes: any, childrenDataRes: any, fentyProdDataRes: any, funSizeCatRes: any, funSizeProdRes: any
+  let bannersRes: any, catDataRes: any, prodDataRes: any, kikoProdDataRes: any, parentCatDataRes: any, showcaseItemsRes: any, childrenDataRes: any, fentyProdDataRes: any, funSizeCatRes: any, promoSectionsRes: any, promoTilesRes: any
   try {
-    [bannersRes, catDataRes, prodDataRes, kikoProdDataRes, parentCatDataRes, showcaseItemsRes, childrenDataRes, fentyProdDataRes, funSizeCatRes] = await Promise.all([
+    [bannersRes, catDataRes, prodDataRes, kikoProdDataRes, parentCatDataRes, showcaseItemsRes, childrenDataRes, fentyProdDataRes, funSizeCatRes, promoSectionsRes, promoTilesRes] = await Promise.all([
       supabase.from("hero_banners").select("image_url, subtitle, title, description, route").eq("is_active", true).order("position").limit(5),
       supabase.from("categories").select("id, name, slug, image_url, parent:parent_id(slug)").eq("is_active", true).not("parent_id", "is", null).order("name"),
       supabase.from("products").select("id, name, slug, base_price, thumbnail_url, brand, tag, discount_type, discount_value, has_variants, status, category_id, product_categories(category_id), product_variants(id, price, stock, hex_code, discount_type, discount_value, title, image_url)").eq("status", "active").order("created_at", { ascending: false }).limit(50),
@@ -37,6 +38,8 @@ export default async function GatewayPage() {
       supabase.from("categories").select("id, parent_id").eq("is_active", true).not("parent_id", "is", null),
       supabase.from("products").select("id, name, slug, base_price, thumbnail_url, brand, tag, discount_type, discount_value, has_variants, status, category_id, product_categories(category_id), product_variants(id, price, stock, hex_code, discount_type, discount_value, title, image_url)").eq("status", "active").eq("brand", "Fenty Beauty").not("thumbnail_url", "is", null).order("created_at", { ascending: false }),
       supabase.from("categories").select("id").eq("is_active", true).eq("slug", "fun-size").single(),
+      supabase.from("home_promo_sections").select("id, eyebrow, title, subtitle, position, is_active, starts_at, ends_at, created_at").eq("is_active", true).order("position", { ascending: true }),
+      supabase.from("home_promo_tiles").select("id, section_id, image_url, offer_badge, title, subtitle, link_url, position, is_active, created_at").eq("is_active", true).order("position", { ascending: true }),
     ])
   } catch {
     bannersRes = { data: null }
@@ -48,6 +51,8 @@ export default async function GatewayPage() {
     childrenDataRes = { data: null }
     fentyProdDataRes = { data: null }
     funSizeCatRes = { data: null }
+    promoSectionsRes = { data: null }
+    promoTilesRes = { data: null }
   }
   const banners = bannersRes.data
   const catData = catDataRes.data
@@ -167,21 +172,26 @@ export default async function GatewayPage() {
     }
   }
 
+  const promoSections = groupHomePromoSections(
+    (promoSectionsRes?.data || []) as HomePromoSection[],
+    (promoTilesRes?.data || []) as HomePromoTile[]
+  )
+
   return (
     <>
       {/* MOBILE: native-style scrollable feed (< 768px) */}
       <div className="md:hidden">
-        <HomeMobile banner={banners?.[0] || null} categories={categories} products={inStockProducts} forever52Products={kikoProducts} parentCategories={parentCatData || []} shelfProducts={shelfProducts} showcaseItems={showcaseItems || []} funSizeProducts={funSizeProducts} />
+        <HomeMobile banner={banners?.[0] || null} categories={categories} products={inStockProducts} forever52Products={kikoProducts} parentCategories={parentCatData || []} shelfProducts={shelfProducts} showcaseItems={showcaseItems || []} funSizeProducts={funSizeProducts} promoSections={promoSections} />
       </div>
 
       {/* TABLET: optimized for iPad (768px - 1024px) */}
       <div className="hidden md:block lg:hidden">
-        <HomeTablet banner={banners?.[0] || null} categories={categories} products={inStockProducts} forever52Products={kikoProducts} parentCategories={parentCatData || []} shelfProducts={shelfProducts} funSizeProducts={funSizeProducts} />
+        <HomeTablet banner={banners?.[0] || null} categories={categories} products={inStockProducts} forever52Products={kikoProducts} parentCategories={parentCatData || []} shelfProducts={shelfProducts} funSizeProducts={funSizeProducts} promoSections={promoSections} />
       </div>
 
       {/* DESKTOP: wide scrollable feed (≥ 1024px) */}
       <div className="hidden lg:block">
-        <HomeDesktop banner={banners?.[0] || null} categories={categories} products={inStockProducts} forever52Products={kikoProducts} parentCategories={parentCatData || []} shelfProducts={shelfProducts} funSizeProducts={funSizeProducts} />
+        <HomeDesktop banner={banners?.[0] || null} categories={categories} products={inStockProducts} forever52Products={kikoProducts} parentCategories={parentCatData || []} shelfProducts={shelfProducts} funSizeProducts={funSizeProducts} promoSections={promoSections} />
       </div>
     </>
   )

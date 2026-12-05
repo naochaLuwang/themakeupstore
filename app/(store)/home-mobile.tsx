@@ -11,6 +11,8 @@ import { ProductCard } from "@/components/store/product-card"
 import { outOfStockLast } from "@/lib/product-stock"
 import { KylieBanner } from "@/components/store/kylie-banner"
 import { FunSizeSection } from "@/components/store/fun-size-section"
+import { HomePromoGrids } from "@/components/store/home-promo-grids"
+import type { HomePromoSectionWithTiles } from "@/lib/home-promo-grids"
 import { useRecentlyViewed } from "@/hooks/use-recently-viewed"
 import { Capacitor } from "@capacitor/core"
 
@@ -81,9 +83,10 @@ interface Props {
   shelfProducts: Record<string, string[]>
   showcaseItems: ShowcaseItem[]
   funSizeProducts: ProductItem[]
+  promoSections?: HomePromoSectionWithTiles[]
 }
 
-export function HomeMobile({ banner, categories, products, forever52Products, parentCategories, shelfProducts, showcaseItems, funSizeProducts }: Props) {
+export function HomeMobile({ banner, categories, products, forever52Products, parentCategories, shelfProducts, showcaseItems, funSizeProducts, promoSections = [] }: Props) {
   const [mounted, setMounted] = useState(false)
   const [appBannerStore, setAppBannerStore] = useState<"ios" | "android" | null>(null)
   const viewedItems = useRecentlyViewed(s => s.items)
@@ -262,6 +265,9 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
           </div>
         </Section>
       )}
+
+      {/* DYNAMIC SALE / OFFER GRIDS */}
+      <HomePromoGrids sections={promoSections} variant="mobile" />
 
       {/* FUN SIZE MINIS */}
       {funSizeProducts.length > 0 && (

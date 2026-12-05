@@ -1,5 +1,6 @@
 import { createClient } from "@/utils/supabase/server";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
+import { NotificationsInbox } from "@/components/store/notifications-inbox";
 import { Bell, ShieldCheck, Mail, ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { Breadcrumbs } from "@/components/store/breadcrumbs";
@@ -15,6 +16,13 @@ export default async function NotificationsPage() {
             </div>
         );
     }
+
+    const { data: inboxRows } = await supabase
+        .from("user_notifications")
+        .select("id, title, body, type, link_url, image_url, is_read, created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(40);
 
     return (
         <div className="min-h-screen bg-white pb-0 selection:bg-pink-100">
@@ -57,6 +65,7 @@ export default async function NotificationsPage() {
                         { label: 'Notifications', href: '/profile/notifications' }
                     ]}
                 />
+                <NotificationsInbox initialNotifications={inboxRows || []} />
                 {/* Real-time Push Section */}
                 <section className="bg-[#fffafa] rounded-[2rem] p-8 border border-pink-100/50 relative overflow-hidden group">
                     <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:rotate-12 transition-transform">

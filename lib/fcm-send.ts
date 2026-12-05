@@ -2,9 +2,25 @@ const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging'
 const FCM_ENDPOINT = 'https://fcm.googleapis.com/v1/projects/the-makeup-store-7dad3/messages:send'
 
 // HTTP v1 wire format (different from the Firebase Admin SDK's camelCase fields).
-function notificationPayload(title: string, body: string, url?: string) {
+function validImageUrl(image?: string): string | undefined {
+  const clean = typeof image === 'string' ? image.trim() : ''
+  if (!clean) return undefined
+  try {
+    const parsed = new URL(clean)
+    return parsed.protocol === 'https:' ? parsed.toString() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function notificationPayload(title: string, body: string, url?: string, image?: string) {
+  const safeImage = validImageUrl(image)
   return {
-    notification: { title, body },
+    notification: {
+      title,
+      body,
+      ...(safeImage ? { image: safeImage } : {}),
+    },
     android: {
       priority: 'HIGH',
       notification: {
@@ -13,8 +29,17 @@ function notificationPayload(title: string, body: string, url?: string) {
         default_sound: true,
         channel_id: 'push-notifications',
         icon: 'ic_stat_icon',
+        ...(safeImage ? { image: safeImage } : {}),
       },
     },
+    ...(safeImage
+      ? {
+          apns: {
+            payload: { aps: { 'mutable-content': 1 } },
+            fcm_options: { image: safeImage },
+          },
+        }
+      : {}),
     ...(url ? { data: { url } } : {}),
   }
 }
@@ -143,10 +168,10 @@ async function getAccessToken(): Promise<string> {
   return cachedAccessToken.value
 }
 
-export async function sendFcmNotification(token: string, title: string, body: string, url?: string) {
+export async function sendFcmNotification(token: string, title: string, body: string, url?: string, image?: string) {
   const accessToken = await getAccessToken()
 
-  const message = { message: { token, ...notificationPayload(title, body, url) } }
+  const message = { message: { token, ...notificationPayload(title, body, url, image) } }
 
   const res = await fetch(FCM_ENDPOINT, {
     method: 'POST',
@@ -164,10 +189,10 @@ export async function sendFcmNotification(token: string, title: string, body: st
   return res.json()
 }
 
-export async function sendFcmToTopic(topic: string, title: string, body: string, url?: string) {
+export async function sendFcmToTopic(topic: string, title: string, body: string, url?: string, image?: string) {
   const accessToken = await getAccessToken()
 
-  const message = { message: { topic, ...notificationPayload(title, body, url) } }
+  const message = { message: { topic, ...notificationPayload(title, body, url, image) } }
 
   const res = await fetch(FCM_ENDPOINT, {
     method: 'POST',
@@ -185,12 +210,12 @@ export async function sendFcmToTopic(topic: string, title: string, body: string,
   return res.json()
 }
 
-export async function sendFcmMulticast(tokens: string[], title: string, body: string, url?: string) {
+export async function sendFcmMulticast(tokens: string[], title: string, body: string, url?: string, image?: string) {
   // Same device can appear under multiple accounts — send once per token
   const uniqueTokens = [...new Set(tokens.filter(Boolean))]
   if (!uniqueTokens.length) return { sentCount: 0, invalidTokens: [], failedCount: 0 }
   const accessToken = await getAccessToken()
-  const baseMessage = notificationPayload(title, body, url)
+  const baseMessage = notificationPayload(title, body, url, image)
 
   const invalidTokens: string[] = []
   const errors: string[] = []

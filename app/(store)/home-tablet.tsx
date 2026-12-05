@@ -4,6 +4,8 @@ import Link from "next/link"
 import { ProductCard } from "@/components/store/product-card"
 import { outOfStockLast } from "@/lib/product-stock"
 import { FunSizeSection } from "@/components/store/fun-size-section"
+import { HomePromoGrids } from "@/components/store/home-promo-grids"
+import type { HomePromoSectionWithTiles } from "@/lib/home-promo-grids"
 import { ArrowRight, TrendingUp, Truck, ShieldCheck, Package, Headphones } from "lucide-react"
 import { useRecentlyViewed } from "@/hooks/use-recently-viewed"
 
@@ -54,9 +56,10 @@ interface Props {
   parentCategories: CategoryItem[]
   shelfProducts: Record<string, string[]>
   funSizeProducts: ProductItem[]
+  promoSections?: HomePromoSectionWithTiles[]
 }
 
-export function HomeTablet({ banner, categories, products, forever52Products, parentCategories, shelfProducts, funSizeProducts }: Props) {
+export function HomeTablet({ banner, categories, products, forever52Products, parentCategories, shelfProducts, funSizeProducts, promoSections = [] }: Props) {
   const hero = banner
   const heroImage = "/web-home.webp"
   const featuredProduct = products[0]
@@ -246,6 +249,9 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
             </div>
           </div>
         )}
+
+        {/* DYNAMIC SALE / OFFER GRIDS */}
+        <HomePromoGrids sections={promoSections} variant="tablet" />
 
         {/* FEATURED PRODUCT + 3 SMALL PRODUCTS — optimized for tablet width */}
         {featuredProduct && products.length > 4 && (

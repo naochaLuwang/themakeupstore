@@ -159,7 +159,12 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         async function checkWishlist() {
             try {
                 const { data: { user } } = await supabase.auth.getUser()
-                if (!user || cancelled) return
+                if (cancelled) return
+                if (!user) {
+                    const { isInGuestWishlist } = await import("@/lib/guest-wishlist")
+                    if (!cancelled) setIsWishlisted(isInGuestWishlist(product.id))
+                    return
+                }
                 const { data } = await supabase.from("wishlist").select("id").eq("user_id", user.id).eq("product_id", product.id).maybeSingle()
                 if (!cancelled) setIsWishlisted(!!data)
             } catch { }
@@ -207,9 +212,16 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         setIsPending(true)
         const prev = isWishlisted
         setIsWishlisted(!prev)
-        const { data: { user } } = await supabase.auth.getUser()
-        if (!user) { setIsWishlisted(prev); setIsPending(false); return router.push("/login?" + new URLSearchParams({ next: window.location.pathname + window.location.search })) }
         try {
+            const { data: { user } } = await supabase.auth.getUser()
+            if (!user) {
+                const { toggleGuestWishlist } = await import("@/lib/guest-wishlist")
+                const added = toggleGuestWishlist(product.id)
+                setIsWishlisted(added)
+                window.dispatchEvent(new CustomEvent("wishlist-updated"))
+                toast.success(added ? "Saved to wishlist" : "Removed from wishlist")
+                return
+            }
             if (prev) {
                 await supabase.from("wishlist").delete().eq("user_id", user.id).eq("product_id", product.id)
             } else {

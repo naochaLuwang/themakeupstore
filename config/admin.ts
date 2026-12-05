@@ -35,6 +35,7 @@ import {
     Activity,
     Megaphone,
     Briefcase,
+    LayoutGrid,
 } from "lucide-react"
 
 export interface SidebarItem {
@@ -66,6 +67,7 @@ export const adminConfig = {
         { title: "Gift Products", href: "/admin/gift-products", icon: Package },
         { title: "Buy X Get Y", href: "/admin/bxgy", icon: Percent },
         { title: "Hero Banners", href: "/admin/hero-banners", icon: Image },
+        { title: "Home Deals", href: "/admin/home-deals", icon: LayoutGrid },
         // { title: "Showcase", href: "/admin/showcase", icon: Sparkles },
         { title: "Broadcast", href: "/admin/broadcast", icon: Megaphone },
 
@@ -73,6 +75,7 @@ export const adminConfig = {
         { title: "Reviews", href: "/admin/reviews", icon: Star },
 
         { title: "Rewards", href: "/admin/rewards", icon: Award },
+        { title: "Invite & App QR", href: "/admin/growth", icon: Gift },
         { title: "Reward Users", href: "/admin/rewards/users", icon: Users },
         { title: "Revenue Report", href: "/admin/reports/revenue", icon: DollarSign },
         { title: "Sales Report", href: "/admin/reports/sales", icon: BarChart3 },

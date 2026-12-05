@@ -246,3 +246,31 @@ it('enforces tier early-access pricing server-side at checkout from delivered/pa
  tables.orders=[{id:'o-paid',user_id:ids[8],status:'confirmed',payment_status:'paid',total:25000}]
  expect((await checkoutQuote(db(),ids[8],cart(1),input())).items[0].price).toBe(600)
 })
+it('applies personal welcome ₹200 promo on ₹999+ only for its assigned account',async()=>{
+ tables.buy_x_get_y=[];tables.free_gifts=[]
+ tables.promo_codes=[{
+  id:ids[9],code:'WELCOME7K9P2M',apply_to:'all',is_active:true,
+  discount_type:'fixed',discount_value:200,min_order_amount:999,
+  max_discount_amount:200,usage_limit:1,used_count:0,once_per_user:true,
+  assigned_user_id:ids[8],promo_code_products:[],promo_code_categories:[],
+ }]
+ // 1 item = ₹800 < ₹999 min order -> rejected
+ await expect(checkoutQuote(db(),ids[8],cart(1),{...input(),promoCode:'WELCOME7K9P2M'})).rejects.toThrow()
+ // 2 items = ₹1600 >= ₹999 -> ₹200 off applied for assigned owner
+ const ok=await checkoutQuote(db(),ids[8],cart(2),{...input(),promoCode:'WELCOME7K9P2M'})
+ expect(ok.promoDiscount).toBe(200)
+ // Different user cannot steal the personal welcome promo
+ await expect(checkoutQuote(db(),ids[7],cart(2),{...input(),promoCode:'WELCOME7K9P2M'})).rejects.toThrow()
+})
+it('quotes zero shipping for store pickup even without a shipping method and alters the quote fingerprint',async()=>{
+ tables.buy_x_get_y=[];tables.free_gifts=[];tables.promo_codes=[]
+ const deliveryQuote=await checkoutQuote(db(),ids[8],cart(1),input())
+ expect(deliveryQuote.shippingPrice).toBe(50)
+ const pickupInput={shippingMethodId:'',pincode:'795005',fulfillmentType:'pickup' as const}
+ const pickupQuote=await checkoutQuote(db(),ids[8],cart(1),pickupInput)
+ expect(pickupQuote.fulfillmentType).toBe('pickup')
+ expect(pickupQuote.shippingPrice).toBe(0)
+ expect(pickupQuote.shippingLabel).toBe('Wangkhei Store Pickup')
+ expect(pickupQuote.total).toBe(800)
+ expect(quoteFingerprint(pickupQuote,pickupInput)).not.toBe(quoteFingerprint(deliveryQuote,input()))
+})

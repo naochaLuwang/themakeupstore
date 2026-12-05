@@ -21,13 +21,14 @@ export default async function ProfileData() {
   }
   if (!user) redirect("/login")
 
-  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any
+  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any
   try {
-    [profileRes, ordersCountRes, wishlistRes, addressesRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData] = await Promise.all([
+    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData] = await Promise.all([
       supabase.from("profiles").select("full_name, created_at, is_admin").eq("id", user.id).single(),
       supabase.from("orders").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("wishlist").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("user_addresses").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+      supabase.from("user_notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_read", false),
       supabase.from("orders").select("total").eq("user_id", user.id).neq("status", "cancelled"),
       supabase.from("orders").select(`
         id, created_at, status, total, payment_status, delivered_at,
@@ -41,6 +42,7 @@ export default async function ProfileData() {
     ordersCountRes = { count: 0 }
     wishlistRes = { count: 0 }
     addressesRes = { count: 0 }
+    unreadNotificationsRes = { count: 0 }
     totalSpentRes = { data: [] }
     recentOrdersRes = { data: [] }
     giftCards = []
@@ -67,6 +69,7 @@ export default async function ProfileData() {
   const ordersCount = ordersCountRes.count ?? 0
   const wishlistCount = wishlistRes.count ?? 0
   const addressesCount = addressesRes.count ?? 0
+  const unreadNotificationsCount = unreadNotificationsRes?.count ?? 0
   const totalSpent = totalSpentRes.data?.reduce((sum: number, o: any) => sum + Number(o.total), 0) ?? 0
 
   return (
@@ -76,6 +79,7 @@ export default async function ProfileData() {
       ordersCount={ordersCount}
       wishlistCount={wishlistCount}
       addressesCount={addressesCount}
+      unreadNotificationsCount={unreadNotificationsCount}
       totalSpent={totalSpent}
       recentOrders={orders}
       thumbMap={thumbMap}

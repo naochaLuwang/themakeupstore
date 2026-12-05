@@ -88,6 +88,7 @@ export async function placeOrder(
         methodName: string;
         deliveryTimeLabel?: string;
         shipping_method_id?: string | null;
+        order_type?: 'delivery' | 'pickup';
         quoteFingerprint?: string
     },
     promoDetails?: { code: string; discount: number; id?: string },
@@ -109,9 +110,10 @@ export async function placeOrder(
     // The legacy argument is retained for existing callers; its amounts and rewards are untrusted.
     void bxgyDetails
     void giftDetails
+    const isPickup = shippingDetails.order_type === 'pickup'
     const requestHash = requestFingerprint({
         address: formData, items: cartItems.map(i => ({ variantId: i.variantId, quantity: i.quantity, gift: !!i.is_gift, bxgy: !!i.is_bxgy_free })),
-        shipping: shippingDetails.shipping_method_id, promo: promoDetails?.code || null,
+        shipping: isPickup ? 'pickup' : shippingDetails.shipping_method_id, promo: promoDetails?.code || null,
         giftCard: giftCardDetails?.code || null, coins: coinRedemption?.amount || 0,
         payment: paymentDetails?.payment_id || null, quote: shippingDetails.quoteFingerprint || null,
     })
@@ -122,7 +124,15 @@ export async function placeOrder(
             if (prior.checkout_request_hash !== requestHash) throw new Error("This checkout attempt was already used for different details. Refresh checkout.")
             return { success: true, orderId: prior.id }
         }
-        const pricingInput = { shippingMethodId: shippingDetails.shipping_method_id || '', pincode: String(formData.pincode || ''), promoCode: promoDetails?.code, giftCardCode: giftCardDetails?.code, coinAmount: coinRedemption?.amount }
+        if (isPickup && (!String(formData.full_name || '').trim() || !String(formData.phone || '').trim())) {
+            return { success: false, message: "Please provide your name and phone number for store pickup" }
+        }
+        const pricingInput = {
+            fulfillmentType: (isPickup ? 'pickup' : 'delivery') as 'delivery' | 'pickup',
+            shippingMethodId: isPickup ? '' : (shippingDetails.shipping_method_id || ''),
+            pincode: isPickup ? '795005' : String(formData.pincode || ''),
+            promoCode: promoDetails?.code, giftCardCode: giftCardDetails?.code, coinAmount: coinRedemption?.amount,
+        }
         const quote = await checkoutQuote(supabase, user.id, cartItems, pricingInput)
         const fingerprint = quoteFingerprint(quote,pricingInput)
         if (!shippingDetails.quoteFingerprint || shippingDetails.quoteFingerprint !== fingerprint) throw new Error('Your basket or offers changed. Please review the updated checkout before paying.')
@@ -147,10 +157,13 @@ export async function placeOrder(
         const { data: committed, error: commitError } = await supabase.rpc('commit_secure_checkout', {
             p_user_id: user.id, p_key: checkoutKey, p_hash: requestHash,
             p_order: { payment_method: paymentMethod, payment_status: paymentStatus,
+                order_type: isPickup ? 'pickup' : 'delivery',
                 razorpay_payment_id: paymentDetails?.payment_id || null, total: quote.total,
                 shipping_price: quote.shippingPrice, shipping_label: quote.shippingLabel,
-                shipping_method_id: pricingInput.shippingMethodId,
-                shipping_address: { ...formData, delivery_label: quote.deliveryTimeLabel || quote.shippingLabel },
+                shipping_method_id: isPickup ? null : pricingInput.shippingMethodId,
+                shipping_address: isPickup
+                    ? { full_name: String(formData.full_name).trim(), phone: String(formData.phone).trim(), street: 'The Makeup Store, Wangkhei', city: 'Imphal', state: 'Manipur', pincode: '795005', delivery_label: quote.deliveryTimeLabel || quote.shippingLabel }
+                    : { ...formData, delivery_label: quote.deliveryTimeLabel || quote.shippingLabel },
                 promo_code: pricingInput.promoCode || null, promo_discount_amount: quote.promoDiscount,
                 bxgy_discount_amount: quote.bxgyDiscount, gift_card_discount: quote.giftCardDiscount, coin_discount_amount: quote.coinDiscount,
                 offer_snapshot:{version:2,qualifying_subtotal:quote.qualifyingSubtotal,discounts:quote.discounts,gifts:quote.freeItems,bxgy_allocations:quote.bxgyAllocations,
