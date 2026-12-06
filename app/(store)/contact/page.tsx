@@ -1,5 +1,5 @@
 import { Phone, Mail, MapPin, Clock, MessageCircle, ChevronRight } from "lucide-react"
-import Link from "next/link"
+import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 
 const CONTACT = {
     address: "Michael Plaza 1st Floor, Wangkhei Angom Leikai, Imphal",
@@ -25,7 +25,8 @@ const contactItems = [
         icon: MapPin,
         label: "Visit Us",
         value: CONTACT.address,
-        href: null,
+        href: STORE_DIRECTIONS_URL,
+        external: true,
     },
     {
         icon: Clock,
@@ -56,6 +57,7 @@ export default function ContactPage() {
                 <div className="space-y-3">
                     {contactItems.map((item, i) => {
                         const Icon = item.icon
+                        const external = "external" in item && item.external
                         const content = (
                             <div className="flex items-center gap-3.5 p-4 border border-gray-100 rounded-2xl bg-white">
                                 <div className="w-11 h-11 rounded-full bg-[#FCE4EC] flex items-center justify-center shrink-0">
@@ -76,7 +78,12 @@ export default function ContactPage() {
                         )
                         if (item.href) {
                             return (
-                                <a key={i} href={item.href} className="block">
+                                <a
+                                    key={i}
+                                    href={item.href}
+                                    {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+                                    className="block"
+                                >
                                     {content}
                                 </a>
                             )

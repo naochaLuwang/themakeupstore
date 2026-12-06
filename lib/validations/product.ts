@@ -5,6 +5,8 @@ export const productSchema = z.object({
     name: z.string().min(2, "Name must be at least 2 characters"),
     slug: z.string().min(2, "Slug is required"),
     description: z.string().default(""),
+    how_to_use: z.string().nullable().optional().default(""),
+    ingredients: z.string().nullable().optional().default(""),
     brand: z.string().default(""),
     tag: z.string().default(""),
     has_variants: z.boolean().default(false),

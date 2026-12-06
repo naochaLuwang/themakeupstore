@@ -1,6 +1,7 @@
 import { createClient } from "@/utils/supabase/server"
 import { notFound } from "next/navigation"
 import Link from "next/link"
+import { sanitizeRichHtml } from "@/lib/sanitize-html"
 import { ChevronLeft, MapPin, Clock, IndianRupee, Briefcase } from "lucide-react"
 import { ApplyForm } from "./apply-form"
 
@@ -88,7 +89,7 @@ export default async function JobDetailPage({ params }: PageProps) {
                         <p className="text-xs font-bold text-gray-400 uppercase tracking-widest mb-3">About the Role</p>
                         <div
                             className="text-sm text-gray-600 leading-relaxed [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-gray-900 [&_h1]:mb-3 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-gray-900 [&_h2]:mb-2 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-gray-900 [&_h3]:mb-2 [&_strong]:font-bold [&_a]:text-pink-700 [&_a]:underline [&_img]:rounded-2xl [&_img]:my-4 [&_img]:max-w-full [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_p]:mb-3 [&_br]:mb-2"
-                            dangerouslySetInnerHTML={{ __html: job.description }}
+                            dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(job.description) }}
                         />
                     </div>
                 )}

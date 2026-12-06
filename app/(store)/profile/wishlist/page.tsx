@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Trash2, ShoppingBag, Heart, Share2, Tag, Sparkles } from "lucide-react"
+import { Trash2, ShoppingBag, Heart, Share2, Tag } from "lucide-react"
 import { createClient } from "@/utils/supabase/client"
 import { ProductCard } from "@/components/store/product-card"
 import { useCart } from "@/components/store/use-cart"
@@ -13,16 +13,18 @@ import { Share } from "@capacitor/share"
 import { toast } from "sonner"
 import { outOfStockLast, productInStock } from "@/lib/product-stock"
 import { productFlashPricing } from "@/lib/flash-sale-helper"
-import { getGuestWishlistIds, removeGuestWishlistItem, syncGuestWishlistToAccount } from "@/lib/guest-wishlist"
+import { getGuestWishlistIds, getGuestWishlistVariants, removeGuestWishlistItem, syncGuestWishlistToAccount } from "@/lib/guest-wishlist"
+import { syncWishlistPriceAlerts } from "@/app/actions/wishlist-alerts"
 
 export default function WishlistPage() {
     const [items, setItems] = React.useState<any[]>([])
     const [loading, setLoading] = React.useState(true)
     const [user, setUser] = React.useState<any>(null)
-    const supabase = createClient()
+    const supabase = React.useMemo(() => createClient(), [])
     const cartItems = useCart((s) => s.items)
     const addItem = useCart((s) => s.addItem)
     const { sales, now, userTier } = useFlashSales()
+    const alertsSyncedRef = React.useRef(false)
 
     const fetchWishlist = React.useCallback(async () => {
         const { data: { user: authUser } } = await supabase.auth.getUser()
@@ -30,6 +32,7 @@ export default function WishlistPage() {
 
         if (!authUser) {
             const guestIds = getGuestWishlistIds()
+            const guestVariants = getGuestWishlistVariants()
             if (guestIds.length === 0) {
                 setItems([])
                 setLoading(false)
@@ -43,7 +46,7 @@ export default function WishlistPage() {
             const orderMap = new Map(guestIds.map((id, idx) => [id, idx]))
             const sortedGuest = (guestProducts || [])
                 .sort((a: any, b: any) => (orderMap.get(a.id) ?? 999) - (orderMap.get(b.id) ?? 999))
-                .map((p: any) => ({ ...p, wishlist_id: p.id }))
+                .map((p: any) => ({ ...p, wishlist_id: p.id, saved_variant_id: guestVariants[p.id] || null }))
             setItems(outOfStockLast(sortedGuest))
             setLoading(false)
             return
@@ -51,16 +54,33 @@ export default function WishlistPage() {
 
         await syncGuestWishlistToAccount(supabase, authUser.id).catch(() => 0)
 
-        const { data } = await supabase
+        let wishlistRows: any[] | null = null
+        const primary = await supabase
             .from('wishlist')
-            .select(`id, product:products (*, product_categories(category_id), product_variants (*))`)
+            .select(`id, variant_id, product:products (*, product_categories(category_id), product_variants (*))`)
             .eq('user_id', authUser.id)
 
-        if (data) {
-            setItems(outOfStockLast(data.filter((item: { product: unknown }) => item.product).map((item: any) => ({
+        if (primary.error) {
+            const fallback = await supabase
+                .from('wishlist')
+                .select(`id, product:products (*, product_categories(category_id), product_variants (*))`)
+                .eq('user_id', authUser.id)
+            wishlistRows = fallback.data
+        } else {
+            wishlistRows = primary.data
+        }
+
+        if (wishlistRows) {
+            setItems(outOfStockLast(wishlistRows.filter((item: { product: unknown }) => item.product).map((item: any) => ({
                 ...item.product,
-                wishlist_id: item.id
+                wishlist_id: item.id,
+                saved_variant_id: item.variant_id || null,
             }))))
+        }
+
+        if (!alertsSyncedRef.current) {
+            alertsSyncedRef.current = true
+            void syncWishlistPriceAlerts().catch(() => null)
         }
 
         setLoading(false)
@@ -107,7 +127,10 @@ export default function WishlistPage() {
         for (const product of inStockToAdd) {
             const pricing = productFlashPricing(product, sales, now, userTier)
             const variants = product.product_variants || []
-            const availableVariant = variants.find((v: any) => Number(v.stock || 0) > 0) || pricing.variant || variants[0]
+            const savedMatch = product.saved_variant_id
+                ? variants.find((v: any) => v.id === product.saved_variant_id && Number(v.stock || 0) > 0)
+                : null
+            const availableVariant = savedMatch || variants.find((v: any) => Number(v.stock || 0) > 0) || pricing.variant || variants[0]
             if (!availableVariant || Number(availableVariant.stock || 0) <= 0) continue
 
             const productCategoryIds = Array.isArray(product.product_categories)
@@ -227,7 +250,7 @@ export default function WishlistPage() {
                                 onClick={handleAddAllToBag}
                                 className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gray-900 text-white hover:bg-gray-800 transition-colors"
                             >
-                                <Sparkles className="w-3.5 h-3.5 text-[#fc2779]" />
+                                <ShoppingBag className="w-3.5 h-3.5 text-[#fc2779]" />
                                 <span className="text-xs font-semibold">Add {inStockToAdd.length} to Bag</span>
                             </button>
                         )}
@@ -256,6 +279,21 @@ export default function WishlistPage() {
                                     className="relative group"
                                 >
                                     <ProductCard product={product} />
+                                    {(() => {
+                                        const savedVariant = product.saved_variant_id
+                                            ? (product.product_variants || []).find((v: any) => v.id === product.saved_variant_id)
+                                            : null
+                                        if (!savedVariant?.title || savedVariant.title === "Default") return null
+                                        return (
+                                            <div className="mt-1.5 flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-stone-200 bg-[#FDFBF7] text-[11px] font-medium text-slate-700 truncate">
+                                                <span
+                                                    className="w-2.5 h-2.5 rounded-full border border-black/15 shrink-0"
+                                                    style={{ backgroundColor: savedVariant.hex_code || "#e2e8f0" }}
+                                                />
+                                                <span className="truncate">Shade: {savedVariant.title}</span>
+                                            </div>
+                                        )
+                                    })()}
                                     <button
                                         onClick={(e) => {
                                             e.preventDefault()

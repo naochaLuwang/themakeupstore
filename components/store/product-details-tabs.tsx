@@ -2,9 +2,12 @@
 
 import { useState } from "react"
 import { ChevronDown, ChevronUp, ShieldCheck } from "lucide-react"
+import { sanitizeRichHtml } from "@/lib/sanitize-html"
 
 interface ProductDetailsTabsProps {
-    description: string
+    description?: string | null
+    howToUse?: string | null
+    ingredients?: string | null
     brand?: string | null
 }
 
@@ -18,12 +21,13 @@ function extractSection(html: string, headings: string[]): string | null {
     return chunk && chunk.length > 10 ? chunk : null
 }
 
-export function ProductDetailsTabs({ description, brand }: ProductDetailsTabsProps) {
+export function ProductDetailsTabs({ description, howToUse, ingredients, brand }: ProductDetailsTabsProps) {
     const [tab, setTab] = useState<"overview" | "how_to" | "ingredients">("overview")
     const [expanded, setExpanded] = useState(false)
 
-    const parsedHowTo = extractSection(description, ["How to Use", "Application", "Usage", "Directions"])
-    const parsedIngredients = extractSection(description, ["Ingredients", "Key Ingredients", "Formulation"])
+    const safeDesc = description || ""
+    const parsedHowTo = howToUse?.trim() || extractSection(safeDesc, ["How to Use", "Application", "Usage", "Directions"])
+    const parsedIngredients = ingredients?.trim() || extractSection(safeDesc, ["Ingredients", "Key Ingredients", "Formulation"])
 
     return (
         <div className="space-y-3.5">
@@ -53,18 +57,24 @@ export function ProductDetailsTabs({ description, brand }: ProductDetailsTabsPro
 
             {tab === "overview" && (
                 <div>
-                    <div
-                        className={`text-sm text-gray-600 leading-relaxed [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-gray-900 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-gray-900 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-gray-900 [&_strong]:font-bold [&_a]:text-rose-500 [&_a]:underline [&_img]:rounded-xl [&_img]:my-4 [&_img]:max-w-full [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_p]:mb-3 [&_br]:mb-2 ${expanded ? "" : "line-clamp-4"}`}
-                        dangerouslySetInnerHTML={{ __html: description }}
-                    />
-                    <button
-                        type="button"
-                        onClick={() => setExpanded(!expanded)}
-                        className="flex items-center gap-1 mt-2 text-slate-900 hover:text-[#fc2779] text-xs font-semibold transition-colors"
-                    >
-                        {expanded ? "Show Less" : "Read More"}
-                        {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                    </button>
+                    {safeDesc ? (
+                        <>
+                            <div
+                                className={`text-sm text-gray-600 leading-relaxed [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-gray-900 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-gray-900 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-gray-900 [&_strong]:font-bold [&_a]:text-rose-500 [&_a]:underline [&_img]:rounded-xl [&_img]:my-4 [&_img]:max-w-full [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_p]:mb-3 [&_br]:mb-2 ${expanded ? "" : "line-clamp-4"}`}
+                                dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(safeDesc) }}
+                            />
+                            <button
+                                type="button"
+                                onClick={() => setExpanded(!expanded)}
+                                className="flex items-center gap-1 mt-2 text-slate-900 hover:text-[#fc2779] text-xs font-semibold transition-colors"
+                            >
+                                {expanded ? "Show Less" : "Read More"}
+                                {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            </button>
+                        </>
+                    ) : (
+                        <p className="text-sm text-slate-500">Authentic beauty formulation from {brand || "our curated collection"}.</p>
+                    )}
                 </div>
             )}
 

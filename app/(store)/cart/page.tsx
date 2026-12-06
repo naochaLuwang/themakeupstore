@@ -122,9 +122,8 @@ export default function CartPage() {
         void handleRemove(targetId)
     }
 
-    const moveItemToWishlist = async () => {
-        if (!itemToRemove || movingToWishlist) return
-        const target = itemToRemove
+    const moveTargetToWishlist = async (target: CartItem) => {
+        if (movingToWishlist || target.is_gift || target.is_bxgy_free) return
         const productId = target.productId || target.id
         setMovingToWishlist(true)
         try {
@@ -157,6 +156,11 @@ export default function CartPage() {
         } finally {
             setMovingToWishlist(false)
         }
+    }
+
+    const moveItemToWishlist = async () => {
+        if (!itemToRemove || movingToWishlist) return
+        await moveTargetToWishlist(itemToRemove)
     }
 
     const handleUpdateQuantity = async (variantId: string, newQty: number) => {
@@ -482,12 +486,27 @@ export default function CartPage() {
                                                         </span>
                                                     )}
                                                 </div>
-                                                <button
-                                                    onClick={() => requestRemoveItem(item)}
-                                                    className={`text-xs transition-colors w-fit ${item.is_gift || item.is_bxgy_free ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:text-red-500'}`}
-                                                >
-                                                    {item.is_gift || item.is_bxgy_free ? 'Free Gift' : 'Remove'}
-                                                </button>
+                                                <div className="flex items-center gap-3">
+                                                    <button
+                                                        onClick={() => requestRemoveItem(item)}
+                                                        className={`text-xs transition-colors w-fit ${item.is_gift || item.is_bxgy_free ? 'text-slate-300 cursor-not-allowed' : 'text-slate-400 hover:text-red-500'}`}
+                                                    >
+                                                        {item.is_gift || item.is_bxgy_free ? 'Free Gift' : 'Remove'}
+                                                    </button>
+                                                    {!(item.is_gift || item.is_bxgy_free) && (
+                                                        <>
+                                                            <span className="text-slate-200 text-xs" aria-hidden="true">|</span>
+                                                            <button
+                                                                type="button"
+                                                                disabled={movingToWishlist}
+                                                                onClick={() => { void moveTargetToWishlist(item) }}
+                                                                className="text-xs font-medium text-slate-500 hover:text-[#fc2779] transition-colors disabled:opacity-50"
+                                                            >
+                                                                Save for later
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                </div>
                                             </div>
                                         </div>
 
@@ -722,7 +741,7 @@ export default function CartPage() {
                                 <ShoppingBag className="w-10 h-10 text-slate-300" strokeWidth={1} />
                             </div>
                             <h2 className="text-2xl font-light text-slate-900 mb-2">Your cart is empty</h2>
-                            <p className="text-sm text-slate-400 mb-8">Looks like you haven't added anything yet.</p>
+                            <p className="text-sm text-slate-400 mb-8">Looks like you haven&apos;t added anything yet.</p>
                             <Link
                                 href="/shop"
                                 className="inline-flex h-11 px-7 bg-slate-900 text-white text-xs font-semibold uppercase tracking-wider rounded-lg items-center justify-center hover:bg-slate-800 transition-colors"
@@ -955,6 +974,16 @@ export default function CartPage() {
                                             {coversFullUnits && item.quantity - freeQty > 0 && (
                                                 <span className="text-[10px] font-semibold text-pink-600">{item.quantity - freeQty} paid + {freeQty} free</span>
                                             )}
+                                            {!(item.is_gift || item.is_bxgy_free) && (
+                                                <button
+                                                    type="button"
+                                                    disabled={movingToWishlist}
+                                                    onClick={() => { void moveTargetToWishlist(item) }}
+                                                    className="ml-auto text-[11px] font-semibold text-slate-500 hover:text-[#fc2779] transition-colors disabled:opacity-50"
+                                                >
+                                                    Save for later
+                                                </button>
+                                            )}
                                         </div>
                                     </div>
                                 </div>
@@ -1005,7 +1034,7 @@ export default function CartPage() {
                 {totalSaving > 0 && (
                     <div className="fixed bottom-[73px] left-0 right-0 bg-green-50 border-t border-gray-100 py-2 flex items-center justify-center z-30">
                         <p className="text-xs font-bold text-gray-800">
-                            You're saving <span className="text-green-500">₹{totalSaving.toLocaleString()}</span>
+                            You&apos;re saving <span className="text-green-500">₹{totalSaving.toLocaleString()}</span>
                         </p>
                     </div>
                 )}

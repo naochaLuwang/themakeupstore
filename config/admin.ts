@@ -35,6 +35,7 @@ import {
     Briefcase,
     LayoutGrid,
     Calculator,
+    HelpCircle,
 } from "lucide-react"
 import type { SidebarGroup, SidebarItem } from "@/lib/admin-sidebar-utils"
 
@@ -100,6 +101,7 @@ const navGroups: SidebarGroup[] = [
             { title: "Invite & App QR", href: "/admin/growth", icon: Gift, keywords: ["referral", "qr", "200", "poster"] },
             { title: "Reward Users", href: "/admin/rewards/users", icon: Users, keywords: ["coins", "ledger", "credit"] },
             { title: "Reviews", href: "/admin/reviews", icon: Star, badgeKey: "reviews", keywords: ["ratings", "photos", "moderation"] },
+            { title: "Product Q&A", href: "/admin/qa", icon: HelpCircle, badgeKey: "qa", keywords: ["questions", "answers", "support", "faq"] },
             { title: "Messages", href: "/admin/messages", icon: Mail, badgeKey: "messages", keywords: ["inbox", "contact"] },
             { title: "WhatsApp", href: "/admin/whatsapp", icon: MessageSquare, keywords: ["templates", "logs"] },
         ],

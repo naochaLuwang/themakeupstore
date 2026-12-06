@@ -19,6 +19,11 @@ import { loyaltyTierLabel, type LoyaltyTier } from "@/lib/loyalty-tiers"
 import type { ActiveFlashSale } from "@/lib/active-flash-sales"
 import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { productInStock } from "@/lib/product-stock"
+import {
+    getProductRatingBatched,
+    invalidateWishlistBatchCache,
+    isProductWishlistedBatched,
+} from "@/lib/product-card-batch"
 
 function FlashSaleCountdown({ endsAt }: { endsAt: string }) {
     const [timeLeft, setTimeLeft] = useState(() => {
@@ -122,29 +127,21 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         [pricing.variant, product, flashTeaser]
     )
 
-    const supabase = createClient()
+    const supabase = useMemo(() => createClient(), [])
     const router = useRouter()
     const addItem = useCart((s) => s.addItem)
     const cartItems = useCart((s) => s.items)
 
     useEffect(() => {
         setMounted(true)
-        fetchAverageRating()
-    }, [])
-
-    const fetchAverageRating = async () => {
-        try {
-            const { data: reviews } = await supabase
-                .from("product_reviews")
-                .select("rating")
-                .eq("product_id", product.id)
-                .eq("is_approved", true)
-            if (reviews && reviews.length > 0) {
-                const avg = reviews.reduce((s: number, r: any) => s + r.rating, 0) / reviews.length
-                setAverageRating(Math.round(avg * 10) / 10)
-            }
-        } catch { }
-    }
+        let cancelled = false
+        void getProductRatingBatched(supabase, product.id).then((avg) => {
+            if (!cancelled && avg > 0) setAverageRating(avg)
+        })
+        return () => {
+            cancelled = true
+        }
+    }, [product.id, supabase])
 
     const variants = product.product_variants || []
     const hasVariants = product.has_variants && variants.length > 0
@@ -156,22 +153,22 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
 
     useEffect(() => {
         let cancelled = false
-        async function checkWishlist() {
-            try {
-                const { data: { user } } = await supabase.auth.getUser()
-                if (cancelled) return
-                if (!user) {
-                    const { isInGuestWishlist } = await import("@/lib/guest-wishlist")
-                    if (!cancelled) setIsWishlisted(isInGuestWishlist(product.id))
-                    return
-                }
-                const { data } = await supabase.from("wishlist").select("id").eq("user_id", user.id).eq("product_id", product.id).maybeSingle()
-                if (!cancelled) setIsWishlisted(!!data)
-            } catch { }
+        const load = () => {
+            void isProductWishlistedBatched(supabase, product.id).then((saved) => {
+                if (!cancelled) setIsWishlisted(saved)
+            })
         }
-        checkWishlist()
-        return () => { cancelled = true }
-    }, [product.id])
+        load()
+        const onUpdate = () => {
+            invalidateWishlistBatchCache()
+            load()
+        }
+        window.addEventListener("wishlist-updated", onUpdate)
+        return () => {
+            cancelled = true
+            window.removeEventListener("wishlist-updated", onUpdate)
+        }
+    }, [product.id, supabase])
 
     const handleAddToBag = async (e: React.MouseEvent) => {
         e.preventDefault()
@@ -218,6 +215,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                 const { toggleGuestWishlist } = await import("@/lib/guest-wishlist")
                 const added = toggleGuestWishlist(product.id)
                 setIsWishlisted(added)
+                invalidateWishlistBatchCache()
                 window.dispatchEvent(new CustomEvent("wishlist-updated"))
                 toast.success(added ? "Saved to wishlist" : "Removed from wishlist")
                 return
@@ -227,6 +225,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
             } else {
                 await supabase.from("wishlist").insert({ user_id: user.id, product_id: product.id })
             }
+            invalidateWishlistBatchCache()
             window.dispatchEvent(new CustomEvent("wishlist-updated"))
         } catch {
             setIsWishlisted(prev)

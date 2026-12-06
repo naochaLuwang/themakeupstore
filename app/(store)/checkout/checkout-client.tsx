@@ -15,7 +15,7 @@ import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 import {
     Plus, Loader2, Check, ChevronRight,
-    MapPin, ShoppingBag, Ticket, X, Sparkles, Gift, Tag, Coins, Info, Store, Truck,
+    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck,
 } from "lucide-react"
 import { checkPromoEligibility } from "@/lib/promo-helper"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
+import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 
 interface CheckoutClientProps {
     profile: any
@@ -58,7 +59,16 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const [selectedAddress, setSelectedAddress] = useState<any | null>(
         initialAddresses.find((a: any) => a.is_default) || initialAddresses[0] || null
     )
-    const [fulfillmentType, setFulfillmentType] = useState<"delivery" | "pickup">("delivery")
+    const [fulfillmentType, setFulfillmentType] = useState<"delivery" | "pickup">(() => {
+        if (typeof window === "undefined" || !profile?.id) return "delivery"
+        try {
+            const raw = window.localStorage.getItem(`tms:checkout-prefs:v1:${profile.id}`)
+            const parsed = raw ? JSON.parse(raw) : null
+            return parsed?.fulfillmentType === "pickup" ? "pickup" : "delivery"
+        } catch {
+            return "delivery"
+        }
+    })
     const [pickupName, setPickupName] = useState<string>(
         initialAddresses.find((a: any) => a.is_default)?.full_name || initialAddresses[0]?.full_name || profile?.full_name || ""
     )
@@ -106,7 +116,26 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         } finally { setLoading(false) }
     }
     const checkoutAttempt = useRef<{ fingerprint: string; key: string } | null>(null)
-    const [paymentMethod, setPaymentMethod] = useState<"cod" | "razorpay">("razorpay")
+    const [paymentMethod, setPaymentMethod] = useState<"cod" | "razorpay">(() => {
+        if (typeof window === "undefined" || !profile?.id) return "razorpay"
+        try {
+            const raw = window.localStorage.getItem(`tms:checkout-prefs:v1:${profile.id}`)
+            const parsed = raw ? JSON.parse(raw) : null
+            return parsed?.paymentMethod === "cod" ? "cod" : "razorpay"
+        } catch {
+            return "razorpay"
+        }
+    })
+
+    useEffect(() => {
+        if (!profile?.id) return
+        try {
+            window.localStorage.setItem(
+                `tms:checkout-prefs:v1:${profile.id}`,
+                JSON.stringify({ fulfillmentType, paymentMethod })
+            )
+        } catch { /* ignore storage errors */ }
+    }, [profile?.id, fulfillmentType, paymentMethod])
 
     useEffect(() => { setMounted(true) }, [])
 
@@ -535,7 +564,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const personalWelcomePromo = allPromos.find((p: any) => Boolean(p?.assigned_user_id))
 
     return (
-        <div className="min-h-screen bg-gray-50/80 pb-24">
+        <div className="min-h-screen bg-gray-50/80 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">
             {pendingPaidOrder && (
                 <div className="mx-auto mb-4 max-w-5xl rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" role="status">
                     <p>Your payment is waiting for order confirmation. Retry here without paying again.</p>
@@ -597,7 +626,17 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                             </div>
                             <p className="text-xs text-gray-600 mt-0.5">Michael Plaza 1st Floor,
                                 Wangkhei Angom Leikai, Imphal East, Manipur - 795005</p>
-                            <p className="text-[11px] font-medium text-[#fc2779] mt-1">Ready in ~2 hours during store hours (9:00 AM – 6:00 PM)</p>
+                            <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                                <p className="text-[11px] font-medium text-[#fc2779]">Ready in ~2 hours (9:00 AM – 6:00 PM)</p>
+                                <a
+                                    href={STORE_DIRECTIONS_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-[11px] font-semibold text-gray-900 underline underline-offset-2 hover:text-[#fc2779]"
+                                >
+                                    View Map
+                                </a>
+                            </div>
                         </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1091,11 +1130,13 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             </div>
 
             {/* Bottom Action Bar */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 px-5 py-3 flex items-center gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] z-50">
+            <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-gray-100 px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] z-50">
                 <div>
                     <p className="text-[10px] font-black tracking-wider text-gray-400 uppercase">Total</p>
                     <p className="text-xl font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
-                    <p className="text-[10px] text-gray-400">incl. taxes & fees</p>
+                    <p className="text-[10px] text-gray-500">
+                        {fulfillmentType === "pickup" ? "Store Pickup" : "Delivery"} · {paymentMethod === "razorpay" && adjustedTotal > 0 ? "Online Pay" : fulfillmentType === "pickup" ? "Pay at Store" : "COD"}
+                    </p>
                 </div>
                 <div className="flex-1">
                     {!pendingPaidOrder && hasPaidItems && !hasStockProblems && fulfillmentType === "delivery" && !selectedAddress ? (
@@ -1258,7 +1299,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                     style={{ backgroundColor: appliedPromo?.code === promo.code ? "#22C55E" : "#111" }}
                                                 >
                                                     {promo.discount_type === "percentage"
-                                                        ? <Sparkles className="w-4 h-4 text-white" />
+                                                        ? <Percent className="w-4 h-4 text-white" />
                                                         : <span className="text-sm font-bold text-white">₹</span>
                                                     }
                                                 </div>
@@ -1304,7 +1345,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                             <div className="flex items-center gap-3">
                                                 <div className="w-9 h-9 bg-gray-200 rounded-lg flex items-center justify-center shrink-0">
                                                     {promo.discount_type === "percentage"
-                                                        ? <Sparkles className="w-4 h-4 text-gray-400" />
+                                                        ? <Percent className="w-4 h-4 text-gray-400" />
                                                         : <span className="text-sm font-bold text-gray-400">₹</span>
                                                     }
                                                 </div>
@@ -1392,12 +1433,12 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                             Use them at checkout — <span className="font-bold text-pink-600">1 coin = ₹1 off</span>.
                         </DialogDescription>
                     </DialogHeader>
-                    <div className="bg-pink-50 border border-pink-100 rounded-2xl p-3.5 mb-5">
+                    <div className="bg-stone-50 border border-stone-200 rounded-2xl p-3.5 mb-5">
                         <div className="flex items-center gap-2 mb-1">
-                            <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-                            <span className="text-xs font-bold text-pink-700 uppercase tracking-wider">Your Balance</span>
+                            <Coins className="w-3.5 h-3.5 text-slate-600" />
+                            <span className="text-xs font-bold text-slate-600 uppercase tracking-wider">Your Balance</span>
                         </div>
-                        <p className="text-2xl font-black text-pink-600">{coinBalance} M Coins <span className="text-sm font-semibold text-pink-400">= ₹{coinBalance}</span></p>
+                        <p className="text-2xl font-black text-slate-900">{coinBalance} M Coins <span className="text-sm font-semibold text-slate-500">= ₹{coinBalance}</span></p>
                     </div>
                     <button
                         type="button"

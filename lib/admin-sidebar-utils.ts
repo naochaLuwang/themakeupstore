@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react"
 
-export type SidebarBadgeKey = "orders" | "returns" | "reviews" | "messages"
+export type SidebarBadgeKey = "orders" | "returns" | "reviews" | "messages" | "qa"
 
 export interface SidebarItem {
     title: string

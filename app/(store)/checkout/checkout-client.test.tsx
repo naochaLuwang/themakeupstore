@@ -31,7 +31,7 @@ function quote(items=useCart.getState().items){
 const result=()=>({success:true,quote:quote(),fingerprint:'fingerprint'})
 let root:Root,container:HTMLDivElement
 beforeEach(()=>{
-  vi.useFakeTimers();vi.clearAllMocks();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',mocks.fetch);sessionStorage.clear()
+  vi.useFakeTimers();vi.clearAllMocks();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',mocks.fetch);sessionStorage.clear();localStorage.removeItem('tms:checkout-prefs:v1:customer')
   useCart.getState().clearCart();useCart.setState({offerCatalog:null});useCart.getState().applyOfferQuote(quote([item(),item('milani',1600)]))
   useCart.getState().setShippingMethod({id:'ship',name:'Delivery',price:50,delivery_time_label:'Tomorrow'});useCart.getState().setShippingPincode('795001')
   mocks.checkout.mockImplementation(async()=>result());mocks.place.mockResolvedValue({success:true,orderId:'placed'})
@@ -214,6 +214,15 @@ it('blocks Free Store Pickup checkout when mobile number is invalid and normaliz
   await act(async()=>button('Pay at Store').click())
   await act(async()=>button('Place Order • Pay at Store').click());await settle()
   expect(mocks.place).toHaveBeenCalledWith(expect.objectContaining({full_name:'Bina',phone:'9876543210'}),expect.anything(),expect.objectContaining({order_type:'pickup'}),undefined,undefined,undefined,undefined,undefined,undefined,expect.any(String))
+})
+it('remembers fulfillment and payment preferences across checkout sessions per customer',async()=>{
+  await render()
+  await act(async()=>button('Free Store Pickup').click())
+  await act(async()=>button('Pay at Store').click())
+  await act(async()=>root.unmount())
+  root=createRoot(container)
+  await render()
+  expect(button('Place Order • Pay at Store')).toBeTruthy()
 })
 it('surfaces a one-tap welcome offer banner in checkout for personal promo codes',async()=>{
   const welcomePromo={id:'wp1',code:'WELCOME7K9P2M',apply_to:'all',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'customer',is_active:true}

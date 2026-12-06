@@ -177,3 +177,12 @@ it('resets transient pickup shipping selection when returning to cart',async()=>
   expect(useCart.getState().shippingLabel).toBe('')
   expect(useCart.getState().shippingPincode).toBe('')
 })
+it('lets shoppers save an item for later directly from the bag row',async()=>{
+  useCart.getState().applyOfferQuote(validQuote())
+  await render()
+  const saveButton=[...container.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Save for later')!
+  expect(saveButton).toBeTruthy()
+  await act(async()=>{saveButton.click();await Promise.resolve()})
+  expect(mocks.wishlistInsert).toHaveBeenCalledWith({user_id:'u1',product_id:'p'})
+  expect(useCart.getState().items).toHaveLength(0)
+})

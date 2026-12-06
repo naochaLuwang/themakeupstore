@@ -1,10 +1,26 @@
 import { orderDiscounts } from "@/lib/order-discounts"
 import { createAdminClient } from "@/utils/supabase/admin"
+import { createClient } from "@/utils/supabase/server"
+import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 import { notFound } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { STATUS_LABELS, STATUS_TIMESTAMPS } from "@/lib/order-status"
-import { Clock, CheckCircle2, Package, Truck, XCircle, Store } from "lucide-react"
+import { Clock, CheckCircle2, Package, Truck, XCircle, Store, MapPin } from "lucide-react"
 import Link from "next/link"
+
+function maskName(name: string): string {
+    return name
+        .trim()
+        .split(/\s+/)
+        .map((part) => (part.length <= 1 ? part : `${part[0]}***`))
+        .join(" ")
+}
+
+function maskPhone(phone: string): string {
+    const digits = phone.replace(/\D/g, "")
+    if (digits.length < 4) return "••••"
+    return `••••••${digits.slice(-4)}`
+}
 
 type tParams = Promise<{ id: string }>
 
@@ -73,22 +89,46 @@ export default async function PublicTrackingPage(props: { params: tParams }) {
     // which lets anyone dump every order + address via REST)
     const supabase = await createAdminClient()
 
-    const { data: order, error } = await supabase
-        .from("orders")
-        .select(`
-            id, status, created_at, shipping_label, shipping_price,
-            shipping_address, total, payment_status, payment_method,
-            edit_version, edit_paid_amount, edit_balance_due, edit_refund_due,
-            order_type, promo_code, promo_discount_amount, manual_discount_amount,
-            delivery_partner_id, tracking_number,
-            delivered_at, confirmed_at, out_for_delivery_at,
-            failed_delivery_at, ready_for_pickup_at, picked_up_at, no_show_at,
-            order_items(id, product_name, variant_title, quantity, unit_price, mrp, line_discount_amount)
-        `)
-        .eq("id", id)
-        .single()
+    const [{ data: order, error }, authClient] = await Promise.all([
+        supabase
+            .from("orders")
+            .select(`
+                id, user_id, status, created_at, shipping_label, shipping_price,
+                shipping_address, total, payment_status, payment_method,
+                edit_version, edit_paid_amount, edit_balance_due, edit_refund_due,
+                order_type, promo_code, promo_discount_amount, manual_discount_amount,
+                delivery_partner_id, tracking_number,
+                delivered_at, confirmed_at, out_for_delivery_at,
+                failed_delivery_at, ready_for_pickup_at, picked_up_at, no_show_at,
+                order_items(id, product_name, variant_title, quantity, unit_price, mrp, line_discount_amount)
+            `)
+            .eq("id", id)
+            .single(),
+        createClient().catch(() => null),
+    ])
 
     if (error || !order) return notFound()
+
+    let isAuthorizedViewer = false
+    if (authClient) {
+        try {
+            const { data: { user } } = await authClient.auth.getUser()
+            if (user?.id) {
+                if (order.user_id === user.id) {
+                    isAuthorizedViewer = true
+                } else {
+                    const { data: prof } = await supabase
+                        .from("profiles")
+                        .select("is_admin, user_type")
+                        .eq("id", user.id)
+                        .maybeSingle()
+                    isAuthorizedViewer = Boolean(prof?.is_admin || prof?.user_type === "admin")
+                }
+            }
+        } catch {
+            isAuthorizedViewer = false
+        }
+    }
 
     let deliveryPartnerName: string | null = null
     if (order.delivery_partner_id) {
@@ -257,15 +297,49 @@ export default async function PublicTrackingPage(props: { params: tParams }) {
                         {Number(order.edit_balance_due)>0 && <p className="mt-1 font-semibold text-amber-700">Remaining to pay: ₹{Number(order.edit_balance_due).toLocaleString('en-IN')}</p>}
                         {Number(order.edit_refund_due)>0 && <p className="mt-1 font-semibold text-rose-700">Refund due: ₹{Number(order.edit_refund_due).toLocaleString('en-IN')}</p>}
                     </div>}
-                    {address.full_name && (
+                    {order.order_type === "pickup" ? (
+                        <div>
+                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
+                                Store Pickup Location
+                            </p>
+                            <div className="bg-[#FDFBF7] border border-stone-200 rounded-2xl p-4 text-sm text-slate-700 space-y-1">
+                                <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                    Pickup Code · MUS-{order.id.slice(0, 6).toUpperCase()}
+                                </p>
+                                <p className="font-semibold text-slate-900">
+                                    The Makeup Store — Michael Plaza 1st Floor
+                                </p>
+                                <p>Wangkhei Angom Leikai, Imphal East, Manipur - 795005</p>
+                                <p className="text-xs text-slate-500">Hours: 9:00 AM – 6:00 PM</p>
+                                {address.full_name && (
+                                    <p className="text-xs text-slate-600 pt-1">
+                                        Pickup Contact: {isAuthorizedViewer ? address.full_name : maskName(address.full_name)}
+                                        {address.phone ? ` · ${isAuthorizedViewer ? address.phone : maskPhone(address.phone)}` : ""}
+                                    </p>
+                                )}
+                                <a
+                                    href={STORE_DIRECTIONS_URL}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 pt-1 text-xs font-semibold text-slate-900 underline underline-offset-2 hover:text-[#fc2779]"
+                                >
+                                    <MapPin className="w-3.5 h-3.5" /> Get Directions (Google Maps)
+                                </a>
+                            </div>
+                        </div>
+                    ) : address.full_name && (
                         <div>
                             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
                                 Shipping Address
                             </p>
                             <div className="bg-slate-50 rounded-2xl p-4 text-sm text-slate-700 space-y-0.5">
-                                <p className="font-semibold text-slate-900">{address.full_name}</p>
-                                {address.phone && <p>{address.phone}</p>}
-                                {address.street && <p>{address.street}</p>}
+                                <p className="font-semibold text-slate-900">
+                                    {isAuthorizedViewer ? address.full_name : maskName(address.full_name)}
+                                </p>
+                                {address.phone && (
+                                    <p>{isAuthorizedViewer ? address.phone : maskPhone(address.phone)}</p>
+                                )}
+                                {isAuthorizedViewer && address.street && <p>{address.street}</p>}
                                 {address.area_name && <p>{address.area_name}</p>}
                                 {address.pincode && <p>PIN: {address.pincode}</p>}
                             </div>
@@ -303,10 +377,18 @@ export default async function PublicTrackingPage(props: { params: tParams }) {
                     )}
 
                     <div className="pt-4 border-t border-dashed border-slate-200 text-center">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Carrier</p>
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">
+                            {order.order_type === "pickup" ? "Fulfillment" : "Carrier"}
+                        </p>
                         <div className="flex items-center justify-center gap-2 font-bold text-slate-900">
-                            <Truck className="w-4 h-4 text-slate-400" />
-                            {deliveryPartnerName || order.shipping_label || "Standard Delivery"}
+                            {order.order_type === "pickup" ? (
+                                <Store className="w-4 h-4 text-slate-500" />
+                            ) : (
+                                <Truck className="w-4 h-4 text-slate-400" />
+                            )}
+                            {order.order_type === "pickup"
+                                ? "Wangkhei Store Pickup"
+                                : (deliveryPartnerName || order.shipping_label || "Standard Delivery")}
                         </div>
                         {order.tracking_number && (
                             <p className="text-xs text-slate-500 font-mono mt-1">Tracking: {order.tracking_number}</p>

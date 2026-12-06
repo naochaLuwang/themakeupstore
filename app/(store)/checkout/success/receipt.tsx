@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react"
 import { useReducedMotion } from "framer-motion"
 import Link from "next/link"
 import { orderDiscounts, type OrderDiscountFields } from "@/lib/order-discounts"
+import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 
 interface OrderItem {
     id: string
@@ -347,9 +348,19 @@ export function ReceiptPage({ order }: { order: Order }) {
                             {addr.full_name && <p>{addr.full_name}</p>}
                             {isPickup ? (
                                 <>
-                                    <p>Michael Plaza 1st Floor, Wangkhei Angom Leikai</p>
+                                    <p className="font-semibold">PICKUP CODE: MUS-{shortId.slice(0, 6)}</p>
+                                    <p className="mt-1">Michael Plaza 1st Floor, Wangkhei Angom Leikai</p>
                                     <p>Imphal East, Manipur 795005</p>
                                     <p className="mt-1" style={{ color: "#77736B" }}>Hours: 9:00 AM – 6:00 PM</p>
+                                    <a
+                                        href={STORE_DIRECTIONS_URL}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="receipt-actions inline-block mt-2 underline underline-offset-2"
+                                        style={{ color: "#171717" }}
+                                    >
+                                        Get Store Directions →
+                                    </a>
                                 </>
                             ) : (
                                 <>

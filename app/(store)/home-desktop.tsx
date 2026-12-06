@@ -175,7 +175,7 @@ export function HomeDesktop({ banner, categories, products, forever52Products, p
         {/* SHOP BY CATEGORY — torn-edge cards inspired by mobile */}
         {parentCategories.filter((cat) => cat.slug !== "essentials" && cat.slug !== "exclusive").length > 0 && (
           <div className="mb-20">
-            <p className="text-5xl font-light text-slate-900 tracking-tight leading-none mb-10">Let's find what's right for you</p>
+            <p className="text-5xl font-light text-slate-900 tracking-tight leading-none mb-10">Let&apos;s find what&apos;s right for you</p>
             <div className="grid grid-cols-6 gap-4">
               {parentCategories.filter((cat) => cat.slug !== "essentials" && cat.slug !== "exclusive").map((cat) => {
                 const thumbs = shelfProducts[cat.id] || []

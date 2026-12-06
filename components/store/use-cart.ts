@@ -80,6 +80,10 @@ export interface BXGYProgress {
 
 interface CartStore {
     items: CartItem[];
+    drawerOpen: boolean;
+    openDrawer: () => void;
+    closeDrawer: () => void;
+    toggleDrawer: () => void;
     appliedPromo: any | null;
     bxgyDiscounts: BXGYDiscount[];
     giftProgress: GiftProgress[];
@@ -156,6 +160,10 @@ export const useCart = create<CartStore>()(
     persist(
         (set, get) => ({
             items: [],
+            drawerOpen: false,
+            openDrawer: () => set({ drawerOpen: true }),
+            closeDrawer: () => set({ drawerOpen: false }),
+            toggleDrawer: () => set((state) => ({ drawerOpen: !state.drawerOpen })),
             appliedPromo: null,
             bxgyDiscounts: [],
             giftProgress: [],

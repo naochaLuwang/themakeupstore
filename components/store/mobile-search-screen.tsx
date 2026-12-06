@@ -6,6 +6,8 @@ import { Clock, Search, X } from 'lucide-react'
 import type { CatalogCategory } from '@/lib/storefront-catalog'
 import type { readDiscoveryHistory } from '@/lib/storefront-history'
 
+const TRENDING_TERMS = ['Lipstick', 'Sunscreen', 'Niacinamide', 'Concealer', 'Foundation', 'Moisturizer'] as const
+
 export function MobileSearchBar({ value, onChange, onSubmit, onClear }: {
   value: string; onChange: (value: string) => void; onSubmit: () => void; onClear: () => void
 }) {
@@ -31,6 +33,27 @@ export function SearchLanding({ history, categories, onSearch, onClear }: {
       <div className="mb-3 flex items-center justify-between"><h2 className="text-base font-light text-gray-700">Recent searches</h2><button className="min-h-10 text-xs text-gray-400 hover:text-gray-600" onClick={onClear}>Clear recent searches</button></div>
       <div className="flex flex-wrap gap-2">{history.searches.map(term => <button key={term} onClick={() => onSearch(term)} className="flex min-h-10 items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1.5 transition-colors hover:border-gray-300"><Clock className="h-3 w-3 text-gray-400" /><span className="text-sm text-gray-600">{term}</span></button>)}</div>
     </div>}
+    <div className="px-4 pt-3">
+      <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-gray-400">Trending searches</h2>
+      <div className="flex flex-wrap gap-2">
+        {TRENDING_TERMS.map(term => (
+          <button
+            key={term}
+            type="button"
+            onClick={() => onSearch(term)}
+            className="min-h-9 rounded-full border border-gray-200 bg-white px-3.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-400"
+          >
+            {term}
+          </button>
+        ))}
+        <Link
+          href="/search?sale=1"
+          className="inline-flex min-h-9 items-center rounded-full border border-slate-900 bg-slate-900 px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-black"
+        >
+          On Sale
+        </Link>
+      </div>
+    </div>
     {brands.length > 0 && <div className="pt-4">
       <h2 className="mb-3 px-4 text-base font-light text-gray-700">ICONIC BEAUTY BRANDS</h2>
       {[brands.slice(0, midpoint), brands.slice(midpoint)].map((row, index) => <div key={index} className="mb-3 flex gap-3 overflow-x-auto px-4 last:mb-0 no-scrollbar">{row.map(brand => <Link key={brand.id} href={'/exclusive/' + brand.slug} aria-label={'Shop ' + brand.name} className="relative flex h-14 min-w-[136px] shrink-0 items-center justify-center overflow-hidden rounded-full border border-gray-200 bg-white px-3 shadow-sm">

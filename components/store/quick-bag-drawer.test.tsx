@@ -1,0 +1,119 @@
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { QuickBagDrawer } from './quick-bag-drawer'
+import { useCart, type CartItem } from '@/components/store/use-cart'
+import { GUEST_WISHLIST_STORAGE_KEY, GUEST_WISHLIST_VARIANTS_KEY } from '@/lib/guest-wishlist'
+
+const mocks = vi.hoisted(() => ({
+  pathname: '/',
+  getUser: vi.fn(),
+  wishlistLookup: vi.fn(),
+  wishlistInsert: vi.fn(),
+  invalidateCache: vi.fn(),
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}))
+
+vi.mock('next/navigation', () => ({ usePathname: () => mocks.pathname }))
+// eslint-disable-next-line @next/next/no-img-element
+vi.mock('next/image', () => ({ default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} /> }))
+vi.mock('next/link', () => ({ default: ({ href, children, onClick }: { href: string; children: ReactNode; onClick?: () => void }) => <a href={href} onClick={onClick}>{children}</a> }))
+vi.mock('@/components/ui/sheet', () => ({
+  Sheet: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? <div role="dialog">{children}</div> : null),
+  SheetContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SheetHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SheetTitle: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+  SheetDescription: ({ children }: { children: ReactNode }) => <p>{children}</p>,
+}))
+vi.mock('sonner', () => ({ toast: { success: mocks.toastSuccess, error: mocks.toastError } }))
+vi.mock('@/lib/product-card-batch', () => ({ invalidateWishlistBatchCache: mocks.invalidateCache }))
+vi.mock('@/utils/supabase/client', () => ({
+  createClient: () => ({
+    auth: { getUser: mocks.getUser },
+    from: () => ({
+      select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: mocks.wishlistLookup }) }) }),
+      insert: mocks.wishlistInsert,
+    }),
+  }),
+}))
+
+const sampleItem: CartItem = {
+  id: '11111111-1111-4111-8111-111111111111',
+  productId: '11111111-1111-4111-8111-111111111111',
+  variantId: '22222222-2222-4222-8222-222222222222',
+  categoryId: 'cat-1',
+  name: 'Soft Matte Lip Cream',
+  variantTitle: 'Velvet Rose',
+  price: 1200,
+  mrp: 1500,
+  originalPrice: 1500,
+  image: '/lip.jpg',
+  quantity: 1,
+  stock: 5,
+}
+
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  localStorage.clear()
+  mocks.pathname = '/'
+  mocks.getUser.mockReset().mockResolvedValue({ data: { user: null } })
+  mocks.wishlistLookup.mockReset().mockResolvedValue({ data: null, error: null })
+  mocks.wishlistInsert.mockReset().mockResolvedValue({ error: null })
+  mocks.invalidateCache.mockReset()
+  mocks.toastSuccess.mockReset()
+  mocks.toastError.mockReset()
+  useCart.getState().clearCart()
+  useCart.setState({ items: [{ ...sampleItem }], drawerOpen: false })
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+
+describe('QuickBagDrawer', () => {
+  it('shows free delivery progress and updates quantity cleanly', async () => {
+    await act(async () => root.render(<QuickBagDrawer />))
+    expect(container.querySelector('[role="dialog"]')).toBeNull()
+
+    await act(async () => {
+      useCart.getState().openDrawer()
+    })
+
+    const dialog = container.querySelector('[role="dialog"]')!
+    expect(dialog.textContent).toContain('Your Bag (1)')
+    expect(dialog.textContent).toContain('Add ₹1,800 more for free delivery')
+
+    const plusBtn = dialog.querySelector(`button[aria-label="Increase quantity for ${sampleItem.name}"]`) as HTMLButtonElement
+    await act(async () => { plusBtn.click() })
+    await act(async () => { plusBtn.click() })
+
+    expect(useCart.getState().items[0].quantity).toBe(3)
+    expect(dialog.textContent).toContain("You've unlocked FREE delivery!")
+  })
+
+  it('saves guest items to wishlist with their selected variant and removes them from the bag', async () => {
+    await act(async () => root.render(<QuickBagDrawer />))
+    await act(async () => {
+      useCart.getState().openDrawer()
+    })
+
+    const saveBtn = container.querySelector(`button[aria-label="Save ${sampleItem.name} for later"]`) as HTMLButtonElement
+    await act(async () => {
+      saveBtn.click()
+      await Promise.resolve()
+    })
+
+    expect(useCart.getState().items).toHaveLength(0)
+    expect(JSON.parse(localStorage.getItem(GUEST_WISHLIST_STORAGE_KEY) || '[]')).toContain(sampleItem.productId)
+    expect(JSON.parse(localStorage.getItem(GUEST_WISHLIST_VARIANTS_KEY) || '{}')[sampleItem.productId]).toBe(sampleItem.variantId)
+  })
+})

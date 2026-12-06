@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useState, useEffect } from "react"
+import { useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 
 import {
@@ -86,22 +86,23 @@ interface Props {
   promoSections?: HomePromoSectionWithTiles[]
 }
 
+const subscribeNoop = () => () => {}
+
 export function HomeMobile({ banner, categories, products, forever52Products, parentCategories, shelfProducts, showcaseItems, funSizeProducts, promoSections = [] }: Props) {
-  const [mounted, setMounted] = useState(false)
-  const [appBannerStore, setAppBannerStore] = useState<"ios" | "android" | null>(null)
+  const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false)
+  const [bannerDismissed, setBannerDismissed] = useState(false)
   const viewedItems = useRecentlyViewed(s => s.items)
   const recentlyViewed = outOfStockLast(viewedItems)
-  useEffect(() => { setMounted(true) }, [])
 
-  useEffect(() => {
-    if (Capacitor.isNativePlatform() || localStorage.getItem("app-banner-hidden")) return
+  let appBannerStore: "ios" | "android" | null = null
+  if (mounted && !bannerDismissed && !Capacitor.isNativePlatform() && !localStorage.getItem("app-banner-hidden")) {
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-    setAppBannerStore(isIOS ? "ios" : "android")
-  }, [])
+    appBannerStore = isIOS ? "ios" : "android"
+  }
 
   const dismissAppBanner = () => {
     localStorage.setItem("app-banner-hidden", "1")
-    setAppBannerStore(null)
+    setBannerDismissed(true)
   }
 
   if (!mounted) return null

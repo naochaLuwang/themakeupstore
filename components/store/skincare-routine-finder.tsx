@@ -3,9 +3,11 @@
 import { useState, useEffect, useCallback } from "react"
 import { createPortal } from "react-dom"
 import { motion, AnimatePresence } from "framer-motion"
-import { X, ChevronRight, Sparkles, Check, Droplets, Sun, Wind, Moon, Shield } from "lucide-react"
+import { X, ChevronRight, SlidersHorizontal, Check, Droplets, Sun, Wind, Moon, Shield } from "lucide-react"
 import { createClient } from "@/utils/supabase/client"
 import Link from "next/link"
+import { updateBeautyProfile } from "@/app/actions/beauty-profile"
+import { toast } from "sonner"
 
 type SkinType = "dry" | "oily" | "combination" | "normal" | "sensitive"
 type Concern = "acne" | "aging" | "pigmentation" | "dryness" | "dullness" | "redness" | "pores"
@@ -160,11 +162,62 @@ export default function SkincareRoutineFinder({ open, onClose }: Props) {
     const [texture, setTexture] = useState<Texture | null>(null)
     const [ingredient, setIngredient] = useState<Ingredient | null>(null)
     const [results, setResults] = useState<RoutineResult[]>([])
+    const [profilePrefilled, setProfilePrefilled] = useState(false)
+    const [signedInUserId, setSignedInUserId] = useState<string | null>(null)
+    const [savingProfile, setSavingProfile] = useState(false)
 
     useEffect(() => { setMounted(true) }, [])
     useEffect(() => {
-        if (open) {
-            setStep("quiz"); setSkinType(null); setConcern(null); setTexture(null); setIngredient(null); setResults([])
+        if (!open) return
+        setStep("quiz")
+        setSkinType(null)
+        setConcern(null)
+        setTexture(null)
+        setIngredient(null)
+        setResults([])
+        setProfilePrefilled(false)
+
+        let cancelled = false
+        const supabase = createClient()
+        async function loadBeautyPrefs() {
+            try {
+                const { data: { user } } = await supabase.auth.getUser()
+                if (cancelled || !user) return
+                setSignedInUserId(user.id)
+                const { data: prof } = await supabase
+                    .from("profiles")
+                    .select("skin_type, skin_concerns")
+                    .eq("id", user.id)
+                    .maybeSingle()
+                if (cancelled || !prof) return
+
+                const mappedType = SKIN_TYPES.find(
+                    (s) => s.label.toLowerCase() === String(prof.skin_type || "").toLowerCase()
+                )?.value || null
+
+                const concernMap: Record<string, Concern> = {
+                    "acne & blemishes": "acne",
+                    "dark spots": "pigmentation",
+                    dryness: "dryness",
+                    "pores & texture": "pores",
+                    dullness: "dullness",
+                    "fine lines": "aging",
+                }
+                const savedConcerns: string[] = Array.isArray(prof.skin_concerns) ? prof.skin_concerns : []
+                const mappedConcern = savedConcerns
+                    .map((c) => concernMap[c.toLowerCase()])
+                    .find((c): c is Concern => Boolean(c)) || null
+
+                if (mappedType) setSkinType(mappedType)
+                if (mappedConcern) setConcern(mappedConcern)
+                if (mappedType || mappedConcern) setProfilePrefilled(true)
+            } catch {
+                // Profile columns optional
+            }
+        }
+        void loadBeautyPrefs()
+        return () => {
+            cancelled = true
         }
     }, [open])
 
@@ -332,7 +385,7 @@ export default function SkincareRoutineFinder({ open, onClose }: Props) {
                                     <button onClick={() => setStep("quiz")} className="w-8 h-8 rounded-full bg-stone-100 flex items-center justify-center">
                                         <ChevronRight className="w-4 h-4 rotate-180" />
                                     </button>
-                                ) : <Sparkles className="w-4 h-4 text-stone-400" />}
+                                ) : <SlidersHorizontal className="w-4 h-4 text-stone-400" />}
                                 <h3 className="text-xs font-black uppercase tracking-wider text-stone-900">
                                     {step === "quiz" ? "Build Your Routine" : "Your Routine"}
                                 </h3>
@@ -354,6 +407,11 @@ export default function SkincareRoutineFinder({ open, onClose }: Props) {
                                     <div>
                                         <p className="text-xs font-medium text-stone-800">Tell us about your skin</p>
                                         <p className="text-[10px] text-stone-400 mt-1">We&apos;ll recommend products tailored to your needs.</p>
+                                        {profilePrefilled && (
+                                            <p className="mt-2 border-l-2 border-stone-900 pl-2 text-[11px] font-medium text-stone-600">
+                                                Pre-filled from your saved Beauty Profile
+                                            </p>
+                                        )}
                                     </div>
 
                                     <div>
@@ -408,12 +466,47 @@ export default function SkincareRoutineFinder({ open, onClose }: Props) {
                             {step === "result" && (
                                 <div className="space-y-6">
                                     {/* Summary */}
-                                    <div className="flex items-center gap-3 p-3 rounded-2xl bg-stone-50 border border-stone-100">
-                                        <Sparkles className="w-5 h-5 text-stone-500 shrink-0" />
+                                    <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-stone-50 border border-stone-200">
                                         <div>
-                                            <p className="text-[10px] font-bold text-stone-800">Routine for {skinType && SKIN_TYPES.find(s => s.value === skinType)?.label} Skin</p>
-                                            <p className="text-[9px] text-stone-400">Focus: {CONCERNS.find(c => c.value === concern)?.label}</p>
+                                            <p className="text-[11px] font-semibold text-stone-900">
+                                                Routine{skinType ? ` for ${SKIN_TYPES.find(s => s.value === skinType)?.label} Skin` : ""}
+                                            </p>
+                                            <p className="text-[10px] text-stone-500">
+                                                Focus: {CONCERNS.find(c => c.value === concern)?.label || "Balanced Daily Care"}
+                                            </p>
                                         </div>
+                                        {signedInUserId && (skinType || concern) && (
+                                            <button
+                                                type="button"
+                                                disabled={savingProfile}
+                                                onClick={async () => {
+                                                    setSavingProfile(true)
+                                                    try {
+                                                        const reverseConcern: Record<Concern, string> = {
+                                                            acne: "Acne & Blemishes",
+                                                            aging: "Fine Lines",
+                                                            pigmentation: "Dark Spots",
+                                                            dryness: "Dryness",
+                                                            dullness: "Dullness",
+                                                            redness: "Dryness",
+                                                            pores: "Pores & Texture",
+                                                        }
+                                                        const res = await updateBeautyProfile({
+                                                            skinType: skinType ? (SKIN_TYPES.find((s) => s.value === skinType)?.label ?? null) : null,
+                                                            skinTone: null,
+                                                            skinConcerns: concern ? [reverseConcern[concern]] : [],
+                                                        })
+                                                        if (res.ok) toast.success("Saved to your Beauty Profile")
+                                                        else toast.error(res.error)
+                                                    } finally {
+                                                        setSavingProfile(false)
+                                                    }
+                                                }}
+                                                className="shrink-0 rounded-md border border-stone-300 bg-white px-2.5 py-1 text-[10px] font-semibold text-stone-800 hover:bg-stone-100 disabled:opacity-50"
+                                            >
+                                                {savingProfile ? "Saving..." : "Save to Profile"}
+                                            </button>
+                                        )}
                                     </div>
 
                                     {results.length === 0 && (

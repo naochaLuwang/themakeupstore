@@ -6,6 +6,7 @@ import { createClient } from "@/utils/supabase/client"
 import {
     Lock, Instagram, Facebook, MessageCircle, MapPin, ArrowUpRight
 } from "lucide-react"
+import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 
 export function Footer() {
     const supabase = createClient()
@@ -110,12 +111,17 @@ export function Footer() {
                         </div>
                         <div>
                             <h4 className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-900 mb-5">Visit Us</h4>
-                            <div className="flex items-start gap-3">
+                            <a
+                                href={STORE_DIRECTIONS_URL}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-start gap-3 group"
+                            >
                                 <MapPin className="w-4 h-4 text-[#fc2779] shrink-0 mt-1" />
-                                <p className="text-sm text-slate-500 leading-7">
+                                <p className="text-sm text-slate-500 leading-7 group-hover:text-[#fc2779] transition-colors">
                                     Michael Plaza 1st Floor,<br />Wangkhei Angom Leikai,<br />Imphal
                                 </p>
-                            </div>
+                            </a>
                         </div>
                     </div>
 
@@ -183,9 +189,14 @@ export function Footer() {
                         </div>
                     </div>
 
-                    <p className="text-[12px] text-slate-400 leading-relaxed">
+                    <a
+                        href={STORE_DIRECTIONS_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block text-[12px] text-slate-400 hover:text-[#fc2779] transition-colors leading-relaxed"
+                    >
                         Michael Plaza 1st Floor, Wangkhei Angom Leikai, Imphal
-                    </p>
+                    </a>
                 </div>
 
                 {/* Bottom Bar */}

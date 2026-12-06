@@ -76,7 +76,7 @@ export default function ProductForm({ categories = [], concerns = [], initialDat
     const form = useForm<ProductFormValues>({
         resolver: zodResolver(productSchema) as any,
         defaultValues: {
-            name: "", slug: "", description: "", brand: "", tag: "",
+            name: "", slug: "", description: "", how_to_use: "", ingredients: "", brand: "", tag: "",
             has_variants: false, category_ids: [], concern_ids: [], base_price: 0, stock: 0,
             discount_type: "none", discount_value: 0, image_files: [], existing_images: [], variants: []
         }
@@ -90,6 +90,8 @@ export default function ProductForm({ categories = [], concerns = [], initialDat
         if (initialData) {
             const normalizedData = {
                 ...initialData,
+                how_to_use: initialData.how_to_use || "",
+                ingredients: initialData.ingredients || "",
                 base_price: Number(initialData.base_price) || 0,
                 stock: !initialData.has_variants ? (initialData.variants?.find((v: any) => v.is_default)?.stock || 0) : 0,
                 discount_value: Number(initialData.discount_value) || 0,
@@ -223,6 +225,40 @@ export default function ProductForm({ categories = [], concerns = [], initialDat
                                     <FormField control={form.control} name="tag" render={({ field }) => <FormItem><FormLabel className="text-xs font-semibold">Tag (optional)</FormLabel><FormControl><Input placeholder="e.g. BESTSELLER, NEW, MINI" className="h-10 rounded-xl bg-white border-slate-200 font-semibold text-slate-900 min-w-0 font-normal" {...field} /></FormControl><FormDescription className="text-xs text-slate-500">Shown as badge on product card</FormDescription></FormItem>} />
                                 </div>
                                 <FormField control={form.control} name="description" render={({ field }) => <FormItem><FormLabel className="text-xs font-semibold">Narration</FormLabel><RichTextEditor value={field.value} onChange={field.onChange} /></FormItem>} />
+                                <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                                    <FormField
+                                        control={form.control}
+                                        name="how_to_use"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel className="text-xs font-semibold">How to Use (optional)</FormLabel>
+                                                <textarea
+                                                    rows={3}
+                                                    placeholder="Step-by-step application guidance..."
+                                                    value={field.value || ""}
+                                                    onChange={field.onChange}
+                                                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-400"
+                                                />
+                                            </FormItem>
+                                        )}
+                                    />
+                                    <FormField
+                                        control={form.control}
+                                        name="ingredients"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel className="text-xs font-semibold">Ingredients (optional)</FormLabel>
+                                                <textarea
+                                                    rows={3}
+                                                    placeholder="Key actives or full INCI ingredient list..."
+                                                    value={field.value || ""}
+                                                    onChange={field.onChange}
+                                                    className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-slate-400"
+                                                />
+                                            </FormItem>
+                                        )}
+                                    />
+                                </div>
                                 <FormField control={form.control} name="category_ids" render={({ field }) => <FormItem><FormLabel className="text-xs font-semibold">Collections</FormLabel><MultiSelect options={categories.map(c => ({ label: c.name, value: c.id }))} selected={field.value || []} onChange={field.onChange} /></FormItem>} />
                             </CardContent>
                         </Card>

@@ -26,6 +26,7 @@ import { useProductPromo } from "@/components/store/promotion-badge-context"
 import { outOfStockLast, productInStock } from "@/lib/product-stock"
 import { computeRatingDistribution } from "@/lib/review-utils"
 import { isInGuestWishlist, toggleGuestWishlist } from "@/lib/guest-wishlist"
+import { invalidateWishlistBatchCache } from "@/lib/product-card-batch"
 import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
 
@@ -413,8 +414,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const toggleWishlist = async () => {
         if (wishlistLoading) return
         if (!user) {
-            const added = toggleGuestWishlist(product.id)
+            const added = toggleGuestWishlist(product.id, selectedVariant)
             setIsWishlisted(added)
+            invalidateWishlistBatchCache()
             window.dispatchEvent(new CustomEvent("wishlist-updated"))
             toast.success(added ? "Saved to wishlist" : "Removed from wishlist")
             return
@@ -426,8 +428,15 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
             if (prev) {
                 await supabase.from("wishlist").delete().eq("user_id", user.id).eq("product_id", product.id)
             } else {
-                await supabase.from("wishlist").insert({ user_id: user.id, product_id: product.id })
+                const payload = selectedVariant
+                    ? { user_id: user.id, product_id: product.id, variant_id: selectedVariant }
+                    : { user_id: user.id, product_id: product.id }
+                const { error } = await supabase.from("wishlist").insert(payload)
+                if (error && selectedVariant) {
+                    await supabase.from("wishlist").insert({ user_id: user.id, product_id: product.id })
+                }
             }
+            invalidateWishlistBatchCache()
             window.dispatchEvent(new CustomEvent("wishlist-updated"))
         } catch {
             setIsWishlisted(prev)
@@ -934,9 +943,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 </div>
 
                 {/* Product Details Tabs */}
-                {product.description && (
+                {(product.description || product.how_to_use || product.ingredients) && (
                     <div className="px-4 py-4 border-b border-gray-100">
-                        <ProductDetailsTabs description={product.description} brand={product.brand} />
+                        <ProductDetailsTabs
+                            description={product.description}
+                            howToUse={product.how_to_use}
+                            ingredients={product.ingredients}
+                            brand={product.brand}
+                        />
                     </div>
                 )}
 
@@ -1391,8 +1405,13 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
 
                             {/* Description Tabs */}
-                            {product?.description && (
-                                <ProductDetailsTabs description={product.description} brand={product.brand} />
+                            {(product?.description || product?.how_to_use || product?.ingredients) && (
+                                <ProductDetailsTabs
+                                    description={product?.description}
+                                    howToUse={product?.how_to_use}
+                                    ingredients={product?.ingredients}
+                                    brand={product?.brand}
+                                />
                             )}
 
                             {/* Complete Your Routine Bundle — Desktop */}

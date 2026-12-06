@@ -121,20 +121,12 @@ export function WelcomeQrClient({
             >
               {secondaryLabel}
             </a>
-
-            <div className="pt-3 border-t border-slate-100 space-y-2">
-              <p className="text-[11px] text-slate-500">
-                After installing the app, open it and sign up — no second QR scan needed.
-              </p>
-              <Link
-                href="/login?mode=signup&next=/profile/invite"
-                className="inline-flex items-center gap-1 text-xs font-bold text-[#fc2779] hover:underline"
-              >
-                Already in the app? Sign up here <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
           </div>
         )}
+
+        <p className="text-[11px] text-slate-400">
+          Valid once per customer on THE MAKEUP STORE app.
+        </p>
       </div>
     </div>
   )

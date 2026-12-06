@@ -30,17 +30,19 @@ export default async function AdminLayout({
 
     let sidebarCounts: SidebarCounts = {}
     try {
-        const [ordersRes, returnsRes, reviewsRes, messagesRes] = await Promise.all([
+        const [ordersRes, returnsRes, reviewsRes, messagesRes, qaRes] = await Promise.all([
             supabase.from("orders").select("id", { count: "exact", head: true }).eq("status", "pending"),
             supabase.from("return_requests").select("id", { count: "exact", head: true }).eq("status", "pending"),
             supabase.from("product_reviews").select("id", { count: "exact", head: true }).eq("is_approved", false),
             supabase.from("contact_messages").select("id", { count: "exact", head: true }).eq("status", "unread"),
+            supabase.from("product_questions").select("id", { count: "exact", head: true }).eq("is_published", true).is("answer", null),
         ])
         sidebarCounts = {
             orders: ordersRes.count ?? 0,
             returns: returnsRes.count ?? 0,
             reviews: reviewsRes.count ?? 0,
             messages: messagesRes.count ?? 0,
+            qa: qaRes.count ?? 0,
         }
     } catch {
         sidebarCounts = {}

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useCart } from "./use-cart"
 import { createClient } from "@/utils/supabase/client"
 import { CART_SYNC_DEBOUNCE_MS } from "@/lib/cart-constants"
@@ -10,22 +10,20 @@ import { getEffectiveLoyaltyTier } from "@/app/actions/loyalty"
 
 export function CartSync({ userId }: { userId: string | null }) {
     const { items, setItems, clearCart } = useCart()
-    const supabase = createClient()
+    const supabase = useMemo(() => createClient(), [])
 
     // Track if we have successfully merged the DB state into our Local State
     const [isSynced, setIsSynced] = useState(false)
     const initialPullDone = useRef(false)
-    // Live flush function reference (set by the push effect) so logout can call it
-    const flushRef = useRef<(() => Promise<void>) | null>(null)
+    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-    // 1. FLUSH THEN CLEAR ON LOGOUT
-    // When transitioning from logged-in to logged-out, flush any pending changes before clearing.
+    // 1. CLEAR ON LOGOUT (avoid writes against an invalidated post-signout RLS session)
     const prevUserId = useRef(userId)
     useEffect(() => {
         if (prevUserId.current && !userId) {
-            // Fire and forget — best effort flush before clear
-            if (flushRef.current) {
-                flushRef.current().catch(() => {})
+            if (debounceRef.current) {
+                clearTimeout(debounceRef.current)
+                debounceRef.current = null
             }
             clearCart()
             initialPullDone.current = false
@@ -37,6 +35,7 @@ export function CartSync({ userId }: { userId: string | null }) {
     // 2. PULL & MERGE ON LOGIN (with live price/stock refresh)
     useEffect(() => {
         if (!userId || initialPullDone.current) return
+        let cancelled = false
 
         async function pullAndMergeCart() {
             initialPullDone.current = true
@@ -107,9 +106,11 @@ export function CartSync({ userId }: { userId: string | null }) {
                     }
                 })
 
+                if (cancelled) return
+
                 // --- IDEMPOTENT RECONCILE ---
-                // Combine local bag with DB bag, avoid doubling up
-                const localItems = items;
+                // Read current local bag at merge time to avoid re-running effect on item changes
+                const localItems = useCart.getState().items
                 const merged = [...formatted]; // Start with DB items
 
                 localItems.forEach(localItem => {
@@ -156,14 +157,17 @@ export function CartSync({ userId }: { userId: string | null }) {
                     return item
                 })
 
-                setItems(finalWithGiftFlags)
+                if (!cancelled) setItems(finalWithGiftFlags)
             }
 
-            setIsSynced(true)
+            if (!cancelled) setIsSynced(true)
         }
 
-        pullAndMergeCart()
-    }, [userId, supabase, items, setItems])
+        void pullAndMergeCart()
+        return () => {
+            cancelled = true
+        }
+    }, [userId, supabase, setItems])
 
     // 3. PUSH CHANGES TO DB (Debounced) — diff-based upsert to avoid race with cart page writes
     useEffect(() => {
@@ -227,20 +231,25 @@ export function CartSync({ userId }: { userId: string | null }) {
                 if (toInsert.length > 0) {
                     await supabase.from('cart_items').insert(toInsert)
                 }
-                // Execute updates
-                for (const u of toUpdate) {
-                    await supabase.from('cart_items').update({ quantity: u.quantity }).eq('id', u.id)
+                // Execute updates in parallel
+                if (toUpdate.length > 0) {
+                    await Promise.all(
+                        toUpdate.map((u) =>
+                            supabase.from('cart_items').update({ quantity: u.quantity }).eq('id', u.id)
+                        )
+                    )
                 }
             } catch (err) {
                 console.error("Cart Sync Error:", err)
             }
         }
 
-        // Expose flush function for logout to call
-        flushRef.current = syncToDb
-
         const debounce = setTimeout(syncToDb, CART_SYNC_DEBOUNCE_MS)
-        return () => clearTimeout(debounce)
+        debounceRef.current = debounce
+        return () => {
+            clearTimeout(debounce)
+            if (debounceRef.current === debounce) debounceRef.current = null
+        }
     }, [items, userId, isSynced, supabase])
 
     return null

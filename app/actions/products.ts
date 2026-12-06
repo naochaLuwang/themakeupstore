@@ -33,6 +33,21 @@ export async function createProduct(formData: FormData) {
 
         if (pError) throw pError
 
+        // 1b. Save structured usage & ingredients when columns exist
+        if (payload.how_to_use !== undefined || payload.ingredients !== undefined) {
+            try {
+                await supabase
+                    .from("products")
+                    .update({
+                        how_to_use: payload.how_to_use ? String(payload.how_to_use).trim() : null,
+                        ingredients: payload.ingredients ? String(payload.ingredients).trim() : null,
+                    })
+                    .eq("id", product.id)
+            } catch {
+                // Pending structured-details migration
+            }
+        }
+
         // 2. Insert Category Links
         if (payload.category_ids?.length > 0) {
             await supabase.from("product_categories").insert(
@@ -170,6 +185,20 @@ export async function updateProduct(productId: string, formData: FormData) {
             thumbnail_url: finalGallery[0] || null,
             updated_at: new Date().toISOString()
         }).eq("id", productId)
+
+        if (payload.how_to_use !== undefined || payload.ingredients !== undefined) {
+            try {
+                await supabase
+                    .from("products")
+                    .update({
+                        how_to_use: payload.how_to_use ? String(payload.how_to_use).trim() : null,
+                        ingredients: payload.ingredients ? String(payload.ingredients).trim() : null,
+                    })
+                    .eq("id", productId)
+            } catch {
+                // Pending structured-details migration
+            }
+        }
 
         await supabase.from("product_images").delete().eq("product_id", productId)
         if (finalGallery.length > 0) {
