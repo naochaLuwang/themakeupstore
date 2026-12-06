@@ -26,6 +26,7 @@ import { useProductPromo } from "@/components/store/promotion-badge-context"
 import { outOfStockLast, productInStock } from "@/lib/product-stock"
 import { computeRatingDistribution } from "@/lib/review-utils"
 import { isInGuestWishlist, toggleGuestWishlist } from "@/lib/guest-wishlist"
+import { hapticLight } from "@/lib/haptics"
 import { invalidateWishlistBatchCache } from "@/lib/product-card-batch"
 import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
@@ -356,6 +357,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
     const handleAddToBag = () => {
         if (!addSelectedVariantToBag()) return
+        hapticLight()
         setShowAddedToast(true)
         setTimeout(() => setShowAddedToast(false), 2000)
     }
@@ -413,6 +415,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
     const toggleWishlist = async () => {
         if (wishlistLoading) return
+        hapticLight()
         if (!user) {
             const added = toggleGuestWishlist(product.id, selectedVariant)
             setIsWishlisted(added)

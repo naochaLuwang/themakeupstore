@@ -20,6 +20,7 @@ import { lineSubtotal } from "@/lib/line-pricing"
 import { cartStockIssue } from "@/lib/cart-stock"
 import { toggleGuestWishlist } from "@/lib/guest-wishlist"
 import { invalidateWishlistBatchCache } from "@/lib/product-card-batch"
+import { hapticLight } from "@/lib/haptics"
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -66,6 +67,7 @@ export function QuickBagDrawer() {
     const hasStockIssues = paidItems.some((item) => Boolean(cartStockIssue(item)))
 
     const handleQuantityChange = (item: CartItem, nextQty: number) => {
+        hapticLight()
         if (nextQty <= 0) {
             removeItem(item.variantId)
             toast.success("Item removed from bag")
@@ -80,6 +82,7 @@ export function QuickBagDrawer() {
 
     const handleSaveForLater = async (item: CartItem) => {
         if (item.is_gift || item.is_bxgy_free || savingId) return
+        hapticLight()
         const productId = item.productId || item.id
         const validVariantId =
             item.variantId && item.variantId !== productId && UUID_REGEX.test(item.variantId)

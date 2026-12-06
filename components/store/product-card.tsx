@@ -19,6 +19,7 @@ import { loyaltyTierLabel, type LoyaltyTier } from "@/lib/loyalty-tiers"
 import type { ActiveFlashSale } from "@/lib/active-flash-sales"
 import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { productInStock } from "@/lib/product-stock"
+import { hapticLight } from "@/lib/haptics"
 import {
     getProductRatingBatched,
     invalidateWishlistBatchCache,
@@ -174,6 +175,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         e.preventDefault()
         e.stopPropagation()
         if (productIsOutOfStock) return
+        hapticLight()
         if (hasVariants) {
             setShowVariantSelector(true)
         } else {
@@ -206,6 +208,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         e.preventDefault()
         e.stopPropagation()
         if (isPending) return
+        hapticLight()
         setIsPending(true)
         const prev = isWishlisted
         setIsWishlisted(!prev)

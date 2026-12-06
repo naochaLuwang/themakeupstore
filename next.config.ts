@@ -2,6 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   experimental: {
+    staleTimes: {
+      dynamic: 30,
+      static: 180,
+    },
     serverActions: {
       bodySizeLimit: '10mb',
     },
@@ -38,8 +42,20 @@ const nextConfig: NextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self), payment=(self)' },
-          { key: 'Cache-Control', value: 'private, no-cache, no-store, must-revalidate' },
+          { key: 'Cache-Control', value: 'private, no-cache' },
           { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://*.razorpay.com https://img.icons8.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://images.unsplash.com https://play-lh.googleusercontent.com https://img.icons8.com https://*.razorpay.com https://pdfkikpoalylyufuprki.supabase.co; font-src 'self' data:; connect-src 'self' https://*.razorpay.com https://pdfkikpoalylyufuprki.supabase.co wss://pdfkikpoalylyufuprki.supabase.co; frame-src https://*.razorpay.com; worker-src 'self' blob:; base-uri 'self'; form-action 'self'" },
+        ],
+      },
+      {
+        source: '/:scope(checkout|cart|profile|admin|api|pos|login|signup|auth)/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-cache, no-store, must-revalidate' },
+        ],
+      },
+      {
+        source: '/:scope(checkout|cart|profile|admin|pos|login|signup)',
+        headers: [
+          { key: 'Cache-Control', value: 'private, no-cache, no-store, must-revalidate' },
         ],
       },
       {

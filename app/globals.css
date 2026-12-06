@@ -122,6 +122,10 @@ body::-webkit-scrollbar {
     -webkit-tap-highlight-color: transparent;
   }
 
+  a, button, [role="button"] {
+    touch-action: manipulation;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
   }

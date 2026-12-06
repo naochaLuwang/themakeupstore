@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import Link from "next/link"
 import { createClient } from "@/utils/supabase/client"
 import { useRouter } from "next/navigation"
@@ -13,7 +13,7 @@ import { discoveryEvent } from "@/lib/storefront-events"
 import { PENDING_REFERRAL_COOKIE, PENDING_REFERRAL_STORAGE_KEY, normalizeReferralCode } from "@/lib/growth-rewards"
 import {
     Mail, Lock, User, Phone, ArrowRight,
-    Loader2, Eye, EyeOff, Gift
+    Loader2, Eye, EyeOff, Gift, CheckCircle2
 } from "lucide-react"
 
 export default function AuthPage() {
@@ -21,22 +21,60 @@ export default function AuthPage() {
     const [referralCode, setReferralCode] = useState('')
     const [loading, setLoading] = useState(false)
     const [socialBusy, setSocialBusy] = useState<'google' | 'apple' | null>(null)
+    const [socialStatus, setSocialStatus] = useState<string | null>(null)
+    const [redirectDest, setRedirectDest] = useState<string | null>(null)
     const [showPassword, setShowPassword] = useState(false)
     const [mounted, setMounted] = useState(false)
     const reduceMotion = useReducedMotion()
-
-    const runSocial = async (provider: 'google' | 'apple', action: () => Promise<void>) => {
-        setSocialBusy(provider)
-        try { await action() } finally { setSocialBusy(null) }
-    }
+    const navigatedRef = useRef(false)
 
     const supabase = createClient()
     const router = useRouter()
+
+    const completeSignInRedirect = useCallback((rawTarget?: string | null) => {
+        if (navigatedRef.current) return
+        navigatedRef.current = true
+        const fallbackNext = rawTarget ?? new URLSearchParams(window.location.search).get('next')
+        const target = consumeReturnPath(fallbackNext)
+        setRedirectDest(target)
+        setSocialStatus('Signed in! Opening store…')
+
+        try {
+            const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string; isPluginAvailable?: (name: string) => boolean } }).Capacitor
+            if (cap?.isPluginAvailable?.('Haptics')) {
+                void import('@capacitor/haptics')
+                    .then(({ Haptics, NotificationType }) => Haptics.notification({ type: NotificationType.Success }))
+                    .catch(() => {})
+            }
+        } catch { /* ignore */ }
+
+        try {
+            discoveryEvent('login_continue', { destination: new URL(target, window.location.origin).pathname })
+        } catch { /* ignore */ }
+        router.replace(target)
+    }, [router])
+
+    const runSocial = async (provider: 'google' | 'apple', action: () => Promise<void>) => {
+        setSocialBusy(provider)
+        setSocialStatus(provider === 'google' ? 'Connecting to Google…' : 'Connecting to Apple…')
+        try {
+            await action()
+        } finally {
+            if (!navigatedRef.current) {
+                setSocialBusy(null)
+                setSocialStatus(null)
+            }
+        }
+    }
 
     useEffect(() => {
         const params = new URLSearchParams(window.location.search)
         const next = params.get('next')
         if (next) rememberReturnPath(next)
+        const prefetchTarget = pendingReturnPath(next)
+        try {
+            router.prefetch?.(prefetchTarget)
+        } catch { /* ignore in test/offline environments */ }
         if (params.get('mode') === 'signup') setMode('signup')
         const refParam = normalizeReferralCode(params.get('ref'))
         let storedRef: string | null = null
@@ -52,7 +90,7 @@ export default function AuthPage() {
             } catch { /* ignore */ }
         }
         setMounted(true); document.title = "Sign In | THE MAKEUP STORE WANGKHEI"
-    }, [])
+    }, [router])
 
     const persistReferralInput = useCallback((raw: string) => {
         setReferralCode(raw.toUpperCase())
@@ -70,14 +108,11 @@ export default function AuthPage() {
     useEffect(() => {
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event: any, session: any) => {
             if (event === 'SIGNED_IN' && session) {
-                const target = consumeReturnPath(new URLSearchParams(window.location.search).get('next'))
-                discoveryEvent('login_continue', { destination: new URL(target, window.location.origin).pathname })
-                router.replace(target)
-                router.refresh()
+                completeSignInRedirect()
             }
         })
         return () => subscription.unsubscribe()
-    }, [supabase, router])
+    }, [supabase, completeSignInRedirect])
 
     const isCapacitor = typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform()
     const capPlatform = typeof window !== 'undefined'
@@ -97,19 +132,25 @@ const handleGoogleLogin = useCallback(async () => {
                         toast.error('Google sign-in cancelled')
                         return
                     }
+                    setSocialStatus('Signing you in…')
                     const { error } = await supabase.auth.signInWithIdToken({
                         provider: 'google',
                         token: result.idToken,
                         nonce: result.nonce,
                     })
-                    if (error) toast.error('Supabase error: ' + error.message)
+                    if (error) {
+                        toast.error('Supabase error: ' + error.message)
+                        return
+                    }
+                    completeSignInRedirect()
                 } catch (err: any) {
                     toast.error(err?.message || 'Google sign-in failed')
                 }
             } else {
                 const { signInIOSGoogle } = await import('@/lib/ios-auth')
+                setSocialStatus('Signing you in…')
                 await signInIOSGoogle({
-                    success: () => { router.replace(consumeReturnPath(new URLSearchParams(window.location.search).get('next'))); router.refresh() },
+                    success: () => completeSignInRedirect(),
                     failure: () => toast.error('Google sign-in could not be completed. Please try again.'),
                 })
             }
@@ -121,7 +162,7 @@ const handleGoogleLogin = useCallback(async () => {
             })
             if (error) toast.error(error.message)
         }
-    }, [isCapacitor, supabase, router])
+    }, [isCapacitor, supabase, completeSignInRedirect])
 
 const handleAppleLogin = useCallback(async () => {
         rememberReturnPath(pendingReturnPath(new URLSearchParams(window.location.search).get('next')))
@@ -274,7 +315,33 @@ const handleAppleLogin = useCallback(async () => {
                     transition={{ duration: 0.6, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
                     className="flex-1 flex flex-col px-6 md:px-8 md:py-12 lg:px-10 md:justify-center"
                 >
-                    <div className="bg-white rounded-[2rem] border border-pink-50/70 p-6 pb-8 shadow-[0_24px_80px_-24px_rgba(252,39,121,0.25)] md:max-w-[440px] md:w-full md:mx-auto md:p-8">
+                    <div className="relative bg-white rounded-[2rem] border border-pink-50/70 p-6 pb-8 shadow-[0_24px_80px_-24px_rgba(252,39,121,0.25)] md:max-w-[440px] md:w-full md:mx-auto md:p-8 overflow-hidden">
+                        {redirectDest && (
+                            <div
+                                role="status"
+                                aria-live="polite"
+                                data-auth-redirecting
+                                className="absolute inset-0 z-20 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center space-y-4"
+                            >
+                                <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
+                                    <CheckCircle2 className="w-6 h-6" />
+                                </div>
+                                <div className="space-y-1">
+                                    <p className="text-base font-black tracking-tight text-slate-900">Signed in!</p>
+                                    <p className="text-xs text-slate-500">Taking you back now…</p>
+                                </div>
+                                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#fc2779]">
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                    Opening store…
+                                </div>
+                                <Link
+                                    href={redirectDest}
+                                    className="text-xs font-semibold text-slate-500 underline hover:text-slate-800"
+                                >
+                                    Tap here if not redirected
+                                </Link>
+                            </div>
+                        )}
                         {/* MODE TOGGLE */}
                         <div className="flex bg-slate-50/80 rounded-2xl p-1 mb-7 border border-slate-100">
                             {(['login', 'signup'] as const).map((m) => (
@@ -400,7 +467,7 @@ const handleAppleLogin = useCallback(async () => {
                                     <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335" />
                                 </svg>
                             )}
-                            {socialBusy === 'google' ? 'Connecting to Google…' : 'Continue with Google'}
+                            {socialBusy === 'google' ? (socialStatus || 'Connecting to Google…') : 'Continue with Google'}
                         </button>
                     </div>
 

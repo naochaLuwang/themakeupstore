@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import {
     Home,
     User,
@@ -10,21 +10,29 @@ import {
     LayoutGrid,
 } from "lucide-react"
 import { motion } from "framer-motion"
-import { Capacitor } from '@capacitor/core'
+import { hapticLight } from "@/lib/haptics"
+
+const TAB_ROUTES = ["/", "/brands", "/categories", "/profile"] as const
 
 export function BottomNav() {
     const pathname = usePathname()
+    const router = useRouter()
     const isCheckoutPage = pathname.startsWith('/checkout')
 
-    const triggerHaptic = () => {
-        if (Capacitor.getPlatform() === 'android' && Capacitor.isPluginAvailable('Haptics')) {
-            void import('@capacitor/haptics').then(({ Haptics, ImpactStyle }) => Haptics.impact({ style: ImpactStyle.Light })).catch(() => {})
-            return
-        }
-        if (typeof window !== "undefined" && window.navigator.vibrate) {
-            window.navigator.vibrate(12)
-        }
-    }
+    // Warm primary app tab routes once idle so tab switching feels instant
+    React.useEffect(() => {
+        if (isCheckoutPage) return
+        const timer = window.setTimeout(() => {
+            for (const route of TAB_ROUTES) {
+                if (route !== pathname) {
+                    try {
+                        router.prefetch?.(route)
+                    } catch { /* ignore in tests/offline */ }
+                }
+            }
+        }, 350)
+        return () => window.clearTimeout(timer)
+    }, [isCheckoutPage, pathname, router])
 
     const navItems = [
         { name: 'Home', href: '/', icon: Home },
@@ -36,7 +44,7 @@ export function BottomNav() {
     if (isCheckoutPage) return null
 
     return (
-        <div className="fixed bottom-0 left-0 right-0 z-[400] lg:hidden">
+        <div className="fixed bottom-0 left-0 right-0 z-[400] lg:hidden select-none">
             {/* Soft Glassy Backdrop */}
             <div className="bg-white/95 backdrop-blur-2xl border-t border-pink-50 pt-2 pb-safe px-4 shadow-[0_-15px_40px_rgba(252,39,121,0.08)]">
                 <nav className="flex items-center justify-between h-14 max-w-md mx-auto">
@@ -54,7 +62,13 @@ export function BottomNav() {
                                     key={item.name}
                                     aria-current={isActive ? "page" : undefined}
                                     href={item.href}
-                                    onClick={triggerHaptic}
+                                    onClick={(e) => {
+                                        hapticLight()
+                                        if (pathname === item.href) {
+                                            e.preventDefault()
+                                            window.scrollTo({ top: 0, behavior: "smooth" })
+                                        }
+                                    }}
                                     className="relative flex flex-col items-center justify-center flex-1 min-h-12 group"
                                 >
                                     {/* Nykaa Signature: Moving Background Capsule */}
