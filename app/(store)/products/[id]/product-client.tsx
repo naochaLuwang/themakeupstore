@@ -11,7 +11,7 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Zap, Sparkles, Columns2
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2
 } from "lucide-react"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { toast } from "sonner"
@@ -704,12 +704,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     <h1 className="text-lg font-normal text-gray-900 mt-1 leading-snug">{product.name}</h1>
 
                     {beautyMatchReasons.length > 0 && (
-                        <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-pink-50 border border-pink-100 px-2.5 py-1">
-                            <Sparkles className="w-3 h-3 text-[#fc2779]" />
-                            <span className="text-[11px] font-semibold text-[#fc2779]">
-                                {beautyMatchReasons.join(" · ")}
-                            </span>
-                        </div>
+                        <p className="mt-2 border-l-2 border-slate-900 pl-2.5 text-[11px] font-medium text-slate-600">
+                            {beautyMatchReasons.join(" · ")}
+                        </p>
                     )}
 
                     {averageRating > 0 && (
@@ -945,10 +942,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
                 {/* Complete Your Routine Bundle — Mobile */}
                 {!showOOSButton && routinePairCandidate && (
-                    <div className="mx-4 my-4 rounded-xl border border-pink-100 bg-pink-50/30 p-3.5 space-y-2.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#fc2779]">Complete Your Routine · Pairs Well With</p>
+                    <div className="mx-4 my-4 rounded-xl border border-stone-200 bg-[#FDFBF7] p-3.5 space-y-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
                         <div className="flex items-center gap-3">
-                            <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-gray-200 bg-white overflow-hidden shrink-0">
+                            <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
                                 {routinePairCandidate.product.thumbnail_url ? (
                                     <img src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} className="w-full h-full object-cover" />
                                 ) : null}
@@ -965,7 +962,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <button
                                 type="button"
                                 onClick={handleAddRoutinePair}
-                                className="h-8 px-3 rounded-lg bg-gray-900 text-white text-[11px] font-bold shrink-0 hover:bg-[#fc2779] transition-colors"
+                                className="h-8 px-3 rounded-lg bg-slate-900 text-white text-[11px] font-semibold shrink-0 hover:bg-black transition-colors"
                             >
                                 Add Pair
                             </button>
@@ -1118,7 +1115,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 onClick={handleBuyNow}
                                 className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5"
                             >
-                                <Zap className="w-4 h-4" />
                                 Buy Now
                             </button>
                         </div>
@@ -1189,12 +1185,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <h1 className="text-2xl font-normal text-gray-900 leading-snug">{product?.name}</h1>
 
                             {beautyMatchReasons.length > 0 && (
-                                <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-pink-50 border border-pink-100 px-3 py-1">
-                                    <Sparkles className="w-3.5 h-3.5 text-[#fc2779]" />
-                                    <span className="text-xs font-semibold text-[#fc2779]">
-                                        {beautyMatchReasons.join(" · ")}
-                                    </span>
-                                </div>
+                                <p className="border-l-2 border-slate-900 pl-3 text-xs font-medium text-slate-600">
+                                    {beautyMatchReasons.join(" · ")}
+                                </p>
                             )}
 
                             {averageRating > 0 && (
@@ -1404,10 +1397,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
                             {/* Complete Your Routine Bundle — Desktop */}
                             {!showOOSButton && routinePairCandidate && (
-                                <div className="rounded-xl border border-pink-100 bg-pink-50/30 p-4 space-y-2.5">
-                                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#fc2779]">Complete Your Routine · Pairs Well With</p>
+                                <div className="rounded-xl border border-stone-200 bg-[#FDFBF7] p-4 space-y-2.5">
+                                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
                                     <div className="flex items-center gap-3">
-                                        <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-gray-200 bg-white overflow-hidden shrink-0">
+                                        <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
                                             {routinePairCandidate.product.thumbnail_url ? (
                                                 <img src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} className="w-full h-full object-cover" />
                                             ) : null}
@@ -1424,7 +1417,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         <button
                                             type="button"
                                             onClick={handleAddRoutinePair}
-                                            className="h-9 px-4 rounded-lg bg-gray-900 text-white text-xs font-bold shrink-0 hover:bg-[#fc2779] transition-colors"
+                                            className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold shrink-0 hover:bg-black transition-colors"
                                         >
                                             Add Both to Bag
                                         </button>
@@ -1460,7 +1453,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                             onClick={handleBuyNow}
                                             className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#e0226b] transition-colors"
                                         >
-                                            <Zap className="w-4 h-4" />
                                             Buy Now
                                         </button>
                                     </>

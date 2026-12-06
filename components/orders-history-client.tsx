@@ -317,7 +317,7 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
                                                         {config.label}
                                                     </span>
                                                     {order.order_type === "pickup" && (
-                                                        <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-pink-50 text-[#fc2779] border border-pink-100">
+                                                        <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 border border-stone-200">
                                                             <Store className="w-2.5 h-2.5" /> Store Pickup
                                                         </span>
                                                     )}

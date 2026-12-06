@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { ChevronDown, ChevronUp, ShieldCheck, Sparkles, FlaskConical } from "lucide-react"
+import { ChevronDown, ChevronUp, ShieldCheck } from "lucide-react"
 
 interface ProductDetailsTabsProps {
     description: string
@@ -26,26 +26,29 @@ export function ProductDetailsTabs({ description, brand }: ProductDetailsTabsPro
     const parsedIngredients = extractSection(description, ["Ingredients", "Key Ingredients", "Formulation"])
 
     return (
-        <div className="space-y-3">
-            <div className="flex items-center gap-1.5 border-b border-gray-100 pb-2">
+        <div className="space-y-3.5">
+            <div className="flex items-center gap-6 border-b border-stone-200">
                 {([
-                    { key: "overview", label: "Product Details" },
+                    { key: "overview", label: "Details" },
                     { key: "how_to", label: "How to Use" },
                     { key: "ingredients", label: "Ingredients & Care" },
-                ] as const).map((item) => (
-                    <button
-                        key={item.key}
-                        type="button"
-                        onClick={() => setTab(item.key)}
-                        className={`px-3 py-1.5 rounded-full text-xs font-semibold transition-colors ${
-                            tab === item.key
-                                ? "bg-gray-900 text-white"
-                                : "bg-gray-100 text-gray-600 hover:bg-gray-200/70"
-                        }`}
-                    >
-                        {item.label}
-                    </button>
-                ))}
+                ] as const).map((item) => {
+                    const active = tab === item.key
+                    return (
+                        <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => setTab(item.key)}
+                            className={`pb-2.5 text-xs md:text-sm font-medium border-b-2 -mb-px transition-colors ${
+                                active
+                                    ? "border-slate-900 text-slate-900 font-semibold"
+                                    : "border-transparent text-slate-500 hover:text-slate-800"
+                            }`}
+                        >
+                            {item.label}
+                        </button>
+                    )
+                })}
             </div>
 
             {tab === "overview" && (
@@ -57,7 +60,7 @@ export function ProductDetailsTabs({ description, brand }: ProductDetailsTabsPro
                     <button
                         type="button"
                         onClick={() => setExpanded(!expanded)}
-                        className="flex items-center gap-1 mt-2 text-[#fc2779] text-xs font-semibold"
+                        className="flex items-center gap-1 mt-2 text-slate-900 hover:text-[#fc2779] text-xs font-semibold transition-colors"
                     >
                         {expanded ? "Show Less" : "Read More"}
                         {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
@@ -66,33 +69,31 @@ export function ProductDetailsTabs({ description, brand }: ProductDetailsTabsPro
             )}
 
             {tab === "how_to" && (
-                <div className="rounded-xl bg-slate-50/70 border border-slate-100 p-3.5 space-y-2 text-xs md:text-sm text-gray-600 leading-relaxed">
-                    <div className="flex items-center gap-1.5 font-semibold text-gray-900">
-                        <Sparkles className="w-4 h-4 text-[#fc2779]" />
-                        <span>Application &amp; Usage Tips</span>
-                    </div>
+                <div className="rounded-xl bg-[#FDFBF7] border border-stone-200 p-4 space-y-1.5 text-xs md:text-sm text-slate-600 leading-relaxed">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                        Application &amp; Usage
+                    </p>
                     <p>
                         {parsedHowTo ||
-                            "Prep clean, moisturized skin before applying evenly. Start with a light layer and build coverage gradually as desired. Always cap tightly after use and store away from direct heat."}
+                            "Prep clean, moisturized skin before applying evenly. Start with a light layer and build coverage gradually as desired. Cap tightly after use and store away from direct heat."}
                     </p>
                 </div>
             )}
 
             {tab === "ingredients" && (
-                <div className="rounded-xl bg-slate-50/70 border border-slate-100 p-3.5 space-y-2.5 text-xs md:text-sm text-gray-600 leading-relaxed">
-                    <div className="flex items-center gap-1.5 font-semibold text-gray-900">
-                        <FlaskConical className="w-4 h-4 text-[#fc2779]" />
-                        <span>Formulation &amp; Authenticity</span>
-                    </div>
+                <div className="rounded-xl bg-[#FDFBF7] border border-stone-200 p-4 space-y-2.5 text-xs md:text-sm text-slate-600 leading-relaxed">
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+                        Formulation &amp; Authenticity
+                    </p>
                     {parsedIngredients ? (
                         <p>{parsedIngredients}</p>
                     ) : (
                         <p>
-                            Check the outer packaging or batch label on delivery for the complete manufacturer INCI ingredient list, batch code, and expiry details. Perform a small patch test 24 hours prior when trying new skincare or active formulas.
+                            Check the outer packaging or batch label on delivery for the complete manufacturer INCI ingredient list, batch code, and expiry details. Perform a small patch test 24 hours prior when introducing new skincare or active formulas.
                         </p>
                     )}
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 pt-1">
-                        <ShieldCheck className="w-3.5 h-3.5" />
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700 pt-1">
+                        <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                         <span>100% Authentic {brand ? `${brand} ` : ""}sourced for The Makeup Store Wangkhei</span>
                     </div>
                 </div>

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { createClient } from "@/utils/supabase/client"
-import { ArrowRight, Check, Copy, Gift, Sparkles, Tag, Zap } from "lucide-react"
+import { ArrowRight, Check, Copy, Gift, Tag } from "lucide-react"
 import Link from "next/link"
 import { ProductCard } from "@/components/store/product-card"
 import { outOfStockLast } from "@/lib/product-stock"
@@ -198,11 +198,10 @@ export default function OffersPage() {
                     {liveOffers.flashSales.length > 0 && (
                         <div className="space-y-4">
                             <div className="flex items-center justify-between gap-2">
-                                <h2 className="text-lg md:text-2xl font-black text-slate-900 flex items-center gap-2">
-                                    <Zap className="w-5 h-5 text-[#fc2779] fill-[#fc2779]" />
-                                    Active Flash Sales
+                                <h2 className="text-lg md:text-2xl font-black tracking-tight text-slate-900">
+                                    Limited-Time Flash Offers
                                 </h2>
-                                <Link href="/shop" className="text-xs font-bold text-[#fc2779] hover:underline flex items-center gap-1">
+                                <Link href="/shop" className="text-xs font-semibold text-slate-900 hover:underline flex items-center gap-1">
                                     Shop Now <ArrowRight className="w-3.5 h-3.5" />
                                 </Link>
                             </div>
@@ -211,21 +210,20 @@ export default function OffersPage() {
                                     <Link
                                         key={sale.id}
                                         href="/shop"
-                                        className="rounded-2xl border border-pink-200 bg-gradient-to-br from-pink-50 via-white to-rose-50 p-5 shadow-sm hover:shadow-md transition-shadow flex flex-col justify-between gap-3"
+                                        className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm hover:border-slate-400 transition-colors flex flex-col justify-between gap-3"
                                     >
                                         <div className="flex items-center justify-between gap-2">
-                                            <span className="inline-flex items-center gap-1 rounded-full bg-[#fc2779] text-white px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
-                                                <Zap className="w-3 h-3" />
+                                            <span className="inline-flex items-center rounded-md bg-slate-900 text-white px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
                                                 {sale.discount_type === "percentage"
                                                     ? `${sale.discount_value}% OFF`
                                                     : `₹${sale.discount_value} OFF`}
                                             </span>
-                                            <span className="text-xs font-semibold text-pink-700 tabular-nums">
+                                            <span className="text-xs font-medium text-slate-500 tabular-nums">
                                                 {formatTimeLeft(sale.ends_at)}
                                             </span>
                                         </div>
                                         <div>
-                                            <h3 className="text-base font-bold text-slate-900">{sale.name}</h3>
+                                            <h3 className="text-base font-semibold text-slate-900">{sale.name}</h3>
                                             <p className="text-xs text-slate-500 mt-1">Applied automatically on eligible products</p>
                                         </div>
                                     </Link>
@@ -257,8 +255,8 @@ export default function OffersPage() {
                                                         {promo.code}
                                                     </span>
                                                     {isPersonal && (
-                                                        <span className="inline-flex items-center gap-1 rounded-full bg-pink-50 text-[#fc2779] px-2 py-0.5 text-[10px] font-bold">
-                                                            <Sparkles className="w-3 h-3" /> For You
+                                                        <span className="inline-flex items-center rounded-md border border-stone-300 bg-stone-50 text-slate-700 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
+                                                            Member Offer
                                                         </span>
                                                     )}
                                                 </div>
