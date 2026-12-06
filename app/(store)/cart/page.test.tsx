@@ -168,3 +168,12 @@ it('avoids duplicate wishlist inserts if already saved and redirects guests to l
   expect(mocks.push).toHaveBeenCalledWith('/login?next=%2Fcart')
   expect(useCart.getState().items).toHaveLength(1)
 })
+it('resets transient pickup shipping selection when returning to cart',async()=>{
+  useCart.getState().applyOfferQuote(validQuote())
+  useCart.getState().setShippingMethod({id:'pickup',name:'Wangkhei Store Pickup',price:0})
+  useCart.getState().setShippingPincode('795005')
+  await render()
+  expect(useCart.getState().selectedShippingId).toBeNull()
+  expect(useCart.getState().shippingLabel).toBe('')
+  expect(useCart.getState().shippingPincode).toBe('')
+})

@@ -11,6 +11,7 @@ export default async function OrdersHistoryPage() {
             id,
             created_at,
             status,
+            order_type,
             total,
             payment_status,
             payment_method,

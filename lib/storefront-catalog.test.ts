@@ -123,4 +123,13 @@ describe('storefront catalog discovery', () => {
     expect(silverClose.total).toBe(0)
     expect(silverClose.validUntil).toBe(Date.parse('2026-12-10T06:00:00Z'))
   })
+  it('filters on-sale items via sale=1 and returns in-stock fallback suggestions on zero results', () => {
+    const discounted = product('discounted', { discount_type: 'percentage', discount_value: 20, tag: 'BESTSELLER' })
+    const fullPrice = product('regular')
+    const onSale = queryCatalog([fullPrice, discounted], categories, [], state('sale=1'))
+    expect(onSale.products.map(p => p.id)).toEqual(['discounted'])
+    const emptySearch = queryCatalog([fullPrice, discounted], categories, [], state('q=nonexistentbeautyterm'))
+    expect(emptySearch.total).toBe(0)
+    expect(emptySearch.fallbackProducts?.map(p => p.id)).toEqual(['discounted', 'regular'])
+  })
 })

@@ -35,7 +35,7 @@ interface CheckoutClientProps {
 
 export default function CheckoutClient({ profile, initialAddresses, allPromos = [] }: CheckoutClientProps) {
     const { checking: checkingOffers, error: offerError, refresh: refreshOffers } = usePromotions()
-    const supabase = createClient()
+    const supabase = useMemo(() => createClient(), [])
     const router = useRouter()
     const {
         items, shippingPrice, selectedShippingId, shippingLabel, deliveryTimeLabel,
@@ -125,15 +125,16 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     }, [])
 
     useEffect(() => {
+        let cancelled = false
         if (fulfillmentType === "pickup") {
             setShippingMethod({ id: "pickup", name: "Wangkhei Store Pickup", price: 0, delivery_time_label: "Ready in ~2 hours (9:00 AM – 6:00 PM)" })
             setShippingPincode("795005")
-            return
+            return () => { cancelled = true }
         }
         if (!selectedAddress) {
             setShippingMethod({ id: "", name: "", price: 0, delivery_time_label: "" })
             setShippingPincode("")
-            return
+            return () => { cancelled = true }
         }
         const fetchShippingByPincode = async () => {
             if (!selectedAddress?.pincode) return
@@ -142,6 +143,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 .from("shipping_zones")
                 .select("id, shipping_methods(id, name, price, delivery_time_label)")
                 .eq("pincode", selectedAddress.pincode)
+
+            if (cancelled) return
 
             if (error) {
                 console.error("Shipping zone lookup failed:", error)
@@ -159,7 +162,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             setShippingPincode(selectedAddress.pincode)
         }
         fetchShippingByPincode()
-    }, [fulfillmentType, selectedAddress, setShippingMethod, setShippingPincode])
+        return () => { cancelled = true }
+    }, [fulfillmentType, selectedAddress, setShippingMethod, setShippingPincode, supabase])
 
     const subtotal = getSubtotal()
     const currentSubtotal = mounted ? subtotal : 0
@@ -191,20 +195,28 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 : !checkingOffers && !offerError ? reviewTotalRef.current : null
         if (target && !target.disabled) { target.focus(); correctionFocus.current = false }
     }, [items, hasStockProblems, hasPaidItems, checkingOffers, offerError, loading, reviewRequired])
+    const normalizedPickupPhone = useMemo(() => {
+        const digits = pickupPhone.replace(/\D/g, "")
+        if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2)
+        if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1)
+        return digits
+    }, [pickupPhone])
+    const isValidPickupPhone = /^[6-9]\d{9}$/.test(normalizedPickupPhone)
+
     const activeOrderAddress = useMemo(() => (
         fulfillmentType === "pickup"
             ? {
                 full_name: pickupName.trim(),
-                phone: pickupPhone.trim(),
+                phone: normalizedPickupPhone,
                 street: "Michael Plaza 1st Floor, Wangkhei Angom Leikai",
                 city: "Imphal East",
                 state: "Manipur",
                 pincode: "795005",
             }
             : selectedAddress
-    ), [fulfillmentType, pickupName, pickupPhone, selectedAddress])
+    ), [fulfillmentType, pickupName, normalizedPickupPhone, selectedAddress])
     const hasFulfillmentReady = fulfillmentType === "pickup"
-        ? Boolean(pickupName.trim()) && Boolean(pickupPhone.trim())
+        ? Boolean(pickupName.trim()) && isValidPickupPhone
         : Boolean(selectedAddress) && Boolean(selectedShippingId)
     const isFreeShipping = fulfillmentType === "pickup" || (currentSubtotal >= FREE_SHIPPING_THRESHOLD && selectedShippingId)
 
@@ -363,8 +375,11 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         if (pendingPaidOrder) { await confirmPaidOrder(pendingPaidOrder); return }
         if (checkoutBlocked || useCart.getState().items.some(item => !!cartStockIssue(item))) return
         if (fulfillmentType === "pickup") {
-            if (!pickupName.trim() || !pickupPhone.trim()) {
-                return toast.error("Please enter your name and phone number for store pickup")
+            if (!pickupName.trim()) {
+                return toast.error("Please enter a contact name for store pickup")
+            }
+            if (!isValidPickupPhone) {
+                return toast.error("Please enter a valid 10-digit mobile number for store pickup")
             }
         } else {
             if (!selectedAddress) {
@@ -606,11 +621,15 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                             <input
                                 id="pickup-phone"
                                 type="tel"
+                                inputMode="numeric"
                                 value={pickupPhone}
                                 onChange={(e) => setPickupPhone(e.target.value)}
                                 placeholder="10-digit mobile number"
                                 className="w-full h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 focus:outline-none focus:border-[#fc2779]"
                             />
+                            {pickupPhone.trim().length > 0 && !isValidPickupPhone && (
+                                <p className="text-[11px] text-red-600 mt-1">Enter a valid 10-digit Indian mobile number</p>
+                            )}
                         </div>
                     </div>
                 </div>

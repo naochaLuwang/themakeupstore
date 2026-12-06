@@ -14,6 +14,7 @@ import { useRecentlyViewed } from "@/hooks/use-recently-viewed"
 import { ProductCard } from "@/components/store/product-card"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { validatePromoCode } from "@/app/actions/promo"
+import { checkPromoEligibility } from "@/lib/promo-helper"
 import { roundMoney } from "@/lib/promotion-engine"
 import { lineSubtotal, linePriceLabel } from "@/lib/line-pricing"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -43,6 +44,8 @@ export default function CartPage() {
     const [couponCode, setCouponCode] = useState("")
     const [applyingCoupon, setApplyingCoupon] = useState(false)
     const [welcomePromo, setWelcomePromo] = useState<any | null>(null)
+    const [allPromos, setAllPromos] = useState<any[]>([])
+    const [showCouponDrawer, setShowCouponDrawer] = useState(false)
     const supabase = createClient()
     const viewedItems = useRecentlyViewed((s) => s.items)
     const recentlyViewed = outOfStockLast(viewedItems)
@@ -50,7 +53,14 @@ export default function CartPage() {
 
     useEffect(() => { document.title = "Shopping Cart | THE MAKEUP STORE WANGKHEI" }, [])
 
-    useEffect(() => { setMounted(true) }, [])
+    useEffect(() => {
+        setMounted(true)
+        const cartState = useCart.getState()
+        if (cartState.selectedShippingId === "pickup") {
+            cartState.setShippingMethod({ id: "", name: "", price: 0, delivery_time_label: "" })
+            cartState.setShippingPincode("")
+        }
+    }, [])
 
     useEffect(() => {
         let cancelled = false
@@ -58,6 +68,7 @@ export default function CartPage() {
             .then((mod) => (typeof mod.getActivePromos === "function" ? mod.getActivePromos() : []))
             .then((promos) => {
                 if (cancelled || !Array.isArray(promos)) return
+                setAllPromos(promos)
                 const personal = promos.find((p: any) => Boolean(p?.assigned_user_id)) || null
                 setWelcomePromo(personal)
             })
@@ -82,6 +93,7 @@ export default function CartPage() {
                 setAppliedPromo?.(res)
                 toast.success(`Coupon ${clean} applied!`)
                 setCouponCode("")
+                setShowCouponDrawer(false)
             } else {
                 toast.error(res.message || "Invalid coupon")
             }
@@ -371,6 +383,9 @@ export default function CartPage() {
                                 style={{ width: `${Math.min(100, (subtotal / FREE_SHIPPING_THRESHOLD) * 100)}%` }}
                             />
                         </div>
+                        <p className="mt-2 text-xs text-slate-500">
+                            In Imphal? <span className="font-semibold text-pink-600">Free Wangkhei Store Pickup</span> (ready in ~2 hrs) is available at checkout on any order.
+                        </p>
                     </div>
                 )}
 
@@ -580,6 +595,16 @@ export default function CartPage() {
                                         {applyingCoupon ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                                         Apply
                                     </button>
+                                    {allPromos.length > 0 && (
+                                        <button
+                                            type="button"
+                                            onClick={() => setShowCouponDrawer(true)}
+                                            className="h-10 px-4 text-xs font-bold text-[#fc2779] border border-[#fc2779]/30 bg-pink-50/50 rounded-lg hover:bg-pink-50 transition-colors inline-flex items-center gap-1.5"
+                                        >
+                                            <Tag className="w-3.5 h-3.5" />
+                                            View Coupons ({allPromos.length})
+                                        </button>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -763,10 +788,15 @@ export default function CartPage() {
 
             {/* MOBILE — untouched */}
             <div className="lg:hidden min-h-screen bg-white pb-24">
-                <div className="px-5 pt-6 pb-3">
+                <div className="px-5 pt-6 pb-3 flex items-center justify-between gap-2">
                     <h1 className="text-xl font-semibold text-gray-900">
                         Bag Items ({totalQty})
                     </h1>
+                    {freeShippingRemaining > 0 && (
+                        <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-2.5 py-1 rounded-full">
+                            Free store pickup at checkout
+                        </span>
+                    )}
                 </div>
                 {/* Gift progress banners - mobile */}
                 {(giftProgress || []).filter((gp: any) => !gp.qualifies && gp.neededAmount > 0 && gp.qualifyingVariantIds.length > 0).length > 0 && (
@@ -801,10 +831,10 @@ export default function CartPage() {
                         })}
                     </div>
                 )}
-                {(welcomeBanner || appliedPromo) && (
-                    <div className="px-5 mb-3">
+                {(welcomeBanner || appliedPromo || allPromos.length > 0) && (
+                    <div className="px-5 mb-3 space-y-2">
                         {welcomeBanner}
-                        {appliedPromo && (
+                        {appliedPromo ? (
                             <div className="rounded-xl border border-pink-200 bg-pink-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
                                 <div>
                                     <p className="text-xs font-bold text-gray-900">{appliedPromo.code} applied</p>
@@ -818,7 +848,19 @@ export default function CartPage() {
                                     Remove
                                 </button>
                             </div>
-                        )}
+                        ) : allPromos.length > 0 ? (
+                            <button
+                                type="button"
+                                onClick={() => setShowCouponDrawer(true)}
+                                className="w-full rounded-xl border border-pink-200/80 bg-white px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-gray-900 hover:bg-pink-50/40"
+                            >
+                                <span className="inline-flex items-center gap-2">
+                                    <Tag className="w-3.5 h-3.5 text-[#fc2779]" />
+                                    Apply Coupons ({allPromos.length} available)
+                                </span>
+                                <span className="text-[#fc2779]">View</span>
+                            </button>
+                        ) : null}
                     </div>
                 )}
                 <CartOfferCards onShop={setOfferRuleId} className="px-5 mb-3" />
@@ -1102,6 +1144,74 @@ export default function CartPage() {
                             </div>
                         </motion.div>
                     )}
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={showCouponDrawer} onOpenChange={setShowCouponDrawer}>
+                <DialogContent className="max-w-md rounded-2xl p-5">
+                    <DialogHeader>
+                        <DialogTitle className="text-base font-bold text-slate-900 flex items-center gap-2">
+                            <Tag className="w-4 h-4 text-[#fc2779]" /> Available Coupons
+                        </DialogTitle>
+                        <DialogDescription className="text-xs text-slate-500">
+                            {hasAutomaticOffer
+                                ? "Automatic offers are active on your bag and cannot be stacked with coupons."
+                                : "Tap Apply on any unlocked coupon for instant savings."}
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-3 max-h-[60dvh] overflow-y-auto pr-1">
+                        {allPromos.map((promo: any) => {
+                            let isEligible = false
+                            let reason = "Unavailable"
+                            try {
+                                const res = checkPromoEligibility(promo, items)
+                                isEligible = res.isEligible
+                                reason = res.reasons?.[0] || "Check minimum order value"
+                            } catch {
+                                // default ineligible
+                            }
+                            const unlocked = isEligible && !hasAutomaticOffer
+                            return (
+                                <div
+                                    key={promo.id}
+                                    className={`rounded-xl border p-3.5 space-y-2 ${
+                                        unlocked ? "border-pink-200 bg-pink-50/40" : "border-slate-200 bg-slate-50/60"
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="font-mono text-xs font-black tracking-wider px-2 py-0.5 rounded bg-white border border-dashed border-slate-300 text-slate-900">
+                                            {promo.code}
+                                        </span>
+                                        <button
+                                            type="button"
+                                            disabled={!unlocked || applyingCoupon}
+                                            onClick={() => { void applyCartCoupon(promo.code) }}
+                                            className={`h-7 px-3 rounded-lg text-[11px] font-bold transition-colors ${
+                                                unlocked
+                                                    ? "bg-[#fc2779] text-white hover:bg-[#e0226b]"
+                                                    : "bg-slate-200 text-slate-500 cursor-not-allowed"
+                                            }`}
+                                        >
+                                            {unlocked ? "Apply" : "Locked"}
+                                        </button>
+                                    </div>
+                                    <p className="text-xs font-semibold text-slate-900">
+                                        {promo.discount_type === "percentage"
+                                            ? `Save ${promo.discount_value}%${promo.max_discount_amount ? ` up to ₹${promo.max_discount_amount}` : ""}`
+                                            : `Flat ₹${promo.discount_value} off`}
+                                    </p>
+                                    <p className="text-[11px] text-slate-500">
+                                        {unlocked
+                                            ? (promo.description || "Eligible for your current bag")
+                                            : reason}
+                                    </p>
+                                </div>
+                            )
+                        })}
+                        {allPromos.length === 0 && (
+                            <p className="text-xs text-slate-500 text-center py-6">No active coupons right now.</p>
+                        )}
+                    </div>
                 </DialogContent>
             </Dialog>
         </>

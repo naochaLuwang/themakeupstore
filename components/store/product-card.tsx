@@ -360,20 +360,25 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
 
                 {/* VARIANT SWATCHES */}
                 {hasVariants && (
-                    <div className="flex items-center gap-1.5 mt-1.5 mb-1">
+                    <button
+                        type="button"
+                        onClick={() => setShowVariantSelector(true)}
+                        aria-label={`Choose from ${variants.length} shades`}
+                        className="flex items-center gap-1.5 mt-1.5 mb-1 text-left group/swatches"
+                    >
                         {variants.slice(0, 3).map((v: any, idx: number) => (
                             <div
                                 key={`${v.id}-${idx}`}
-                                className="w-3 h-3 rounded-sm border border-slate-200"
+                                className="w-3 h-3 rounded-sm border border-slate-200 group-hover/swatches:scale-110 transition-transform"
                                 style={{ backgroundColor: v.hex_code || "#e2e8f0" }}
                             />
                         ))}
                         {variants.length > 3 && (
-                            <div className="px-1 py-0.5 bg-slate-100 rounded">
-                                <span className="text-[9px] font-semibold text-slate-500">+{variants.length - 3}</span>
+                            <div className="px-1 py-0.5 bg-slate-100 rounded group-hover/swatches:bg-pink-50 transition-colors">
+                                <span className="text-[9px] font-semibold text-slate-500 group-hover/swatches:text-[#fc2779]">+{variants.length - 3}</span>
                             </div>
                         )}
-                    </div>
+                    </button>
                 )}
 
                 {/* RATING */}

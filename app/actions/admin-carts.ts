@@ -110,8 +110,6 @@ export async function getLiveCarts() {
         return []
     }
 
-    console.log("[LiveCarts] Raw carts:", data?.length ?? 0)
-
     // Filter for carts that actually have items
     const activeCarts = ((data || []) as unknown as LiveCartRow[]).filter(c => c.cart_items && c.cart_items.length > 0)
 

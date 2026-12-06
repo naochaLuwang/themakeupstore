@@ -33,8 +33,6 @@ export default function PushInitializer() {
     let retryRegistration = async () => {};
 
     const init = async () => {
-      console.log('[Push] Capacitor detected, initializing...');
-
       try {
         const { registerForFCM, setupFCMListeners, unregisterFCM, isPushDisabled } = await import('@/lib/capacitor-push');
         if (cancelled) return;
@@ -48,7 +46,6 @@ export default function PushInitializer() {
             if (result.ok) {
               registeredFor = userId;
               toastedFailure = false;
-              console.log('[Push] Device registered for push');
             } else {
               console.warn('[Push] Registration failed:', result.reason);
               if (!toastedFailure) {
@@ -107,14 +104,6 @@ export default function PushInitializer() {
         }));
       } catch {
         console.warn('[Push] App lifecycle setup failed');
-      }
-
-      try {
-        const { Device } = await import('@capacitor/device')
-        const info = await Device.getInfo()
-        console.log('[Device]', info.model, info.operatingSystem, info.osVersion)
-      } catch (err) {
-        console.error('Device info failed:', err)
       }
 
       try {

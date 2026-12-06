@@ -202,7 +202,7 @@ export const useCart = create<CartStore>()(
                 const isFree = subtotal >= FREE_SHIPPING_THRESHOLD && subtotal > 0;
 
                 set({
-                    selectedShippingId: method.id,
+                    selectedShippingId: method.id || null,
                     shippingLabel: method.name,
                     baseShippingPrice: method.price,
                     shippingPrice: isFree ? 0 : method.price,
@@ -435,13 +435,34 @@ export const useCart = create<CartStore>()(
             name: 'shopping-cart',
             storage: createJSONStorage(() => localStorage),
             version: 11,
-            partialize: (state) => ({items:state.items.filter(i=>!i.is_gift&&!i.is_bxgy_free).map(i=>({...i,priceBreakdown:undefined})),appliedPromo:state.appliedPromo,
-                shippingPrice:state.shippingPrice,baseShippingPrice:state.baseShippingPrice,shippingLabel:state.shippingLabel,
-                deliveryTimeLabel:state.deliveryTimeLabel,selectedShippingId:state.selectedShippingId,shippingPincode:state.shippingPincode}),
+            partialize: (state) => {
+                const isPickup = state.selectedShippingId === 'pickup'
+                return {
+                    items: state.items.filter(i => !i.is_gift && !i.is_bxgy_free).map(i => ({ ...i, priceBreakdown: undefined })),
+                    appliedPromo: state.appliedPromo,
+                    shippingPrice: isPickup ? 0 : state.shippingPrice,
+                    baseShippingPrice: isPickup ? 0 : state.baseShippingPrice,
+                    shippingLabel: isPickup ? '' : state.shippingLabel,
+                    deliveryTimeLabel: isPickup ? '' : state.deliveryTimeLabel,
+                    selectedShippingId: isPickup ? null : state.selectedShippingId,
+                    shippingPincode: isPickup ? '' : state.shippingPincode,
+                }
+            },
             migrate: (persisted) => {
-                const old=(persisted || {}) as Partial<CartStore>;
-                return {...old,items:(old.items || []).filter(i=>!i.is_gift&&!i.is_bxgy_free).map(i=>({...i,priceBreakdown:undefined})),bxgyDiscounts:[],giftProgress:[],bxgyProgress:[],
-                    hasAutomaticOffer:false,offerStatus:'idle' as const,offerInputKey:'',offerError:''};
+                const old = (persisted || {}) as Partial<CartStore>;
+                const isPickup = old.selectedShippingId === 'pickup';
+                return {
+                    ...old,
+                    items: (old.items || []).filter(i => !i.is_gift && !i.is_bxgy_free).map(i => ({ ...i, priceBreakdown: undefined })),
+                    shippingPrice: isPickup ? 0 : (old.shippingPrice ?? 0),
+                    baseShippingPrice: isPickup ? 0 : (old.baseShippingPrice ?? 0),
+                    shippingLabel: isPickup ? '' : (old.shippingLabel ?? ''),
+                    deliveryTimeLabel: isPickup ? '' : (old.deliveryTimeLabel ?? ''),
+                    selectedShippingId: isPickup ? null : (old.selectedShippingId ?? null),
+                    shippingPincode: isPickup ? '' : (old.shippingPincode ?? ''),
+                    bxgyDiscounts: [], giftProgress: [], bxgyProgress: [],
+                    hasAutomaticOffer: false, offerStatus: 'idle' as const, offerInputKey: '', offerError: '',
+                };
             },
         }
     )

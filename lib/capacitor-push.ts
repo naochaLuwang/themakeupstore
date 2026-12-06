@@ -168,7 +168,6 @@ async function completeRegistration(
   try {
     const permResult = await FirebaseMessaging.checkPermissions()
     if (permResult.receive !== 'granted') {
-      console.log('[FCM] Requesting notification permissions...')
       const { receive } = await FirebaseMessaging.requestPermissions()
       if (receive !== 'granted') {
         return {
@@ -233,7 +232,6 @@ async function completeRegistration(
     }
     return { ok: false, reason: `Could not save device: ${error.message}` }
   }
-  console.log('[FCM] Registered successfully for user', userId)
 
   try {
     // Older versions subscribed every customer to "admin". Admin tests now
@@ -266,7 +264,6 @@ export function setupFCMListeners() {
   listenersReady = true
 
   FirebaseMessaging.addListener('notificationReceived', (event) => {
-    console.log('[FCM] Received in foreground:', event.notification?.title)
     if (Capacitor.getPlatform() !== 'android' || isPushDisabled()) return
     const title = event.notification?.title || ''
     const body = event.notification?.body || ''

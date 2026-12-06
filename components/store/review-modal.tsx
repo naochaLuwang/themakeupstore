@@ -6,6 +6,7 @@ import { Star, ArrowLeft, X, Loader2, ChevronLeft, ChevronRight, Camera, CheckCi
 import { toast } from "sonner"
 import { ReviewCard } from "./review-card"
 import { submitProductReview, toggleReviewHelpful } from "@/app/actions/reviews"
+import { compressImageForUpload } from "@/lib/image-compress"
 import { computeRatingDistribution, filterReviews, type ReviewFilterMode, type ReviewRow } from "@/lib/review-utils"
 
 interface ReviewVariantOption {
@@ -27,6 +28,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
     const [loading, setLoading] = useState(true)
     const [submitting, setSubmitting] = useState(false)
     const [showSubmitForm, setShowSubmitForm] = useState(false)
+    const [submittedPending, setSubmittedPending] = useState(false)
     const [rating, setRating] = useState<number | null>(null)
     const [title, setTitle] = useState("")
     const [comment, setComment] = useState("")
@@ -43,6 +45,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
         if (!visible) return
         setCurrentPage(0)
         setShowSubmitForm(false)
+        setSubmittedPending(false)
         setRating(null)
         setTitle("")
         setComment("")
@@ -98,14 +101,16 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
         [reviews, filterMode, starFilter]
     )
 
-    const handlePhotoPick = (files: FileList | null) => {
+    const handlePhotoPick = async (files: FileList | null) => {
         if (!files || files.length === 0) return
         const remaining = 3 - photoFiles.length
         if (remaining <= 0) {
             toast.info("Up to 3 photos per review")
             return
         }
-        const picked = Array.from(files).slice(0, remaining).map((file) => ({
+        const selected = Array.from(files).slice(0, remaining)
+        const compressed = await Promise.all(selected.map((file) => compressImageForUpload(file)))
+        const picked = compressed.map((file) => ({
             file,
             preview: URL.createObjectURL(file),
         }))
@@ -148,6 +153,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
             photoFiles.forEach((p) => URL.revokeObjectURL(p.preview))
             setPhotoFiles([])
             setShowSubmitForm(false)
+            setSubmittedPending(true)
             fetchReviews()
         } catch {
             toast.error("Failed to submit review")
@@ -288,6 +294,18 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
                         </div>
                     )}
                 </div>
+
+                {submittedPending && (
+                    <div className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-800">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        <div>
+                            <p className="font-semibold">Review submitted — pending approval</p>
+                            <p className="text-[11px] text-emerald-700 mt-0.5">
+                                Your review will appear publicly here once verified by our moderation team.
+                            </p>
+                        </div>
+                    </div>
+                )}
 
                 {/* Filter Chips */}
                 {reviews.length > 0 && (

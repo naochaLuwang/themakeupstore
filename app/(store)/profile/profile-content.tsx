@@ -4,6 +4,8 @@ import * as React from "react"
 import { useState, useEffect } from "react"
 import { createClient } from "@/utils/supabase/client"
 import { loyaltyTierLabel } from "@/lib/loyalty-tiers"
+import type { BeautyProfileData } from "@/lib/beauty-profile"
+import { BeautyProfileCard } from "@/components/store/beauty-profile-card"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { motion, useReducedMotion } from "framer-motion"
@@ -37,7 +39,7 @@ const statusCfg: Record<string, { label: string; color: string; bg: string }> = 
 }
 
 export function ProfileContent({
-    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, totalSpent, recentOrders, thumbMap, giftCards, loyaltyData,
+    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, totalSpent, recentOrders, thumbMap, giftCards, loyaltyData, beautyProfile = null,
 }: {
     profile: any
     user: { email: string; id: string }
@@ -50,6 +52,7 @@ export function ProfileContent({
     thumbMap: Record<string, string>
     giftCards: any[]
     loyaltyData: any
+    beautyProfile?: BeautyProfileData | null
 }) {
     const [showConfirm, setShowConfirm] = useState(false)
     const [signingOut, setSigningOut] = useState(false)
@@ -269,6 +272,8 @@ export function ProfileContent({
                             </div>
 
                             {/* Recent Orders */}
+                            <BeautyProfileCard initialProfile={beautyProfile} />
+
                             <section className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
                                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                                     <div className="flex items-center gap-2.5">
@@ -501,6 +506,8 @@ export function ProfileContent({
                     )}
 
                     {/* Invite & Earn */}
+                    <BeautyProfileCard initialProfile={beautyProfile} variant="compact" />
+
                     <Link
                         href="/profile/invite"
                         className="flex items-center gap-3 rounded-xl border border-pink-100 bg-white px-4 py-3.5 shadow-sm active:scale-[0.99] transition-transform"

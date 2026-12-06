@@ -1,11 +1,14 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/utils/supabase/client"
-import { ChevronLeft, ShoppingBag, Package, ImageIcon } from "lucide-react"
+import { ChevronLeft, ShoppingBag, ImageIcon, RotateCw, Loader2, Store } from "lucide-react"
 import { motion } from "framer-motion"
+import { toast } from "sonner"
+import { useCart } from "@/components/store/use-cart"
+import { getReorderCartItems } from "@/app/actions/reorder"
 
 const statusVariant: Record<string, { label: string; color: string }> = {
     pending:          { label: "PENDING",           color: "bg-amber-50 text-amber-600 border-amber-200" },
@@ -26,6 +29,11 @@ const statusVariant: Record<string, { label: string; color: string }> = {
 }
 
 function getDeliveryLine(order: any, fallbackMap: Record<string, string>): string | null {
+    if (order.status === 'ready_for_pickup') return 'Ready for pickup at Wangkhei Store (9 AM – 6 PM)'
+    if (order.status === 'picked_up') return 'Picked up at Wangkhei Store'
+    if (order.order_type === 'pickup' && ['pending', 'confirmed', 'packed'].includes(order.status)) {
+        return 'Store Pickup · Preparing at Wangkhei Store (~2 hrs)'
+    }
     if (['shipped', 'out_for_delivery'].includes(order.status)) return 'Out for delivery'
     if (order.status === 'delivered') {
         if (order.delivered_at) {
@@ -79,6 +87,8 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
         })
     })
     const [fallbackLabels, setFallbackLabels] = useState<Record<string, string>>({})
+    const [activeFilter, setActiveFilter] = useState<"all" | "active" | "pickup" | "delivered" | "returns">("all")
+    const [reorderingId, setReorderingId] = useState<string | null>(null)
     const router = useRouter()
     const supabase = createClient()
 
@@ -90,7 +100,7 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
         const { data } = await supabase
             .from("orders")
             .select(`
-                id, created_at, status, total, payment_status, payment_method,
+                id, created_at, status, order_type, total, payment_status, payment_method,
                 shipping_address, delivered_at,
                 return_requests (status),
                 order_items (id, product_id, product_name, variant_title, quantity, unit_price)
@@ -172,6 +182,52 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
         return statusVariant[order.status] || statusVariant.pending
     }
 
+    const filteredOrders = useMemo(() => {
+        if (activeFilter === "all") return orders
+        if (activeFilter === "pickup") {
+            return orders.filter((o) => o.order_type === "pickup" || o.status === "ready_for_pickup" || o.status === "picked_up")
+        }
+        if (activeFilter === "active") {
+            return orders.filter((o) => ["pending", "confirmed", "packed", "shipped", "out_for_delivery", "ready_for_pickup"].includes(o.status))
+        }
+        if (activeFilter === "delivered") {
+            return orders.filter((o) => ["delivered", "picked_up"].includes(o.status))
+        }
+        return orders.filter((o) => Boolean(o.return_status) || String(o.status || "").startsWith("return_"))
+    }, [orders, activeFilter])
+
+    const handleReorder = async (e: React.MouseEvent, orderId: string) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (reorderingId) return
+        setReorderingId(orderId)
+        try {
+            const res = await getReorderCartItems(orderId)
+            if (!res.ok) {
+                toast.error(res.error)
+                return
+            }
+            if (res.items.length === 0) {
+                toast.info("Items from this order are currently out of stock")
+                return
+            }
+            const addItem = useCart.getState().addItem
+            for (const cartPayload of res.items) {
+                addItem(cartPayload)
+            }
+            if (res.skippedNames.length > 0) {
+                toast.success(`Added ${res.items.length} item(s) to bag (${res.skippedNames.length} unavailable skipped)`)
+            } else {
+                toast.success(`Added ${res.items.length} item(s) to bag!`)
+            }
+            router.push("/cart")
+        } catch {
+            toast.error("Could not reorder right now")
+        } finally {
+            setReorderingId(null)
+        }
+    }
+
     return (
         <div className="min-h-screen bg-[#F8F8F8] pb-12">
             {/* HEADER */}
@@ -187,13 +243,37 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
                         My Orders
                     </h1>
                 </div>
+                {orders.length > 0 && (
+                    <div className="max-w-3xl mx-auto px-6 pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                        {([
+                            { id: "all", label: "All" },
+                            { id: "active", label: "Active" },
+                            { id: "pickup", label: "Store Pickup" },
+                            { id: "delivered", label: "Delivered" },
+                            { id: "returns", label: "Returns" },
+                        ] as const).map((tab) => (
+                            <button
+                                key={tab.id}
+                                type="button"
+                                onClick={() => setActiveFilter(tab.id)}
+                                className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 border transition-colors ${
+                                    activeFilter === tab.id
+                                        ? "bg-slate-900 text-white border-slate-900"
+                                        : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+                                }`}
+                            >
+                                {tab.label}
+                            </button>
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* LIST */}
             <div className="max-w-3xl mx-auto px-6 pt-6">
-                {orders.length > 0 ? (
+                {filteredOrders.length > 0 ? (
                     <div className="space-y-4">
-                        {orders.map((order, idx) => {
+                        {filteredOrders.map((order, idx) => {
                             const config = getStatusConfig(order)
                             const deliveryLine = order.status !== 'cancelled' ? getDeliveryLine(order, fallbackLabels) : null
                             const items = order.order_items || []
@@ -231,10 +311,30 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
                                     >
                                         <div className="p-4">
                                             {/* STATUS TOP */}
-                                            <div className="flex items-center justify-between mb-3">
-                                                <span className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border ${config.color}`}>
-                                                    {config.label}
-                                                </span>
+                                            <div className="flex items-center justify-between mb-3 gap-2">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border ${config.color}`}>
+                                                        {config.label}
+                                                    </span>
+                                                    {order.order_type === "pickup" && (
+                                                        <span className="inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full bg-pink-50 text-[#fc2779] border border-pink-100">
+                                                            <Store className="w-2.5 h-2.5" /> Store Pickup
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    disabled={reorderingId === order.id}
+                                                    onClick={(e) => { void handleReorder(e, order.id) }}
+                                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#fc2779] hover:text-[#fc2779] transition-colors disabled:opacity-50"
+                                                >
+                                                    {reorderingId === order.id ? (
+                                                        <Loader2 className="w-3 h-3 animate-spin" />
+                                                    ) : (
+                                                        <RotateCw className="w-3 h-3" />
+                                                    )}
+                                                    Buy Again
+                                                </button>
                                             </div>
 
                                             {/* ITEMS PREVIEW */}
@@ -290,15 +390,15 @@ alt={oi.product_name || "Order item"}
                     </div>
                 ) : (
                     /* EMPTY STATE */
-                    <div className="flex flex-col items-center justify-center py-32">
-                        <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center mb-8 shadow-sm border border-slate-100">
+                    <div className="flex flex-col items-center justify-center py-28">
+                        <div className="w-20 h-20 rounded-full bg-white flex items-center justify-center mb-6 shadow-sm border border-slate-100">
                             <ShoppingBag className="w-9 h-9 text-slate-200" />
                         </div>
                         <h1 className="text-2xl font-black tracking-tight text-slate-900 text-center mb-2">
-                            No orders yet
+                            {orders.length > 0 ? "No matching orders" : "No orders yet"}
                         </h1>
                         <p className="text-sm text-slate-400 text-center max-w-[280px] leading-relaxed">
-                            Your order history will appear here
+                            {orders.length > 0 ? "Try switching to a different status filter." : "Your order history will appear here"}
                         </p>
                     </div>
                 )}

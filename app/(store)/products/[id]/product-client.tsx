@@ -11,7 +11,7 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Zap
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Zap, Sparkles, Columns2
 } from "lucide-react"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { toast } from "sonner"
@@ -57,13 +57,18 @@ function stripHtml(html: string): string {
 import { flashSaleIsEarlyAccess, pickFlashSaleTeaser, variantFlashPricing, variantFlashTeaserPricing, type FlashSaleRow } from "@/lib/flash-sale-helper"
 import type { LoyaltyTier } from "@/lib/loyalty-tiers"
 import { ProductDealBox, ProductGalleryRibbon } from "@/components/store/product-deal-box"
+import { ProductQASection } from "@/components/store/product-qa"
+import { ShadeCompareModal } from "@/components/store/shade-compare-modal"
+import { ProductDetailsTabs } from "@/components/store/product-details-tabs"
+import { matchBeautyProfileReasons, type BeautyProfileData } from "@/lib/beauty-profile"
+import type { ProductQuestionRow } from "@/app/actions/product-qa"
 
 function calculateDiscountPercentage(finalPrice: number, originalPrice: number): number {
     if (originalPrice <= 0) return 0
     return Math.round(((originalPrice - finalPrice) / originalPrice) * 100)
 }
 
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null }) {
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null }) {
     const router = useRouter()
     const supabase = createClient()
     const { sales: liveFlashSales, loaded: flashLoaded, userTier: contextUserTier } = useFlashSales()
@@ -112,6 +117,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [selectedVariantData, setSelectedVariantData] = useState<any>(null)
     const [descExpanded, setDescExpanded] = useState(false)
     const [variantModalVisible, setVariantModalVisible] = useState(false)
+    const [compareShadesOpen, setCompareShadesOpen] = useState(false)
     const [showAddedToast, setShowAddedToast] = useState(false)
     const [notifyModalVisible, setNotifyModalVisible] = useState(false)
     const [similarProducts, setSimilarProducts] = useState<any[]>([])
@@ -356,6 +362,52 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const handleBuyNow = () => {
         if (!addSelectedVariantToBag()) return
         router.push("/checkout")
+    }
+
+    const beautyMatchReasons = useMemo(
+        () => matchBeautyProfileReasons(`${initialProduct.name || ""} ${initialProduct.description || ""}`, initialBeautyProfile),
+        [initialProduct.name, initialProduct.description, initialBeautyProfile]
+    )
+
+    const routinePairCandidate = useMemo(() => {
+        const pool = [...brandProducts, ...similarProducts]
+        for (const p of pool) {
+            if (!p || p.id === initialProduct.id) continue
+            const vList = Array.isArray(p.product_variants) ? p.product_variants : []
+            const availableVariant = vList.find((v: any) => Number(v.stock ?? 0) > 0) || (vList.length === 0 ? null : null)
+            if (availableVariant) {
+                const vp = variantFlashPricing(availableVariant, p, flashSales, flashNow, userTier)
+                return { product: p, variant: availableVariant, price: vp.salePrice, mrp: vp.mrp, regularPrice: vp.regularPrice }
+            }
+        }
+        return null
+    }, [brandProducts, similarProducts, initialProduct.id, flashSales, flashNow, userTier])
+
+    const handleAddRoutinePair = () => {
+        if (!addSelectedVariantToBag() || !routinePairCandidate) return
+        const { product: comp, variant: cv, price, mrp, regularPrice } = routinePairCandidate
+        const catIds = [
+            ...(comp.category_id ? [comp.category_id] : []),
+            ...(comp.product_categories || []).map((pc: any) => pc.category_id).filter(Boolean),
+        ]
+        addItem({
+            id: cv.id,
+            productId: comp.id,
+            variantId: cv.id,
+            name: comp.name,
+            price,
+            regularPrice,
+            mrp,
+            originalPrice: mrp,
+            image: cv.image_url || comp.thumbnail_url,
+            quantity: 1,
+            variantTitle: cv.title || "Standard",
+            categoryId: comp.category_id,
+            categoryIds: catIds,
+            brand: comp.brand || "",
+            stock: Number(cv.stock || 0),
+        })
+        toast.success(`Added ${product.name} + ${comp.name} to bag!`)
     }
 
     const toggleWishlist = async () => {
@@ -651,6 +703,15 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     )}
                     <h1 className="text-lg font-normal text-gray-900 mt-1 leading-snug">{product.name}</h1>
 
+                    {beautyMatchReasons.length > 0 && (
+                        <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-full bg-pink-50 border border-pink-100 px-2.5 py-1">
+                            <Sparkles className="w-3 h-3 text-[#fc2779]" />
+                            <span className="text-[11px] font-semibold text-[#fc2779]">
+                                {beautyMatchReasons.join(" · ")}
+                            </span>
+                        </div>
+                    )}
+
                     {averageRating > 0 && (
                         <button onClick={() => setReviewsModalVisible(true)} className="flex items-center gap-2 mt-2">
                             <div className="flex items-center gap-1 bg-green-700 text-white px-1.5 py-0.5 rounded text-[11px] font-bold">
@@ -749,9 +810,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     <div className="px-4 py-4 border-b border-gray-100">
                         <div className="flex items-center justify-between mb-3">
                             <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
-                            <button onClick={() => setVariantModalVisible(true)} className="flex items-center gap-0.5 text-[#fc2779] text-xs font-semibold">
-                                View All <ChevronDown className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-3">
+                                {product.product_variants.length > 1 && (
+                                    <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
+                                        <Columns2 className="w-3.5 h-3.5" /> Compare
+                                    </button>
+                                )}
+                                <button onClick={() => setVariantModalVisible(true)} className="flex items-center gap-0.5 text-[#fc2779] text-xs font-semibold">
+                                    View All <ChevronDown className="w-3.5 h-3.5" />
+                                </button>
+                            </div>
                         </div>
                         <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
                             {product.product_variants.map((v: any) => {
@@ -868,21 +936,40 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     </div>
                 </div>
 
-                {/* Product Details */}
+                {/* Product Details Tabs */}
                 {product.description && (
                     <div className="px-4 py-4 border-b border-gray-100">
-                        <h3 className="text-sm font-semibold text-gray-900 mb-2">Product Details</h3>
-                        <div
-                            className={`text-sm text-gray-600 leading-relaxed [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-gray-900 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-gray-900 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-gray-900 [&_strong]:font-bold [&_a]:text-rose-500 [&_a]:underline [&_img]:rounded-xl [&_img]:my-4 [&_img]:max-w-full [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_p]:mb-3 [&_br]:mb-2 ${descExpanded ? "" : "line-clamp-3"}`}
-                            dangerouslySetInnerHTML={{ __html: product.description }}
-                        />
-                        <button
-                            onClick={() => setDescExpanded(!descExpanded)}
-                            className="flex items-center gap-1 mt-2 text-[#fc2779] text-xs font-semibold"
-                        >
-                            {descExpanded ? "Show Less" : "Read More"}
-                            {descExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                        </button>
+                        <ProductDetailsTabs description={product.description} brand={product.brand} />
+                    </div>
+                )}
+
+                {/* Complete Your Routine Bundle — Mobile */}
+                {!showOOSButton && routinePairCandidate && (
+                    <div className="mx-4 my-4 rounded-xl border border-pink-100 bg-pink-50/30 p-3.5 space-y-2.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#fc2779]">Complete Your Routine · Pairs Well With</p>
+                        <div className="flex items-center gap-3">
+                            <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-gray-200 bg-white overflow-hidden shrink-0">
+                                {routinePairCandidate.product.thumbnail_url ? (
+                                    <img src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} className="w-full h-full object-cover" />
+                                ) : null}
+                            </Link>
+                            <div className="min-w-0 flex-1">
+                                <Link href={`/products/${routinePairCandidate.product.id}`} className="text-xs font-semibold text-gray-900 line-clamp-1 hover:underline">
+                                    {routinePairCandidate.product.name}
+                                </Link>
+                                <p className="text-[11px] text-gray-500">
+                                    + ₹{Math.round(routinePairCandidate.price).toLocaleString("en-IN")}
+                                    {routinePairCandidate.variant.title && routinePairCandidate.variant.title !== "Default" ? ` (${routinePairCandidate.variant.title})` : ""}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={handleAddRoutinePair}
+                                className="h-8 px-3 rounded-lg bg-gray-900 text-white text-[11px] font-bold shrink-0 hover:bg-[#fc2779] transition-colors"
+                            >
+                                Add Pair
+                            </button>
+                        </div>
                     </div>
                 )}
 
@@ -966,6 +1053,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             Be the first to review this product
                         </button>
                     )}
+                </div>
+
+                {/* Mobile Q&A */}
+                <div className="mx-4 my-4">
+                    <ProductQASection productId={product.id} initialQuestions={initialQuestions} />
                 </div>
 
                 {/* Similar Products */}
@@ -1096,6 +1188,15 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             )}
                             <h1 className="text-2xl font-normal text-gray-900 leading-snug">{product?.name}</h1>
 
+                            {beautyMatchReasons.length > 0 && (
+                                <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-pink-50 border border-pink-100 px-3 py-1">
+                                    <Sparkles className="w-3.5 h-3.5 text-[#fc2779]" />
+                                    <span className="text-xs font-semibold text-[#fc2779]">
+                                        {beautyMatchReasons.join(" · ")}
+                                    </span>
+                                </div>
+                            )}
+
                             {averageRating > 0 && (
                                 <button onClick={() => setReviewsModalVisible(true)} className="flex items-center gap-2 w-fit">
                                     <div className="flex items-center gap-1 bg-green-700 text-white px-1.5 py-0.5 rounded text-xs font-bold">
@@ -1172,9 +1273,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 <div>
                                     <div className="flex items-center justify-between mb-3">
                                         <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
-                                        <button onClick={() => setVariantModalVisible(true)} className="flex items-center gap-0.5 text-[#fc2779] text-xs font-semibold">
-                                            View All <ChevronDown className="w-3.5 h-3.5" />
-                                        </button>
+                                        <div className="flex items-center gap-3">
+                                            {(product?.product_variants?.length || 0) > 1 && (
+                                                <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
+                                                    <Columns2 className="w-3.5 h-3.5" /> Compare Shades
+                                                </button>
+                                            )}
+                                            <button onClick={() => setVariantModalVisible(true)} className="flex items-center gap-0.5 text-[#fc2779] text-xs font-semibold">
+                                                View All <ChevronDown className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
                                     </div>
                                     <div className="flex gap-3">
                                         {product?.product_variants?.map((v: any) => {
@@ -1289,21 +1397,38 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </div>
 
 
-                            {/* Description */}
+                            {/* Description Tabs */}
                             {product?.description && (
-                                <div>
-                                    <h3 className="text-sm font-semibold text-gray-900 mb-2">Product Details</h3>
-                                    <div
-                                        className={`text-sm text-gray-600 leading-relaxed [&_h1]:text-lg [&_h1]:font-bold [&_h1]:text-gray-900 [&_h2]:text-base [&_h2]:font-bold [&_h2]:text-gray-900 [&_h3]:text-sm [&_h3]:font-bold [&_h3]:text-gray-900 [&_strong]:font-bold [&_a]:text-rose-500 [&_a]:underline [&_img]:rounded-xl [&_img]:my-4 [&_img]:max-w-full [&_ul]:list-disc [&_ul]:pl-5 [&_ol]:list-decimal [&_ol]:pl-5 [&_li]:mb-1 [&_p]:mb-3 [&_br]:mb-2 ${descExpanded ? "" : "line-clamp-3"}`}
-                                        dangerouslySetInnerHTML={{ __html: product.description }}
-                                    />
-                                    <button
-                                        onClick={() => setDescExpanded(!descExpanded)}
-                                        className="flex items-center gap-1 mt-2 text-[#fc2779] text-xs font-semibold"
-                                    >
-                                        {descExpanded ? "Show Less" : "Read More"}
-                                        {descExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                                    </button>
+                                <ProductDetailsTabs description={product.description} brand={product.brand} />
+                            )}
+
+                            {/* Complete Your Routine Bundle — Desktop */}
+                            {!showOOSButton && routinePairCandidate && (
+                                <div className="rounded-xl border border-pink-100 bg-pink-50/30 p-4 space-y-2.5">
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#fc2779]">Complete Your Routine · Pairs Well With</p>
+                                    <div className="flex items-center gap-3">
+                                        <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-gray-200 bg-white overflow-hidden shrink-0">
+                                            {routinePairCandidate.product.thumbnail_url ? (
+                                                <img src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} className="w-full h-full object-cover" />
+                                            ) : null}
+                                        </Link>
+                                        <div className="min-w-0 flex-1">
+                                            <Link href={`/products/${routinePairCandidate.product.id}`} className="text-sm font-semibold text-gray-900 line-clamp-1 hover:underline">
+                                                {routinePairCandidate.product.name}
+                                            </Link>
+                                            <p className="text-xs text-gray-500">
+                                                + ₹{Math.round(routinePairCandidate.price).toLocaleString("en-IN")}
+                                                {routinePairCandidate.variant.title && routinePairCandidate.variant.title !== "Default" ? ` · Shade: ${routinePairCandidate.variant.title}` : ""}
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={handleAddRoutinePair}
+                                            className="h-9 px-4 rounded-lg bg-gray-900 text-white text-xs font-bold shrink-0 hover:bg-[#fc2779] transition-colors"
+                                        >
+                                            Add Both to Bag
+                                        </button>
+                                    </div>
                                 </div>
                             )}
 
@@ -1431,6 +1556,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     </div>
                 )}
 
+                {/* Desktop Q&A */}
+                <div className="max-w-7xl mx-auto px-8 pb-8">
+                    <ProductQASection productId={product.id} initialQuestions={initialQuestions} />
+                </div>
+
                 {/* Desktop Similar Products */}
                 {similarProducts.length > 0 && (
                     <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100">
@@ -1532,6 +1662,56 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 variants={product?.product_variants || []}
                 onClose={() => setReviewsModalVisible(false)}
             />
+
+            {compareShadesOpen && (
+                <ShadeCompareModal
+                    open={compareShadesOpen}
+                    onClose={() => setCompareShadesOpen(false)}
+                    productName={product.name}
+                    fallbackImage={product.thumbnail_url}
+                    variants={product?.product_variants || []}
+                    selectedVariantId={selectedVariant}
+                    getVariantPrice={getVariantPrice}
+                    onSelectVariant={(variantId) => {
+                        const v = (product?.product_variants || []).find((row: any) => row.id === variantId)
+                        if (!v) return
+                        const vp = getVariantPrice(v)
+                        const variantImages = (v.variant_images || [])
+                            .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
+                            .map((vi: any) => vi.url)
+                            .filter(Boolean)
+                        setSelectedVariant(v.id)
+                        setSelectedVariantData({
+                            id: v.id, title: v.title, price: v.price,
+                            calculated_price: vp.salePrice, image_url: v.image_url || null,
+                            stock: v.stock, hex_code: v.hex_code,
+                            images: variantImages.length > 0 ? variantImages : (v.image_url ? [v.image_url] : []),
+                        })
+                    }}
+                    onQuickAddVariant={(v) => {
+                        const vp = getVariantPrice(v)
+                        addItem({
+                            id: v.id,
+                            productId: product.id,
+                            variantId: v.id,
+                            name: product.name,
+                            price: vp.salePrice,
+                            regularPrice: vp.regularPrice,
+                            mrp: vp.mrp,
+                            originalPrice: vp.mrp,
+                            image: v.image_url || product.thumbnail_url,
+                            quantity: 1,
+                            variantTitle: v.title || "Standard",
+                            categoryId: product.category_id,
+                            categoryIds: productCategoryIds,
+                            brand: product.brand || "",
+                            stock: Number(v.stock || 0),
+                        })
+                        setShowAddedToast(true)
+                        setTimeout(() => setShowAddedToast(false), 2000)
+                    }}
+                />
+            )}
 
             {/* Serviceable Pincodes Modal */}
             {showPincodeList && (

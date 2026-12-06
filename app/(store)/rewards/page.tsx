@@ -2,7 +2,7 @@ import { redirect } from "next/navigation"
 import { getLoyaltyData } from "@/app/actions/loyalty"
 import { LOYALTY_TIERS, loyaltyTierLabel, normalizeLoyaltyTier, type LoyaltyTier } from "@/lib/loyalty-tiers"
 import { AdminTierSwitcher } from "@/components/store/admin-tier-switcher"
-import { ChevronLeft, ChevronRight, Crown, Star, Zap, History, Check, Lock } from "lucide-react"
+import { ChevronLeft, ChevronRight, Crown, Star, Zap, History, Check, Lock, UserPlus, Tag, ShoppingBag } from "lucide-react"
 import Link from "next/link"
 
 const TIER_STYLES: Record<LoyaltyTier, {
@@ -104,7 +104,7 @@ export default async function RewardsPage() {
                 )}
 
                 {/* Transaction History — paired directly below balance for quick ledger access */}
-                <Link href="/rewards/history" className="block rounded-2xl border border-slate-100 bg-white p-4 shadow-sm mb-6 hover:border-slate-200 transition-colors">
+                <Link href="/rewards/history" className="block rounded-2xl border border-slate-100 bg-white p-4 shadow-sm mb-4 hover:border-slate-200 transition-colors">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center gap-3">
                             <div className="w-9 h-9 rounded-xl bg-slate-50 border border-slate-100 flex items-center justify-center">
@@ -118,6 +118,31 @@ export default async function RewardsPage() {
                         <ChevronRight className="w-4 h-4 text-slate-300" />
                     </div>
                 </Link>
+
+                {/* Earn & Spend Quick Actions */}
+                <div className="grid grid-cols-3 gap-2.5 mb-6">
+                    <Link href="/profile/invite" className="rounded-2xl border border-pink-100 bg-white p-3.5 text-center shadow-sm hover:border-[#fc2779]/40 transition-colors">
+                        <div className="w-8 h-8 rounded-xl bg-pink-50 text-[#fc2779] flex items-center justify-center mx-auto mb-2">
+                            <UserPlus className="w-4 h-4" />
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-900 leading-tight">Invite Friends</p>
+                        <p className="text-[10px] text-[#fc2779] font-semibold mt-0.5">+100 Coins</p>
+                    </Link>
+                    <Link href="/offers" className="rounded-2xl border border-slate-100 bg-white p-3.5 text-center shadow-sm hover:border-slate-200 transition-colors">
+                        <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-2">
+                            <Tag className="w-4 h-4" />
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-900 leading-tight">Live Offers</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">Flash &amp; Coupons</p>
+                    </Link>
+                    <Link href="/shop" className="rounded-2xl border border-slate-100 bg-white p-3.5 text-center shadow-sm hover:border-slate-200 transition-colors">
+                        <div className="w-8 h-8 rounded-xl bg-slate-50 text-slate-700 flex items-center justify-center mx-auto mb-2">
+                            <ShoppingBag className="w-4 h-4" />
+                        </div>
+                        <p className="text-[11px] font-bold text-slate-900 leading-tight">Shop &amp; Earn</p>
+                        <p className="text-[10px] text-slate-400 mt-0.5">1 Coin / ₹100</p>
+                    </Link>
+                </div>
 
                 {/* Tier Indicator — horizontal row of circles like Nykaa/Tira */}
                 <div className="rounded-2xl bg-white border border-slate-100 shadow-sm p-5 mb-6">

@@ -200,6 +200,21 @@ it('allows Free Store Pickup checkout even with no saved addresses and zero ship
   expect(mocks.checkout).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({fulfillmentType:'pickup',shippingMethodId:''}))
   expect(mocks.place).toHaveBeenCalledWith(expect.objectContaining({full_name:'Bina',phone:'9876543210',street:'Michael Plaza 1st Floor, Wangkhei Angom Leikai'}),expect.anything(),expect.objectContaining({order_type:'pickup',shipping_method_id:null}),undefined,undefined,undefined,undefined,undefined,undefined,expect.any(String))
 })
+it('blocks Free Store Pickup checkout when mobile number is invalid and normalizes +91 prefixes',async()=>{
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid',full_name:'Bina',phone:'12345'}} initialAddresses={[]}/>))
+  await act(async()=>button('Free Store Pickup').click())
+  expect(container.textContent).toContain('Enter a valid 10-digit Indian mobile number')
+  const phoneInput=container.querySelector('#pickup-phone') as HTMLInputElement
+  await act(async()=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(phoneInput,'+91 9876543210')
+    phoneInput.dispatchEvent(new Event('input',{bubbles:true}))
+  })
+  expect(container.textContent).not.toContain('Enter a valid 10-digit Indian mobile number')
+  mocks.checkout.mockResolvedValue({success:true,quote:{...quote([item(),item('milani',1600)]),fulfillmentType:'pickup',shippingBasePrice:0,shippingPrice:0,shippingLabel:'Wangkhei Store Pickup',deliveryTimeLabel:'Ready in ~2 hours (9:00 AM – 6:00 PM)',total:3100},fingerprint:'pickup-fp'})
+  await act(async()=>button('Pay at Store').click())
+  await act(async()=>button('Place Order • Pay at Store').click());await settle()
+  expect(mocks.place).toHaveBeenCalledWith(expect.objectContaining({full_name:'Bina',phone:'9876543210'}),expect.anything(),expect.objectContaining({order_type:'pickup'}),undefined,undefined,undefined,undefined,undefined,undefined,expect.any(String))
+})
 it('surfaces a one-tap welcome offer banner in checkout for personal promo codes',async()=>{
   const welcomePromo={id:'wp1',code:'WELCOME7K9P2M',apply_to:'all',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'customer',is_active:true}
   await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} allPromos={[welcomePromo]}/>))

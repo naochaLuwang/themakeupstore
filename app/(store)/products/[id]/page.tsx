@@ -3,6 +3,8 @@ import { createClient } from "@/utils/supabase/server"
 import { notFound } from "next/navigation"
 import ProductClient from "./product-client"
 import { readCurrentSessionUserTier } from "@/lib/loyalty-tier-server"
+import { getProductQuestions } from "@/app/actions/product-qa"
+import type { BeautyProfileData } from "@/lib/beauty-profile"
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
     const { id } = await params
@@ -169,14 +171,34 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         }
     }
 
-    // Fetch active flash sales (scope-based matching) and signed-in customer tier
-    const [{ data: allFlashSales }, initialUserTier] = await Promise.all([
+    // Fetch active flash sales, user tier, Q&A, and signed-in beauty profile
+    const [{ data: allFlashSales }, initialUserTier, initialQuestions, beautyProfile] = await Promise.all([
         supabase
             .from('flash_sales')
             .select('*')
             .eq('is_active', true)
             .gt('ends_at', now),
         readCurrentSessionUserTier(),
+        getProductQuestions(id).catch(() => []),
+        (async (): Promise<BeautyProfileData | null> => {
+            try {
+                const { data: { user } } = await supabase.auth.getUser()
+                if (!user) return null
+                const { data: prof } = await supabase
+                    .from('profiles')
+                    .select('skin_type, skin_tone, skin_concerns')
+                    .eq('id', user.id)
+                    .maybeSingle()
+                if (!prof) return null
+                return {
+                    skinType: prof.skin_type ?? null,
+                    skinTone: prof.skin_tone ?? null,
+                    skinConcerns: Array.isArray(prof.skin_concerns) ? prof.skin_concerns : [],
+                }
+            } catch {
+                return null
+            }
+        })(),
     ])
 
     // Find brand link
@@ -195,5 +217,5 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         }
     }
 
-    return <ProductClient key={id} initialProduct={initialProduct} activeBXGY={activeBXGY} activeGift={activeGift} initialFlashSales={allFlashSales || []} initialUserTier={initialUserTier} brandLink={brandLink} />
+    return <ProductClient key={id} initialProduct={initialProduct} activeBXGY={activeBXGY} activeGift={activeGift} initialFlashSales={allFlashSales || []} initialUserTier={initialUserTier} brandLink={brandLink} initialQuestions={initialQuestions} initialBeautyProfile={beautyProfile} />
 }

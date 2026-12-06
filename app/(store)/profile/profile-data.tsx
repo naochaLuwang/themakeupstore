@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { ProfileContent } from "./profile-content"
 import { getMyGiftCards } from "@/app/actions/gift-cards"
 import { getLoyaltyData } from "@/app/actions/loyalty"
+import type { BeautyProfileData } from "@/lib/beauty-profile"
 
 export default async function ProfileData() {
   let supabase: any
@@ -66,6 +67,23 @@ export default async function ProfileData() {
   }
 
   const profile = profileRes.data
+  let beautyProfile: BeautyProfileData | null = null
+  try {
+    const { data: bp } = await supabase
+      .from("profiles")
+      .select("skin_type, skin_tone, skin_concerns")
+      .eq("id", user.id)
+      .maybeSingle()
+    if (bp) {
+      beautyProfile = {
+        skinType: bp.skin_type ?? null,
+        skinTone: bp.skin_tone ?? null,
+        skinConcerns: Array.isArray(bp.skin_concerns) ? bp.skin_concerns : [],
+      }
+    }
+  } catch {
+    beautyProfile = null
+  }
   const ordersCount = ordersCountRes.count ?? 0
   const wishlistCount = wishlistRes.count ?? 0
   const addressesCount = addressesRes.count ?? 0
@@ -85,6 +103,7 @@ export default async function ProfileData() {
       thumbMap={thumbMap}
       giftCards={giftCards}
       loyaltyData={loyaltyData}
+      beautyProfile={beautyProfile}
     />
   )
 }

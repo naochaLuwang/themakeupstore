@@ -12,13 +12,14 @@ export interface CatalogProduct extends CatalogPricingProduct {
   product_categories: { category_id: string }[]
   product_concerns?: { concern_id: string }[]
 }
-export interface CatalogState { q: string; categories: string[]; brands: string[]; price: string; inStock: boolean; sort: CatalogSort }
+export interface CatalogState { q: string; categories: string[]; brands: string[]; price: string; inStock: boolean; onSale: boolean; sort: CatalogSort }
 export interface CatalogScope { category?: string; extraCategories?: string[]; concern?: string }
 export interface CatalogResult {
   products: CatalogProduct[]; total: number
   facets: { brands: string[]; categories: CatalogCategory[] }
   suggestions: { name: string; slug: string }[]; sales: FlashSaleRow[]; validUntil: number
   userTier?: LoyaltyTier | null
+  fallbackProducts?: CatalogProduct[]
 }
 export const CATALOG_PRICES = [
   { value: 'under-500', label: 'Under ₹500', min: 0, max: 500 },
@@ -37,6 +38,7 @@ export function readCatalogState(params: URLSearchParams, search = false): Catal
     categories: list(params.getAll('category')), brands: list(params.getAll('brand')),
     price: CATALOG_PRICES.some(p => p.value === params.get('price')) ? params.get('price')! : '',
     inStock: params.get('stock') === 'in',
+    onSale: params.get('sale') === '1',
     sort: CATALOG_SORTS.some(s => s.value === rawSort) ? rawSort as CatalogSort : search ? 'relevance' : 'newest',
   }
 }
@@ -47,6 +49,7 @@ export function catalogParams(state: CatalogState, search = false) {
   for (const value of list(state.brands)) params.append('brand', value)
   if (state.price) params.set('price', state.price)
   if (state.inStock) params.set('stock', 'in')
+  if (state.onSale) params.set('sale', '1')
   if (state.sort !== (search ? 'relevance' : 'newest')) params.set('sort', state.sort)
   return params
 }
@@ -144,12 +147,14 @@ export function queryCatalog(products: CatalogProduct[], categories: CatalogCate
     }
     const score = searchScore(product, state.q, [...ancestors].map(id => byId.get(id)?.name || '').join(' '))
     if (!score) return []
-    return [{ product, score, price: productFlashPricing(product, sales, now, userTier).salePrice, stock: catalogInStock(product), ids, ancestors }]
+    const pricing = productFlashPricing(product, sales, now, userTier)
+    return [{ product, score, price: pricing.salePrice, onSale: pricing.salePrice < pricing.mrp, stock: catalogInStock(product), ids, ancestors }]
   })
   const range = CATALOG_PRICES.find(p => p.value === state.price)
   const brands = new Set(state.brands.map(normalizeSearch))
   const filtered = rows.filter(row => (!state.categories.length || row.ids.some(id => selectedIds.has(id))) &&
     (!state.brands.length || brands.has(normalizeSearch(row.product.brand || ''))) && (!state.inStock || row.stock) &&
+    (!state.onSale || row.onSale) &&
     (!range || (row.price >= range.min && row.price < range.max)))
   filtered.sort((a, b) => {
     const stock = Number(b.stock) - Number(a.stock)
@@ -161,17 +166,29 @@ export function queryCatalog(products: CatalogProduct[], categories: CatalogCate
     return Date.parse(b.product.created_at) - Date.parse(a.product.created_at) || a.product.id.localeCompare(b.product.id)
   })
   const times = flashSaleBoundaries(sales, userTier).filter(t => t > now)
-  return { products: filtered.slice(0, limit).map(({ product: p }) => ({
+  const serializeProduct = (p: CatalogProduct): CatalogProduct => ({
     id: p.id, name: p.name, slug: p.slug, brand: p.brand, thumbnail_url: p.thumbnail_url,
     created_at: p.created_at, has_variants: p.has_variants, tag: p.tag, category_id: p.category_id,
     base_price: p.base_price, discount_type: p.discount_type, discount_value: p.discount_value,
     product_categories: p.product_categories, product_variants: p.product_variants,
-  })), total: filtered.length,
+  })
+  const fallbackProducts = filtered.length === 0
+    ? products
+        .filter((p) => {
+          const ids = assigned(p)
+          return !ids.some(id => !visible(id)) && catalogInStock(p)
+        })
+        .sort((a, b) => Number(b.tag?.toUpperCase() === 'BESTSELLER') - Number(a.tag?.toUpperCase() === 'BESTSELLER') || Date.parse(b.created_at) - Date.parse(a.created_at))
+        .slice(0, 4)
+        .map(serializeProduct)
+    : undefined
+  return { products: filtered.slice(0, limit).map(({ product: p }) => serializeProduct(p)), total: filtered.length,
     facets: { brands: [...new Map(rows.map(r => r.product.brand).filter((b): b is string => !!b).map(b => [normalizeSearch(b), b])).values()].sort(),
       categories: categories.filter(c => visible(c.id) && rows.some(r => r.ancestors.has(c.id))).sort((a, b) => a.name.localeCompare(b.name)) },
     suggestions: state.q.length >= 2 ? categories.filter(c => visible(c.id) && normalizeSearch(c.name).includes(normalizeSearch(state.q)))
       .slice(0, 4).map(c => ({ name: c.name, slug: c.slug })) : [], sales,
     userTier,
+    fallbackProducts,
     validUntil: Math.min(now + 60_000, ...times),
   }
 }
