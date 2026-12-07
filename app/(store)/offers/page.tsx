@@ -256,7 +256,7 @@ export default function OffersPage() {
                                                     </span>
                                                     {isPersonal && (
                                                         <span className="inline-flex items-center rounded-md border border-stone-300 bg-stone-50 text-slate-700 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider">
-                                                            Member Offer
+                                                            {(promo as { welcome_source?: string | null }).welcome_source === "app_signup" ? "App Exclusive" : "Member Offer"}
                                                         </span>
                                                     )}
                                                 </div>

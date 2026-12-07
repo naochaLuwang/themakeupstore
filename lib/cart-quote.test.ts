@@ -262,6 +262,20 @@ it('applies personal welcome ₹200 promo on ₹999+ only for its assigned accou
  // Different user cannot steal the personal welcome promo
  await expect(checkoutQuote(db(),ids[7],cart(2),{...input(),promoCode:'WELCOME7K9P2M'})).rejects.toThrow()
 })
+it('blocks app_signup welcome vouchers on the website and allows them in the mobile app while referrals work everywhere',async()=>{
+ tables.buy_x_get_y=[];tables.free_gifts=[]
+ tables.promo_codes=[
+  {id:ids[9],code:'APPWELCOME',apply_to:'all',is_active:true,discount_type:'fixed',discount_value:200,min_order_amount:999,
+   max_discount_amount:200,usage_limit:1,used_count:0,once_per_user:true,assigned_user_id:ids[8],welcome_source:'app_signup',promo_code_products:[],promo_code_categories:[]},
+  {id:ids[6],code:'REFWELCOME',apply_to:'all',is_active:true,discount_type:'fixed',discount_value:200,min_order_amount:999,
+   max_discount_amount:200,usage_limit:1,used_count:0,once_per_user:true,assigned_user_id:ids[8],welcome_source:'referral',promo_code_products:[],promo_code_categories:[]},
+ ]
+ await expect(checkoutQuote(db(),ids[8],cart(2),{...input(),promoCode:'APPWELCOME',isNativeApp:false})).rejects.toThrow('mobile app')
+ const appOk=await checkoutQuote(db(),ids[8],cart(2),{...input(),promoCode:'APPWELCOME',isNativeApp:true})
+ expect(appOk.promoDiscount).toBe(200)
+ const refWebOk=await checkoutQuote(db(),ids[8],cart(2),{...input(),promoCode:'REFWELCOME',isNativeApp:false})
+ expect(refWebOk.promoDiscount).toBe(200)
+})
 it('quotes zero shipping for store pickup even without a shipping method and alters the quote fingerprint',async()=>{
  tables.buy_x_get_y=[];tables.free_gifts=[];tables.promo_codes=[]
  const deliveryQuote=await checkoutQuote(db(),ids[8],cart(1),input())

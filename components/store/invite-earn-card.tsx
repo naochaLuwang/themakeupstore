@@ -102,7 +102,10 @@ export function InviteEarnCard({
           </div>
 
           <p className="text-xs text-slate-600 mb-3">
-            Valid on orders of ₹{welcomeVoucher.minOrderAmount.toLocaleString("en-IN")}+. Apply at checkout like a promo code.
+            Valid on orders of ₹{welcomeVoucher.minOrderAmount.toLocaleString("en-IN")}+.{" "}
+            {welcomeVoucher.source === "app_signup"
+              ? "Redeemable inside The Makeup Store mobile app at checkout."
+              : "Apply at checkout like a promo code."}
           </p>
 
           <div className="flex items-center gap-2">

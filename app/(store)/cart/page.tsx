@@ -26,6 +26,8 @@ import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
 import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { pickTopUpMinis, topUpShelfSubtitle } from "@/lib/cart-topups"
+import { Capacitor } from "@capacitor/core"
+import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
 
 const OfferProductsPanel = dynamic(() => import("@/components/store/offer-products-panel"), { ssr: false })
 
@@ -39,6 +41,7 @@ export default function CartPage() {
     const { items, addItem, removeItem, updateQuantity, bxgyDiscounts, giftProgress, hasAutomaticOffer, appliedPromo, setAppliedPromo, getDiscountAmount } = useCart() as any
     const { sales: flashSales, now: flashNow, userTier } = useFlashSales()
     const [mounted, setMounted] = useState(false)
+    const isNativeApp = mounted ? Capacitor.isNativePlatform() : false
     const [recommendations, setRecommendations] = useState<any[]>([])
     const [topUpCandidates, setTopUpCandidates] = useState<any[]>([])
     const [couponCode, setCouponCode] = useState("")
@@ -82,13 +85,22 @@ export default function CartPage() {
         return () => { cancelled = true }
     }, [])
 
+    useEffect(() => {
+        if (!mounted || isNativeApp || !appliedPromo || allPromos.length === 0) return
+        const match = allPromos.find((p: any) => p.code === appliedPromo.code)
+        if (match && isAppOnlyWelcomePromo(match)) {
+            setAppliedPromo?.(null)
+            toast.info(APP_ONLY_COUPON_MESSAGE)
+        }
+    }, [mounted, isNativeApp, appliedPromo, allPromos, setAppliedPromo])
+
     const applyCartCoupon = async (rawCode: string) => {
         if (hasAutomaticOffer) return toast.error("Coupons cannot be combined with these offers")
         const clean = rawCode.trim().toUpperCase()
         if (!clean || applyingCoupon) return
         setApplyingCoupon(true)
         try {
-            const res = await validatePromoCode(clean, items)
+            const res = await validatePromoCode(clean, items, { isNativeApp })
             if (res.success) {
                 setAppliedPromo?.(res)
                 toast.success(`Coupon ${clean} applied!`)
@@ -264,7 +276,8 @@ export default function CartPage() {
     const welcomeBanner = !hasAutomaticOffer && !appliedPromo && welcomePromo ? (() => {
         const minReq = Number(welcomePromo.min_order_amount || 999)
         const needed = Math.max(0, Math.round(minReq - subtotal))
-        const eligible = needed === 0
+        const appLocked = isAppOnlyWelcomePromo(welcomePromo) && !isNativeApp
+        const eligible = needed === 0 && !appLocked
         return (
             <div className="rounded-xl border border-pink-200 bg-pink-50/75 p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -272,12 +285,21 @@ export default function CartPage() {
                         Welcome Gift · ₹{Number(welcomePromo.discount_value || 200)} Off ({welcomePromo.code})
                     </p>
                     <p className="text-[11px] text-pink-700 mt-0.5">
-                        {eligible
-                            ? "Your bag qualifies! Tap Apply to save now."
-                            : `Add ₹${needed.toLocaleString("en-IN")} more (min ₹${minReq.toLocaleString("en-IN")}) to unlock.`}
+                        {appLocked
+                            ? "App exclusive — open The Makeup Store mobile app to redeem."
+                            : eligible
+                                ? "Your bag qualifies! Tap Apply to save now."
+                                : `Add ₹${needed.toLocaleString("en-IN")} more (min ₹${minReq.toLocaleString("en-IN")}) to unlock.`}
                     </p>
                 </div>
-                {eligible && (
+                {appLocked ? (
+                    <Link
+                        href="/welcome"
+                        className="shrink-0 h-8 px-3 rounded-full border border-pink-300 bg-white text-[#fc2779] text-xs font-bold inline-flex items-center justify-center hover:bg-pink-50 transition-colors"
+                    >
+                        Open App
+                    </Link>
+                ) : eligible ? (
                     <button
                         type="button"
                         disabled={applyingCoupon || checkingOffers}
@@ -286,7 +308,7 @@ export default function CartPage() {
                     >
                         {applyingCoupon ? "Applying..." : "Apply"}
                     </button>
-                )}
+                ) : null}
             </div>
         )
     })() : null
@@ -1190,16 +1212,21 @@ export default function CartPage() {
                     </DialogHeader>
                     <div className="space-y-3 max-h-[60dvh] overflow-y-auto pr-1">
                         {allPromos.map((promo: any) => {
+                            const appLocked = isAppOnlyWelcomePromo(promo) && !isNativeApp
                             let isEligible = false
                             let reason = "Unavailable"
-                            try {
-                                const res = checkPromoEligibility(promo, items)
-                                isEligible = res.isEligible
-                                reason = res.reasons?.[0] || "Check minimum order value"
-                            } catch {
-                                // default ineligible
+                            if (appLocked) {
+                                reason = APP_ONLY_COUPON_MESSAGE
+                            } else {
+                                try {
+                                    const res = checkPromoEligibility(promo, items)
+                                    isEligible = res.isEligible
+                                    reason = res.reasons?.[0] || "Check minimum order value"
+                                } catch {
+                                    // default ineligible
+                                }
                             }
-                            const unlocked = isEligible && !hasAutomaticOffer
+                            const unlocked = isEligible && !appLocked && !hasAutomaticOffer
                             return (
                                 <div
                                     key={promo.id}

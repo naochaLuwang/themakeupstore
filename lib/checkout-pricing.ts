@@ -3,6 +3,7 @@ import { FREE_SHIPPING_THRESHOLD } from '@/lib/cart-constants'
 import { merchandiseQuote, monetaryAmount, uuidPattern } from '@/lib/cart-quote'
 import { activeOffer, couponOfferMessage, roundMoney } from '@/lib/promotion-engine'
 import type { CouponDefinition } from '@/lib/order-edit'
+import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from '@/lib/app-coupon'
 export { calculateBXGY } from '@/lib/promotion-engine'
 export type { BXGYRule, PromotionUse } from '@/lib/promotion-engine'
 export { positiveQuantity, uuidPattern } from '@/lib/cart-quote'
@@ -10,6 +11,7 @@ export type { PricedItem, FreeItem } from '@/lib/cart-quote'
 export interface PricingInput {
   shippingMethodId?: string; pincode: string; promoCode?: string
   giftCardCode?: string; coinAmount?: number; fulfillmentType?: 'delivery' | 'pickup'
+  isNativeApp?: boolean
 }
 export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems: unknown, input: PricingInput) {
   const merchandise = await merchandiseQuote(db,userId,rawItems)
@@ -23,6 +25,7 @@ export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems
     const { data: promo, error: promoError } = await db.from('promo_codes').select('*,promo_code_products(product_id),promo_code_categories(category_id)').eq('code', input.promoCode.toUpperCase()).single()
     if (promoError || !promo || !activeOffer(promo)) throw new Error('Promo code is no longer applicable')
     if (promo.assigned_user_id && promo.assigned_user_id !== userId) throw new Error('Promo code is no longer applicable')
+    if (isAppOnlyWelcomePromo(promo) && !input.isNativeApp) throw new Error(APP_ONLY_COUPON_MESSAGE)
     const eligible = items.filter(item => promo.apply_to === 'all' || (promo.apply_to === 'specific_products' && promo.promo_code_products.some((p: { product_id: string }) => p.product_id === item.productId)) ||
       (promo.apply_to === 'specific_categories' && promo.promo_code_categories.some((c: { category_id: string }) => item.categoryIds.includes(c.category_id))))
     promoEligibleVariantIds=eligible.map(i=>i.variantId)

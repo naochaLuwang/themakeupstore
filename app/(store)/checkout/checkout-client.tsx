@@ -27,6 +27,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
+import { Capacitor } from "@capacitor/core"
+import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
 
 interface CheckoutClientProps {
     profile: any
@@ -269,8 +271,12 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const handleApplyPromo = async (promo: any) => {
         if (loading) return
         if (hasAutomaticOffer) return toast.error("Coupons cannot be combined with these offers")
+        const isNativeApp = Capacitor.isNativePlatform()
+        if (isAppOnlyWelcomePromo(promo) && !isNativeApp) {
+            return toast.error(APP_ONLY_COUPON_MESSAGE)
+        }
         try {
-            const result = await validatePromoCode(promo.code, items)
+            const result = await validatePromoCode(promo.code, items, { isNativeApp })
             if (result.success) {
                 setAppliedPromo({
                     ...result,
@@ -342,11 +348,13 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         const inputKey = paidCartKey(items)
         const quoteRevision = useCart.getState().offerQuoteRevision
         const isPickup = fulfillmentType === "pickup"
+        const isNativeApp = Capacitor.isNativePlatform()
         const checked = await getCheckoutQuote(items, {
             fulfillmentType,
             shippingMethodId: isPickup ? "" : selectedShippingId!,
             pincode: isPickup ? "795005" : String(selectedAddress.pincode),
-            promoCode: appliedPromo?.code, giftCardCode: giftCard?.code, coinAmount: coinDiscount
+            promoCode: appliedPromo?.code, giftCardCode: giftCard?.code, coinAmount: coinDiscount,
+            isNativeApp,
         })
         if (paidCartKey(useCart.getState().items) !== inputKey) throw new Error('Your basket changed. Please review it before placing your order.')
         if (useCart.getState().offerQuoteRevision !== quoteRevision) {
@@ -430,13 +438,15 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 return
             }
             const canonicalItems = useCart.getState().items
+            const isNativeApp = Capacitor.isNativePlatform()
             const commonOrderArgs = [
                 activeOrderAddress, canonicalItems,
                 {
                     total: quote.total, price: quote.shippingPrice, methodName: quote.shippingLabel, deliveryTimeLabel: quote.deliveryTimeLabel || undefined,
                     shipping_method_id: fulfillmentType === "pickup" ? null : selectedShippingId,
                     order_type: fulfillmentType,
-                    quoteFingerprint: checked.fingerprint
+                    quoteFingerprint: checked.fingerprint,
+                    isNativeApp,
                 },
                 appliedPromo ? { code: appliedPromo.code, discount: quote.promoDiscount } : undefined,
                 undefined, undefined,
@@ -489,6 +499,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                         giftCardCode: giftCard?.code || null,
                         giftCardDiscount,
                         coinDiscount,
+                        isNativeApp,
                     }),
                 })
                 if (!orderRes.ok) {
@@ -553,12 +564,24 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         }
     }
 
+    useEffect(() => {
+        if (!mounted || Capacitor.isNativePlatform() || !appliedPromo || allPromos.length === 0) return
+        const match = allPromos.find((p: any) => p.code === appliedPromo.code)
+        if (match && isAppOnlyWelcomePromo(match)) {
+            setAppliedPromo(null)
+            toast.info(APP_ONLY_COUPON_MESSAGE)
+        }
+    }, [mounted, appliedPromo, allPromos, setAppliedPromo])
+
     if (!mounted) return null
 
+    const isNativeApp = Capacitor.isNativePlatform()
     const eligiblePromos = (hasAutomaticOffer ? [] : allPromos).filter((p: any) => {
+        if (isAppOnlyWelcomePromo(p) && !isNativeApp) return false
         try { return checkPromoEligibility(p, items).isEligible } catch { return false }
     })
     const ineligiblePromos = allPromos.filter((p: any) => {
+        if (isAppOnlyWelcomePromo(p) && !isNativeApp) return true
         try { return !checkPromoEligibility(p, items).isEligible } catch { return true }
     })
     const personalWelcomePromo = allPromos.find((p: any) => Boolean(p?.assigned_user_id))
@@ -798,7 +821,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                         ) : (
                             <div className="space-y-2">
                                 {!hasAutomaticOffer && personalWelcomePromo && (() => {
-                                    const welcomeEligible = checkPromoEligibility(personalWelcomePromo, items).isEligible
+                                    const appLocked = isAppOnlyWelcomePromo(personalWelcomePromo) && !isNativeApp
+                                    const welcomeEligible = !appLocked && checkPromoEligibility(personalWelcomePromo, items).isEligible
                                     const minReq = Number(personalWelcomePromo.min_order_amount || 999)
                                     const needed = Math.max(0, Math.round(minReq - currentSubtotal))
                                     return (
@@ -808,12 +832,18 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                     Welcome Gift · Save ₹{Number(personalWelcomePromo.discount_value || 200)} ({personalWelcomePromo.code})
                                                 </p>
                                                 <p className="text-[11px] text-pink-700 mt-0.5">
-                                                    {welcomeEligible
-                                                        ? "Unlocked! Tap Apply to save instantly."
-                                                        : `Add ₹${needed.toLocaleString("en-IN")} more (min ₹${minReq.toLocaleString("en-IN")}) to unlock.`}
+                                                    {appLocked
+                                                        ? "App exclusive — open The Makeup Store mobile app to apply."
+                                                        : welcomeEligible
+                                                            ? "Unlocked! Tap Apply to save instantly."
+                                                            : `Add ₹${needed.toLocaleString("en-IN")} more (min ₹${minReq.toLocaleString("en-IN")}) to unlock.`}
                                                 </p>
                                             </div>
-                                            {welcomeEligible && (
+                                            {appLocked ? (
+                                                <span className="shrink-0 rounded-full border border-pink-200 bg-white px-2.5 py-1 text-[10px] font-bold text-[#fc2779]">
+                                                    App Only
+                                                </span>
+                                            ) : welcomeEligible ? (
                                                 <button
                                                     type="button"
                                                     disabled={loading}
@@ -822,7 +852,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                 >
                                                     Apply
                                                 </button>
-                                            )}
+                                            ) : null}
                                         </div>
                                     )
                                 })()}
@@ -1335,6 +1365,9 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <p className="text-xs font-extrabold uppercase tracking-wider text-gray-400 mb-3">Other offers</p>
                                 {ineligiblePromos.map((promo: any) => {
                                     const { reasons } = (() => {
+                                        if (isAppOnlyWelcomePromo(promo) && !isNativeApp) {
+                                            return { reasons: [APP_ONLY_COUPON_MESSAGE] }
+                                        }
                                         try { return checkPromoEligibility(promo, items) } catch { return { reasons: ["Error checking eligibility"] } }
                                     })()
                                     return (

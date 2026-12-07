@@ -22,6 +22,7 @@ export async function POST(req: NextRequest) {
             pincode: isPickup ? '795005' : String(raw.pincode || ''),
             promoCode: raw.promoCode || undefined, giftCardCode: raw.giftCardCode || undefined,
             coinAmount: raw.coinDiscount || 0,
+            isNativeApp: Boolean(raw.isNativeApp),
         }
         const db = await createAdminClient()
         const quote = await checkoutQuote(db, user.id, raw.cartItems, input)

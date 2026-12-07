@@ -1,6 +1,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { Capacitor } from '@capacitor/core'
 import CheckoutClient from './checkout-client'
 import { useCart, type CartItem } from '@/components/store/use-cart'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
@@ -229,4 +230,16 @@ it('surfaces a one-tap welcome offer banner in checkout for personal promo codes
   await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} allPromos={[welcomePromo]}/>))
   expect(container.textContent).toContain('Welcome Gift · Save ₹200 (WELCOME7K9P2M)')
   expect(container.textContent).toContain('Unlocked! Tap Apply to save instantly.')
+})
+it('blocks applying app_signup welcome vouchers on the website and unlocks them inside the native mobile app',async()=>{
+  const appPromo={id:'wp2',code:'APPWELCOME200',apply_to:'all',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'customer',welcome_source:'app_signup',is_active:true}
+  const spy=vi.spyOn(Capacitor,'isNativePlatform').mockReturnValue(false)
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} allPromos={[appPromo]}/>))
+  expect(container.textContent).toContain('App Only')
+  expect(container.textContent).not.toContain('Unlocked! Tap Apply to save instantly.')
+
+  spy.mockReturnValue(true)
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} allPromos={[appPromo]}/>))
+  expect(container.textContent).toContain('Unlocked! Tap Apply to save instantly.')
+  spy.mockRestore()
 })

@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache"
 import { requireAdmin } from "@/lib/admin"
 import { PromoSchema } from "@/lib/schemas"
 import { rateLimit } from "@/lib/rate-limit"
+import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
 
 const promoLimiter = rateLimit("promo-validate", { windowMs: 60_000, max: 20 })
 
@@ -70,7 +71,11 @@ export async function createPromoCode(formData: FormData) {
 
 // @/app/actions/promo.ts
 
-export async function validatePromoCode(code: string, cartItems: any[]) {
+export async function validatePromoCode(
+    code: string,
+    cartItems: any[],
+    options?: { isNativeApp?: boolean }
+) {
     const { success } = promoLimiter.check(`validate:${code}`)
     if (!success) return { success: false, message: "Too many attempts. Please try again later." }
 
@@ -115,6 +120,9 @@ export async function validatePromoCode(code: string, cartItems: any[]) {
         const { data: { user } } = await supabase.auth.getUser()
         if (promo.assigned_user_id && promo.assigned_user_id !== user?.id) {
             return { success: false, message: "This promo code is not valid for your account" }
+        }
+        if (isAppOnlyWelcomePromo(promo) && !options?.isNativeApp) {
+            return { success: false, message: APP_ONLY_COUPON_MESSAGE }
         }
         if (promo.once_per_user && user) {
             const { data: previousRedemption } = await supabase

@@ -132,6 +132,30 @@ describe('Promo Actions', () => {
       expect(result.success).toBe(true)
       expect(result.code).toBe('ONCE')
     })
+
+    it('blocks app_signup welcome codes on the website and allows them in the mobile app', async () => {
+      const mockPromo = {
+        id: 'promo-app',
+        code: 'WELCOME7K9P2M',
+        is_active: true,
+        apply_to: 'all',
+        discount_type: 'fixed',
+        discount_value: 200,
+        min_order_amount: 999,
+        assigned_user_id: 'user-123',
+        welcome_source: 'app_signup',
+      }
+      mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'user-123' } }, error: null })
+
+      setMockData(mockPromo)
+      const webRes = await validatePromoCode('WELCOME7K9P2M', [{ productId: 'p1', price: 1200, quantity: 1 }], { isNativeApp: false })
+      expect(webRes.success).toBe(false)
+      expect(webRes.message).toContain('mobile app')
+
+      setMockData(mockPromo)
+      const appRes = await validatePromoCode('WELCOME7K9P2M', [{ productId: 'p1', price: 1200, quantity: 1 }], { isNativeApp: true })
+      expect(appRes.success).toBe(true)
+    })
   })
 
   describe('getPromosForProduct', () => {

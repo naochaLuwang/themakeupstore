@@ -89,7 +89,8 @@ export async function placeOrder(
         deliveryTimeLabel?: string;
         shipping_method_id?: string | null;
         order_type?: 'delivery' | 'pickup';
-        quoteFingerprint?: string
+        quoteFingerprint?: string;
+        isNativeApp?: boolean
     },
     promoDetails?: { code: string; discount: number; id?: string },
     bxgyDetails?: { discount: number; appliedRuleIds?: string[]; freeItems?: { variantId: string; productId: string; ruleId?: string; quantity: number }[] },
@@ -132,6 +133,7 @@ export async function placeOrder(
             shippingMethodId: isPickup ? '' : (shippingDetails.shipping_method_id || ''),
             pincode: isPickup ? '795005' : String(formData.pincode || ''),
             promoCode: promoDetails?.code, giftCardCode: giftCardDetails?.code, coinAmount: coinRedemption?.amount,
+            isNativeApp: Boolean(shippingDetails.isNativeApp),
         }
         const quote = await checkoutQuote(supabase, user.id, cartItems, pricingInput)
         const fingerprint = quoteFingerprint(quote,pricingInput)

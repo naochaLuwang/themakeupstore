@@ -7,12 +7,14 @@ import { createClient } from "@/utils/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Printer, ArrowLeft, Globe, ShieldCheck, CheckCircle2, Clock, AlertCircle, Loader2, Truck, Ticket, Pencil, X, Calendar, ShoppingBag, PackageCheck, RotateCcw, Wallet, Coins, Tag } from "lucide-react"
+import { Printer, ArrowLeft, Globe, ShieldCheck, CheckCircle2, Clock, AlertCircle, Loader2, Truck, Ticket, Pencil, X, Calendar, ShoppingBag, PackageCheck, RotateCcw, Wallet, Tag } from "lucide-react"
 import Link from "next/link"
 import { QRCodeSVG } from "qrcode.react"
 import { orderDiscounts } from "@/lib/order-discounts"
+import { classifyOrderPromo, resolveOrderBxgyLabel, type OrderPromoMeta } from "@/lib/order-promo-label"
 import { refundableLineAmount } from "@/lib/order-amounts"
 import { getPendingOrderRefund, processPartialRefund, updateOrderDeliveryPartner, updateOrderTypeSecure } from "@/app/actions/orders"
+import { getAdminOrderPromoMeta } from "./actions"
 import { toast } from "sonner"
 import { format } from "date-fns"
 
@@ -47,36 +49,35 @@ export default function OrderInvoicePage() {
         return ()=>{alive=false}
     },[showRefundModal,id])
 
-    // Helper to fetch actual catalog price if needed
+    // Helper to fetch actual catalog price and promo details if needed
     const [catalogPrices, setCatalogPrices] = useState<Record<string, number>>({})
+    const [promoMeta, setPromoMeta] = useState<OrderPromoMeta | null>(null)
 
     useEffect(() => {
         async function fetchOrder() {
-            // ... original fetch logic ...
             const { data } = await supabase
                 .from('orders')
                 .select('*, order_items(*)')
                 .eq('id', id)
                 .single()
             setOrder(data)
-            
-            // Fetch catalog prices for items
-            if (data?.order_items) {
-                const variantIds = data.order_items.map((i: any) => i.product_variant_id).filter(Boolean)
-                if (variantIds.length > 0) {
-                    const { data: variants } = await supabase
-                        .from('product_variants')
-                        .select('id, price')
-                        .in('id', variantIds)
-                    
-                    const prices: Record<string, number> = {}
-                    variants?.forEach((v: any) => prices[v.id] = v.price)
-                    setCatalogPrices(prices)
-                }
-            }
+
+            const variantIds = (data?.order_items || []).map((i: any) => i.product_variant_id).filter(Boolean)
+            const [variantsRes, promoRes] = await Promise.all([
+                variantIds.length > 0
+                    ? supabase.from('product_variants').select('id, price').in('id', variantIds)
+                    : Promise.resolve({ data: null }),
+                data?.promo_code
+                    ? getAdminOrderPromoMeta(String(data.promo_code)).catch(() => null)
+                    : Promise.resolve(null),
+            ])
+
+            const prices: Record<string, number> = {}
+            variantsRes?.data?.forEach((v: any) => { prices[v.id] = v.price })
+            setCatalogPrices(prices)
+            setPromoMeta(promoRes || null)
 
             setLoading(false)
-            // ... (rest of the original fetch)
         }
         fetchOrder()
     }, [id])
@@ -108,9 +109,16 @@ export default function OrderInvoicePage() {
     const subtotalActual = order.order_items.reduce((acc: number, item: any) =>
         acc + (Number(item.unit_price) * item.quantity), 0)
 
-    const productSavings = subtotalMRP - subtotalActual
+    const productSavings = Math.max(0, subtotalMRP - subtotalActual)
     const discounts = orderDiscounts(order)
     const promoDiscount = discounts.coupon
+    const promoDisplay = classifyOrderPromo(order.promo_code, promoMeta)
+    const bxgyDiscount = Number(order.bxgy_discount_amount || 0)
+    const bxgyLabel = resolveOrderBxgyLabel(order.offer_snapshot)
+    const giftCardDiscount = Number(order.gift_card_discount || 0)
+    const coinDiscount = Number(order.coin_discount_amount || 0)
+    const totalOrderDiscounts = promoDiscount + discounts.manual + bxgyDiscount
+    const totalSaved = productSavings + totalOrderDiscounts
 
     const TIMESTAMP_FIELDS: Record<string, string> = {
         confirmed_at: "Confirmed",
@@ -462,58 +470,175 @@ export default function OrderInvoicePage() {
                     })}
                 </div>
 
-                {/* TOTALS */}
-                <div className={`pt-6 border-t-2 border-slate-900 border-dashed ${isThermal ? 'space-y-1' : 'flex flex-col items-end space-y-2'}`}>
-                    <div className={`${isThermal ? 'flex justify-between' : 'w-full sm:w-64 flex justify-between'} text-xs font-semibold text-slate-500 uppercase`}>
-                        <span>{isThermal ? 'Items Total' : 'Subtotal (MRP)'}</span>
-                        <span className="text-slate-900 font-bold">₹{subtotalMRP.toLocaleString()}</span>
-                    </div>
-                    {productSavings > 0 && (
-                        <div className={`${isThermal ? 'flex justify-between' : 'w-full sm:w-64 flex justify-between'} text-xs font-medium text-emerald-600 uppercase`}>
-                            <span>{isThermal ? 'Savings' : 'Item Discounts'}</span>
-                            <span>-₹{productSavings.toLocaleString()}</span>
+                {/* TOTALS & DISCOUNTS */}
+                {isThermal ? (
+                    <div className="pt-4 border-t-2 border-slate-900 border-dashed space-y-1">
+                        <div className="flex justify-between text-xs font-semibold text-slate-500 uppercase">
+                            <span>Items Total</span>
+                            <span className="text-slate-900 font-bold">₹{subtotalMRP.toLocaleString('en-IN')}</span>
                         </div>
-                    )}
-                    <div className={`${isThermal ? 'flex justify-between border-y border-dotted border-slate-200 py-1' : 'w-full sm:w-64 flex justify-between border-y border-slate-100 py-1.5'} text-xs font-bold text-slate-900 uppercase`}>
-                        <span>Subtotal</span>
-                        <span>₹{subtotalActual.toLocaleString()}</span>
+                        {productSavings > 0 && (
+                            <div className="flex justify-between text-xs font-medium text-emerald-700 uppercase">
+                                <span>Item Savings</span>
+                                <span>-₹{productSavings.toLocaleString('en-IN')}</span>
+                            </div>
+                        )}
+                        <div className="flex justify-between border-y border-dotted border-slate-200 py-1 text-xs font-bold text-slate-900 uppercase">
+                            <span>Subtotal</span>
+                            <span>₹{subtotalActual.toLocaleString('en-IN')}</span>
+                        </div>
+                        <div className="flex justify-between text-xs font-medium text-slate-500 uppercase">
+                            <span>Shipping</span>
+                            <span className="text-slate-900 font-bold">₹{Number(order.shipping_price || 0).toLocaleString('en-IN')}</span>
+                        </div>
+                        {Number(order.additional_charges) > 0 && (
+                            <div className="flex justify-between text-xs font-semibold text-slate-600 uppercase">
+                                <span>{order.additional_charges_label || 'Extra charges'}</span>
+                                <span>₹{Number(order.additional_charges).toLocaleString('en-IN')}</span>
+                            </div>
+                        )}
+                        {promoDiscount > 0 && (
+                            <div className="flex justify-between text-xs font-bold text-emerald-700 uppercase">
+                                <span>{promoDisplay?.kind === 'app_welcome' ? 'App Welcome' : promoDisplay?.kind === 'referral_welcome' ? 'Ref Welcome' : 'Promo'} ({order.promo_code})</span>
+                                <span>-₹{promoDiscount.toLocaleString('en-IN')}</span>
+                            </div>
+                        )}
+                        {discounts.manual > 0 && (
+                            <div>
+                                <div className="flex justify-between text-xs font-bold text-emerald-700 uppercase">
+                                    <span>Manual Disc</span>
+                                    <span>-₹{discounts.manual.toLocaleString('en-IN')}</span>
+                                </div>
+                                {discounts.reason && <p className="text-[10px] text-slate-500 break-words">{discounts.reason}</p>}
+                            </div>
+                        )}
+                        {bxgyDiscount > 0 && (
+                            <div className="flex justify-between text-xs font-bold text-pink-600 uppercase">
+                                <span className="truncate pr-2">{bxgyLabel}</span>
+                                <span>-₹{bxgyDiscount.toLocaleString('en-IN')}</span>
+                            </div>
+                        )}
+                        {giftCardDiscount > 0 && (
+                            <div className="flex justify-between text-xs font-bold text-slate-700 uppercase">
+                                <span>Gift Card</span>
+                                <span>-₹{giftCardDiscount.toLocaleString('en-IN')}</span>
+                            </div>
+                        )}
+                        {coinDiscount > 0 && (
+                            <div className="flex justify-between text-xs font-bold text-amber-700 uppercase">
+                                <span>M Coins</span>
+                                <span>-₹{coinDiscount.toLocaleString('en-IN')}</span>
+                            </div>
+                        )}
+                        <div className="flex justify-between pt-2 border-t border-slate-900 border-dotted">
+                            <div>
+                                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Net Payable</p>
+                                <p className="text-xs font-black text-slate-900 uppercase leading-none mt-1">{order.payment_method}</p>
+                            </div>
+                            <p className="text-[18px] font-black tracking-tight text-slate-900">₹{Number(order.total).toLocaleString('en-IN')}</p>
+                        </div>
                     </div>
-                    <div className={`${isThermal ? 'flex justify-between' : 'w-full sm:w-64 flex justify-between'} text-xs font-medium text-slate-500 uppercase`}>
-                        <span>Shipping</span>
-                        <span className="text-slate-900 font-bold">₹{order.shipping_price || 0}</span>
-                    </div>
-                    {Number(order.additional_charges)>0 && <div className={`${isThermal?'flex justify-between':'w-full sm:w-64 flex justify-between'} text-xs font-semibold text-slate-600 uppercase`}><span>{order.additional_charges_label || 'Extra charges'}</span><span>₹{Number(order.additional_charges).toLocaleString('en-IN')}</span></div>}
-                    {promoDiscount > 0 && (
-                        <div>
-                            <div className={`${isThermal ? 'flex justify-between' : 'w-full sm:w-64 flex justify-between'} text-xs font-bold text-emerald-600 uppercase`}>
-                                <span className="flex items-center gap-1"><Ticket className="w-3 h-3" /> {order.promo_code}</span>
-                                <span>-₹{promoDiscount.toLocaleString()}</span>
+                ) : (
+                    <div className="pt-6 border-t border-slate-200 break-inside-avoid">
+                        <div data-order-totals-panel className="max-w-sm ml-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-2.5">
+                            <div className="flex justify-between text-xs text-slate-500">
+                                <span>Items Total (MRP)</span>
+                                <span className="font-semibold text-slate-900 tabular-nums">₹{subtotalMRP.toLocaleString('en-IN')}</span>
+                            </div>
+                            {productSavings > 0 && (
+                                <div className="flex justify-between text-xs text-emerald-700">
+                                    <span>Item Discounts</span>
+                                    <span className="font-semibold tabular-nums">-₹{productSavings.toLocaleString('en-IN')}</span>
+                                </div>
+                            )}
+                            <div className="flex justify-between text-xs font-bold text-slate-900 border-y border-slate-100 py-2">
+                                <span>Merchandise Subtotal</span>
+                                <span className="tabular-nums">₹{subtotalActual.toLocaleString('en-IN')}</span>
+                            </div>
+                            <div className="flex justify-between text-xs text-slate-500">
+                                <span>Shipping</span>
+                                <span className="font-semibold text-slate-900 tabular-nums">
+                                    {Number(order.shipping_price || 0) === 0 ? 'Free (₹0)' : `₹${Number(order.shipping_price).toLocaleString('en-IN')}`}
+                                </span>
+                            </div>
+                            {Number(order.additional_charges) > 0 && (
+                                <div className="flex justify-between text-xs text-slate-600">
+                                    <span>{order.additional_charges_label || 'Extra charges'}</span>
+                                    <span className="font-semibold tabular-nums">₹{Number(order.additional_charges).toLocaleString('en-IN')}</span>
+                                </div>
+                            )}
+                            {promoDiscount > 0 && (
+                                <div className="flex items-start justify-between gap-3 text-xs text-emerald-700">
+                                    <div className="min-w-0 space-y-0.5">
+                                        <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                                            <span>{promoDisplay?.title || 'Promo Coupon'}</span>
+                                            {promoDisplay?.badge && (
+                                                <span className="inline-flex items-center rounded bg-pink-50 border border-pink-200 px-1.5 py-0.5 text-[10px] font-bold text-[#fc2779]">
+                                                    {promoDisplay.badge}
+                                                </span>
+                                            )}
+                                        </div>
+                                        {(promoDisplay?.code || order.promo_code) && (
+                                            <p className="font-mono text-[10px] font-semibold text-slate-500">
+                                                {promoDisplay?.code || order.promo_code}
+                                            </p>
+                                        )}
+                                    </div>
+                                    <span className="font-semibold tabular-nums shrink-0">-₹{promoDiscount.toLocaleString('en-IN')}</span>
+                                </div>
+                            )}
+                            {bxgyDiscount > 0 && (
+                                <div className="flex justify-between gap-3 text-xs text-pink-600 font-semibold">
+                                    <span className="truncate">{bxgyLabel}</span>
+                                    <span className="tabular-nums shrink-0">-₹{bxgyDiscount.toLocaleString('en-IN')}</span>
+                                </div>
+                            )}
+                            {discounts.manual > 0 && (
+                                <div className="flex items-start justify-between gap-3 text-xs text-emerald-700">
+                                    <div className="min-w-0">
+                                        <p className="font-semibold">Manual Discount</p>
+                                        {discounts.reason && (
+                                            <p className="text-[10px] text-slate-500 break-words">{discounts.reason}</p>
+                                        )}
+                                    </div>
+                                    <span className="font-semibold tabular-nums shrink-0">-₹{discounts.manual.toLocaleString('en-IN')}</span>
+                                </div>
+                            )}
+                            {giftCardDiscount > 0 && (
+                                <div className="flex justify-between text-xs text-slate-700 font-semibold">
+                                    <span>Gift Card</span>
+                                    <span className="tabular-nums">-₹{giftCardDiscount.toLocaleString('en-IN')}</span>
+                                </div>
+                            )}
+                            {coinDiscount > 0 && (
+                                <div className="flex justify-between text-xs text-amber-700 font-semibold">
+                                    <span>M Coins</span>
+                                    <span className="tabular-nums">-₹{coinDiscount.toLocaleString('en-IN')}</span>
+                                </div>
+                            )}
+
+                            <div className="pt-3 border-t-2 border-slate-900 flex items-end justify-between gap-3">
+                                <div>
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Net Payable</p>
+                                    <p className="text-xs font-black text-slate-900 uppercase mt-0.5">{order.payment_method}</p>
+                                    {order.razorpay_payment_id && (
+                                        <p className="text-[10px] font-mono text-slate-400 mt-0.5 break-all">ID: {order.razorpay_payment_id}</p>
+                                    )}
+                                </div>
+                                <div className="text-right">
+                                    {totalSaved > 0 && (
+                                        <span className="inline-flex items-center rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-700 tabular-nums mb-1">
+                                            Saved ₹{totalSaved.toLocaleString('en-IN')}
+                                        </span>
+                                    )}
+                                    <p className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 tabular-nums">
+                                        ₹{Number(order.total).toLocaleString('en-IN')}
+                                    </p>
+                                </div>
                             </div>
                         </div>
-                    )}
-                    {discounts.manual > 0 && <div>
-                        <div className={`${isThermal ? 'flex justify-between' : 'w-full sm:w-64 flex justify-between'} text-xs font-bold text-emerald-600 uppercase`}><span>Manual Discount</span><span>-₹{discounts.manual.toLocaleString('en-IN')}</span></div>
-                        {discounts.reason && <p className="mt-1 w-full break-words text-xs text-slate-500 sm:w-64">{discounts.reason}</p>}
-                    </div>}
-                    {Number(order.bxgy_discount_amount)>0 && <div className={`${isThermal?'flex justify-between':'w-full sm:w-64 flex justify-between'} text-xs font-bold text-pink-600 uppercase`}><span>Buy 2 Get 1 Free</span><span>-₹{Number(order.bxgy_discount_amount).toLocaleString()}</span></div>}
-                    {Number(order.gift_card_discount)>0 && <div className={`${isThermal?'flex justify-between':'w-full sm:w-64 flex justify-between'} text-xs font-bold text-slate-600 uppercase`}><span>Gift Card</span><span>-₹{Number(order.gift_card_discount).toLocaleString()}</span></div>}
-                    {Number(order.coin_discount_amount) > 0 && (
-                        <div className={`${isThermal ? 'flex justify-between' : 'w-full sm:w-64 flex justify-between'} text-xs font-bold text-amber-600 uppercase`}>
-                            <span className="flex items-center gap-1"><Coins className="w-3 h-3" /> M Coins</span>
-                            <span>-₹{Number(order.coin_discount_amount).toLocaleString()}</span>
-                        </div>
-                    )}
-                    <div className={`${isThermal ? 'flex justify-between pt-2 border-t border-slate-900 border-dotted' : 'w-full flex justify-between items-center border-t-2 border-slate-900 pt-4 mt-2'}`}>
-                        <div className={isThermal ? '' : 'text-left'}>
-                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Net Payable</p>
-                            <p className="text-xs font-black text-slate-900 uppercase leading-none mt-1">{order.payment_method}</p>
-                            {order.razorpay_payment_id && (
-                                <p className="text-[10px] font-mono text-slate-400 mt-0.5">ID: {order.razorpay_payment_id}</p>
-                            )}
-                        </div>
-                        <p className={`${isThermal ? 'text-[18px]' : 'text-3xl sm:text-4xl'} font-black tracking-tight text-slate-900`}>₹{Number(order.total).toLocaleString()}</p>
                     </div>
-                </div>
+                )}
 
                 {/* QR & FOOTER */}
                 <div className={`mt-6 flex flex-col items-center gap-3 ${isThermal ? 'border-t border-dotted pt-4' : 'mt-8 pt-8 border-t border-slate-50 gap-4'}`}>
