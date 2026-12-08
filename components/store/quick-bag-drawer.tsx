@@ -29,12 +29,22 @@ export function QuickBagDrawer() {
     const drawerOpen = useCart((s) => s.drawerOpen)
     const closeDrawer = useCart((s) => s.closeDrawer)
     const items = useCart((s) => s.items)
+    const addItem = useCart((s) => s.addItem)
     const updateQuantity = useCart((s) => s.updateQuantity)
     const removeItem = useCart((s) => s.removeItem)
     const getSubtotal = useCart((s) => s.getSubtotal)
     const getDiscountAmount = useCart((s) => s.getDiscountAmount)
     const getBXGYTotalDiscount = useCart((s) => s.getBXGYTotalDiscount)
     const [savingId, setSavingId] = useState<string | null>(null)
+    const [upsellCatalog, setUpsellCatalog] = useState<Array<{
+        id: string
+        name: string
+        brand?: string | null
+        category_id?: string | null
+        thumbnail_url?: string | null
+        effectivePrice?: number
+        product_variants?: Array<{ id: string; title?: string | null; price: number; stock?: number | null; image_url?: string | null }>
+    }>>([])
 
     useEffect(() => {
         closeDrawer()
@@ -63,6 +73,43 @@ export function QuickBagDrawer() {
     const remainingForFreeShipping = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal)
     const freeShippingUnlocked = subtotal >= FREE_SHIPPING_THRESHOLD && subtotal > 0
     const freeShippingProgress = Math.min(100, Math.round((subtotal / FREE_SHIPPING_THRESHOLD) * 100))
+
+    useEffect(() => {
+        if (!drawerOpen || remainingForFreeShipping <= 0 || paidItems.length === 0 || upsellCatalog.length > 0) return
+        if (typeof fetch !== "function") return
+        let cancelled = false
+        fetch("/api/products/search?mode=browse&stock=in&sort=price_asc")
+            .then((res) => (res && res.ok ? res.json() : null))
+            .then((data) => {
+                if (cancelled || !Array.isArray(data?.products)) return
+                setUpsellCatalog(data.products.slice(0, 30))
+            })
+            .catch(() => {})
+        return () => {
+            cancelled = true
+        }
+    }, [drawerOpen, remainingForFreeShipping, paidItems.length, upsellCatalog.length])
+
+    const upsellSuggestions = useMemo(() => {
+        if (freeShippingUnlocked || paidItems.length === 0 || upsellCatalog.length === 0) return []
+        const inBagIds = new Set(items.map((i) => i.productId))
+        const candidates = upsellCatalog
+            .filter((p) => p?.id && !inBagIds.has(p.id))
+            .map((p) => {
+                const v = (p.product_variants || []).find((pv) => Number(pv.stock ?? 0) > 0)
+                if (!v) return null
+                const price = Number(p.effectivePrice ?? v.price ?? 0)
+                if (price <= 0) return null
+                return { product: p, variant: v, price }
+            })
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+
+        const underOrNearGap = candidates.filter((c) => c.price <= remainingForFreeShipping + 400)
+        const pool = underOrNearGap.length > 0 ? underOrNearGap : candidates
+        return [...pool]
+            .sort((a, b) => Math.abs(a.price - remainingForFreeShipping) - Math.abs(b.price - remainingForFreeShipping))
+            .slice(0, 3)
+    }, [freeShippingUnlocked, paidItems.length, upsellCatalog, items, remainingForFreeShipping])
 
     const hasStockIssues = paidItems.some((item) => Boolean(cartStockIssue(item)))
 
@@ -320,6 +367,64 @@ export function QuickBagDrawer() {
                                     </div>
                                 </div>
                             ))}
+
+                            {!freeShippingUnlocked && upsellSuggestions.length > 0 && (
+                                <div data-shipping-upsells className="pt-2 border-t border-slate-100 space-y-2">
+                                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                                        Add to unlock Free Shipping
+                                    </p>
+                                    <div className="space-y-2">
+                                        {upsellSuggestions.map(({ product: up, variant: uv, price }) => (
+                                            <div key={up.id} className="flex items-center gap-2.5 rounded-xl border border-slate-100 bg-slate-50/60 p-2">
+                                                <Link href={`/products/${up.id}`} onClick={closeDrawer} className="w-10 h-10 rounded-lg bg-white overflow-hidden shrink-0 border border-slate-100">
+                                                    <Image
+                                                        src={uv.image_url || up.thumbnail_url || "/placeholder.png"}
+                                                        alt={up.name}
+                                                        width={40}
+                                                        height={40}
+                                                        className="w-full h-full object-cover"
+                                                    />
+                                                </Link>
+                                                <div className="min-w-0 flex-1">
+                                                    <Link href={`/products/${up.id}`} onClick={closeDrawer} className="text-xs font-semibold text-slate-900 line-clamp-1 hover:underline">
+                                                        {up.name}
+                                                    </Link>
+                                                    <p className="text-[11px] font-bold text-slate-700 tabular-nums">
+                                                        ₹{Math.round(price).toLocaleString("en-IN")}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    aria-label={`Add ${up.name} to bag`}
+                                                    onClick={() => {
+                                                        hapticLight()
+                                                        addItem({
+                                                            id: uv.id,
+                                                            productId: up.id,
+                                                            variantId: uv.id,
+                                                            name: up.name,
+                                                            price,
+                                                            regularPrice: price,
+                                                            mrp: Number(uv.price || price),
+                                                            originalPrice: Number(uv.price || price),
+                                                            image: uv.image_url || up.thumbnail_url || "",
+                                                            quantity: 1,
+                                                            variantTitle: uv.title || "Default",
+                                                            categoryId: up.category_id || "",
+                                                            brand: up.brand || "",
+                                                            stock: Number(uv.stock || 0),
+                                                        })
+                                                        toast.success(`Added ${up.name} to bag`)
+                                                    }}
+                                                    className="h-7 px-2.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold shrink-0 hover:bg-black transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                                                >
+                                                    + Add
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
                         </>
                     )}
                 </div>

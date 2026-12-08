@@ -103,6 +103,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
     const [isWishlisted, setIsWishlisted] = useState(false)
     const [isPending, setIsPending] = useState(false)
     const [showVariantSelector, setShowVariantSelector] = useState(false)
+    const [inlineVariantId, setInlineVariantId] = useState<string | null>(null)
     const [justAdded, setJustAdded] = useState(false)
     const [averageRating, setAverageRating] = useState(0)
     const [mounted, setMounted] = useState(false)
@@ -146,9 +147,31 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
 
     const variants = product.product_variants || []
     const hasVariants = product.has_variants && variants.length > 0
-    const { salePrice, mrp, discountPercentage, discountAmount, hasDiscount } = pricing
+    const selectedInlineVariant = useMemo(
+        () => (hasVariants && inlineVariantId ? variants.find((v: any) => v.id === inlineVariantId) || null : null),
+        [hasVariants, inlineVariantId, variants]
+    )
+    const inlinePricing = useMemo(
+        () => (selectedInlineVariant ? variantFlashPricing(selectedInlineVariant, product, sales, now, resolvedTier) : null),
+        [selectedInlineVariant, product, sales, now, resolvedTier]
+    )
+    const salePrice = inlinePricing ? inlinePricing.salePrice : pricing.salePrice
+    const mrp = inlinePricing ? inlinePricing.mrp : pricing.mrp
+    const discountAmount = Math.max(0, mrp - salePrice)
+    const hasDiscount = mrp > salePrice && discountAmount > 0
+    const discountPercentage = hasDiscount ? Math.round((discountAmount / mrp) * 100) : pricing.discountPercentage
+    const cardImage = selectedInlineVariant?.image_url || product.thumbnail_url
 
     const productIsOutOfStock = !productInStock(product)
+
+    useEffect(() => {
+        if (!showVariantSelector) return
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setShowVariantSelector(false)
+        }
+        window.addEventListener("keydown", onKeyDown)
+        return () => window.removeEventListener("keydown", onKeyDown)
+    }, [showVariantSelector])
 
     const inBag = useMemo(() => cartItems.some((i) => i.productId === product.id), [cartItems, product.id])
 
@@ -176,25 +199,27 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         e.stopPropagation()
         if (productIsOutOfStock) return
         hapticLight()
-        if (hasVariants) {
+        if (hasVariants && (!selectedInlineVariant || Number(selectedInlineVariant.stock || 0) <= 0)) {
             setShowVariantSelector(true)
         } else {
+            const chosenVariant = selectedInlineVariant || pricing.variant
+            const chosenPricing = inlinePricing || pricing
             const result = addItem({
-                id: pricing.variant.id || product.id,
+                id: chosenVariant.id || product.id,
                 productId: product.id,
-                variantId: pricing.variant.id || product.id,
+                variantId: chosenVariant.id || product.id,
                 name: product.name,
-                price: pricing.salePrice,
-                regularPrice: pricing.regularPrice,
+                price: chosenPricing.salePrice,
+                regularPrice: chosenPricing.regularPrice,
                 mrp: mrp,
                 originalPrice: mrp,
-                image: product.thumbnail_url,
+                image: chosenVariant.image_url || product.thumbnail_url,
                 quantity: 1,
-                variantTitle: pricing.variant.title || "Standard",
+                variantTitle: chosenVariant.title || "Standard",
                 categoryId: product.category_id,
                 categoryIds: productCategoryIds,
                 brand: product.brand || '',
-                stock: Number(pricing.variant.stock || 0),
+                stock: Number(chosenVariant.stock || 0),
             })
             if (result?.capped) {
                 toast.info(`Only ${result.maxQty} in stock — quantity capped`)
@@ -246,9 +271,9 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
 
             {/* IMAGE SECTION */}
             <Link href={`/products/${product.id}`} onClick={rememberVisit} className="block relative aspect-square overflow-hidden bg-[#F8F8F8]">
-                {product.thumbnail_url ? (
+                {cardImage ? (
                     <Image
-                        src={product.thumbnail_url}
+                        src={cardImage}
                         alt={product.name}
                         fill
                         sizes="(max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
@@ -257,15 +282,15 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                     />
                 ) : (
                     <div className="w-full h-full flex items-center justify-center bg-slate-50">
-                        <ShoppingBag className="w-8 h-8 text-slate-200" />
+                        <ShoppingBag className="w-8 h-8 text-slate-300" />
                     </div>
                 )}
                 <div className="absolute inset-0 bg-black/[0.03]" />
 
                 {/* BADGES — clean top-left tag only; sale/early-access ribbon sits along bottom edge */}
                 {product.is_new && (
-                    <div className="absolute top-2 left-2 z-10 bg-[#fc2779] text-white px-2.5 py-0.5 rounded-full">
-                        <span className="text-[8px] font-bold uppercase tracking-wider">NEW</span>
+                    <div className="absolute top-2 left-2 z-10 bg-[#d81b60] text-white px-2.5 py-0.5 rounded-full">
+                        <span className="text-[10px] font-bold uppercase tracking-wider">NEW</span>
                     </div>
                 )}
                 {product.tag && (() => {
@@ -275,11 +300,11 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                     const isJustLanded = tagText === "JUST LANDED" || tagText === "JUSTLANDED"
                     if (isJustLanded) return (
                         <div
-                            className="absolute left-2 z-10 flex items-center gap-1 bg-white/70 backdrop-blur-md border border-white/80 shadow-[0_2px_10px_rgba(0,0,0,0.10)] px-2.5 py-1 rounded-full"
+                            className="absolute left-2 z-10 flex items-center gap-1 bg-white/85 backdrop-blur-md border border-white/90 shadow-[0_2px_10px_rgba(0,0,0,0.10)] px-2.5 py-1 rounded-full"
                             style={{ top: tagTop }}
                         >
-                            <Sparkles className="w-2.5 h-2.5 text-[#fc2779]" />
-                            <span className="text-[8px] font-bold uppercase tracking-[0.14em] leading-none text-slate-900">{product.tag}</span>
+                            <Sparkles className="w-2.5 h-2.5 text-[#c2185b]" />
+                            <span className="text-[10px] font-bold uppercase tracking-[0.12em] leading-none text-slate-900">{product.tag}</span>
                         </div>
                     )
                     return (
@@ -287,8 +312,8 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                             className={`absolute left-2 z-10 px-2 py-[3px] rounded-sm flex items-center gap-1 ${isBestseller ? "bg-gradient-to-r from-[#fce4ec] to-[#f8bbd0]" : "bg-slate-900"}`}
                             style={{ top: tagTop }}
                         >
-                            {isBestseller && <ThumbsUp className="w-[8px] h-[8px] text-[#fc2779] fill-[#fc2779]" />}
-                            <span className={`text-[7px] font-black uppercase tracking-wider leading-none ${isBestseller ? "text-[#fc2779]" : "text-white"}`}>{product.tag}</span>
+                            {isBestseller && <ThumbsUp className="w-2.5 h-2.5 text-[#9d174d] fill-[#9d174d]" />}
+                            <span className={`text-[10px] font-black uppercase tracking-wider leading-none ${isBestseller ? "text-[#9d174d]" : "text-white"}`}>{product.tag}</span>
                         </div>
                     )
                 })()}
@@ -351,43 +376,75 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
             {/* CONTENT */}
             <div className="flex flex-col flex-1 p-3 pt-2 gap-0.5">
                 {product.brand && (
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-[0.08em] truncate">
+                    <span className="text-[10px] font-semibold text-slate-500 uppercase tracking-[0.08em] truncate">
                         {product.brand}
                     </span>
                 )}
 
                 <h3 className="text-[13px] font-medium text-slate-800 leading-[18px] h-[38px] overflow-hidden">
-                    <Link href={`/products/${product.id}`} onClick={rememberVisit} className="hover:underline focus-visible:underline">{product.name}</Link>
+                    <Link href={`/products/${product.id}`} onClick={rememberVisit} className="hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] rounded-sm">{product.name}</Link>
                 </h3>
 
-                {/* VARIANT SWATCHES */}
+                {/* VARIANT SWATCHES (inline preview for top 3 shades with 36px thumb touch targets, +N opens sheet) */}
                 {hasVariants && (
-                    <button
-                        type="button"
-                        onClick={() => setShowVariantSelector(true)}
-                        aria-label={`Choose from ${variants.length} shades`}
-                        className="flex items-center gap-1.5 mt-1.5 mb-1 text-left group/swatches"
-                    >
-                        {variants.slice(0, 3).map((v: any, idx: number) => (
-                            <div
-                                key={`${v.id}-${idx}`}
-                                className="w-3 h-3 rounded-sm border border-slate-200 group-hover/swatches:scale-110 transition-transform"
-                                style={{ backgroundColor: v.hex_code || "#e2e8f0" }}
-                            />
-                        ))}
-                        {variants.length > 3 && (
-                            <div className="px-1 py-0.5 bg-slate-100 rounded group-hover/swatches:bg-pink-50 transition-colors">
-                                <span className="text-[9px] font-semibold text-slate-500 group-hover/swatches:text-[#fc2779]">+{variants.length - 3}</span>
-                            </div>
+                    <div className="mt-1 mb-0.5 space-y-0.5">
+                        <div className="flex items-center -ml-1.5">
+                            {variants.slice(0, 3).map((v: any, idx: number) => {
+                                const active = inlineVariantId === v.id
+                                return (
+                                    <button
+                                        key={`${v.id}-${idx}`}
+                                        type="button"
+                                        aria-label={`Preview shade ${v.title || idx + 1}`}
+                                        aria-pressed={active}
+                                        onClick={(e) => {
+                                            e.preventDefault()
+                                            e.stopPropagation()
+                                            setInlineVariantId((prev) => (prev === v.id ? null : v.id))
+                                        }}
+                                        className="min-w-9 min-h-9 flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] group/swatch"
+                                    >
+                                        <span
+                                            className={`w-5 h-5 rounded-full border transition-transform group-hover/swatch:scale-110 ${
+                                                active
+                                                    ? "border-white ring-2 ring-[#fc2779] scale-110 shadow-sm"
+                                                    : "border-slate-300"
+                                            }`}
+                                            style={{ backgroundColor: v.hex_code || "#e2e8f0" }}
+                                        />
+                                    </button>
+                                )
+                            })}
+                            {variants.length > 3 && (
+                                <button
+                                    type="button"
+                                    onClick={(e) => {
+                                        e.preventDefault()
+                                        e.stopPropagation()
+                                        setShowVariantSelector(true)
+                                    }}
+                                    aria-label={`Choose from ${variants.length} shades`}
+                                    className="min-w-9 min-h-9 px-2 flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                                >
+                                    <span className="px-2 py-1 bg-slate-100 rounded-md text-[10px] font-semibold text-slate-700 hover:bg-pink-50 hover:text-[#be185d] transition-colors">
+                                        +{variants.length - 3}
+                                    </span>
+                                </button>
+                            )}
+                        </div>
+                        {selectedInlineVariant?.title && selectedInlineVariant.title !== "Default" && (
+                            <p className="text-[11px] font-medium text-slate-600 truncate">
+                                Shade: <span className="text-slate-900">{selectedInlineVariant.title}</span>
+                            </p>
                         )}
-                    </button>
+                    </div>
                 )}
 
                 {/* RATING */}
                 {averageRating > 0 && (
                     <div className="flex items-center gap-1.5 mt-1 mb-0.5">
-                        <RatingStars rating={averageRating} size={9} />
-                        <span className="text-[9px] font-medium text-slate-400">{averageRating.toFixed(1)}</span>
+                        <RatingStars rating={averageRating} size={10} />
+                        <span className="text-[10px] font-medium text-slate-500">{averageRating.toFixed(1)}</span>
                     </div>
                 )}
 
@@ -399,10 +456,10 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                         </span>
                         {hasDiscount && (
                             <>
-                                <span className="text-[11px] text-slate-400 line-through font-medium">
+                                <span className="text-[11px] text-slate-500 line-through font-medium">
                                     ₹{Math.round(mrp).toLocaleString("en-IN")}
                                 </span>
-                                <span className="text-[10px] font-bold text-[#fc2779]">{discountPercentage}% OFF</span>
+                                <span className="text-[10px] font-bold text-[#be185d]">{discountPercentage}% OFF</span>
                             </>
                         )}
                     </div>
@@ -487,33 +544,37 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
             {/* ACTIONS ROW */}
             <div className="flex items-center gap-2 px-3 pb-3 pt-1">
                 <button
+                    type="button"
                     onClick={handleWishlistToggle}
                     disabled={isPending}
-                    className="w-[38px] h-[38px] rounded-lg border border-slate-200 flex items-center justify-center shrink-0 hover:bg-slate-50 transition-all"
+                    aria-label={isWishlisted ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
+                    aria-pressed={isWishlisted}
+                    className="w-[38px] h-[38px] rounded-lg border border-slate-200 flex items-center justify-center shrink-0 hover:bg-slate-50 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                 >
                     <Heart
-                        className={`w-[17px] h-[17px] transition-colors ${isWishlisted ? "fill-[#fc2779] text-[#fc2779]" : "text-slate-500"
+                        className={`w-[17px] h-[17px] transition-colors ${isWishlisted ? "fill-[#fc2779] text-[#fc2779]" : "text-slate-600"
                             }`}
                     />
                 </button>
 
                 {productIsOutOfStock ? (
                     <div className="flex-1 h-[38px] rounded-lg bg-slate-100 flex items-center justify-center">
-                        <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">OUT OF STOCK</span>
+                        <span className="text-[10px] font-semibold text-slate-600 uppercase tracking-wider">OUT OF STOCK</span>
                     </div>
                 ) : (
                     <button
+                        type="button"
                         onClick={handleAddToBag}
                         disabled={justAdded}
-                        className={`flex-1 h-[38px] rounded-lg flex items-center justify-center text-[11px] font-semibold tracking-wide transition-all active:scale-[0.97] ${justAdded
+                        className={`flex-1 h-[38px] rounded-lg flex items-center justify-center text-[11px] font-semibold tracking-wide transition-all active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900 ${justAdded
                                 ? "bg-emerald-600 text-white"
-                                : "bg-[#fc2779] text-white shadow-sm shadow-pink-200 hover:bg-[#e0226b]"
+                                : "bg-[#e11d74] text-white shadow-sm shadow-pink-200 hover:bg-[#c81865]"
                             }`}
                     >
                         {justAdded ? (
                             "ADDED ✓"
                         ) : (
-                            hasVariants ? "SELECT" : "ADD TO BAG"
+                            hasVariants && !selectedInlineVariant ? "SELECT" : "ADD TO BAG"
                         )}
                     </button>
                 )}
@@ -532,6 +593,9 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                 className="fixed inset-0 z-[9999] bg-black/40"
                             />
                             <motion.div
+                                role="dialog"
+                                aria-modal="true"
+                                aria-labelledby={`shade-sheet-${product.id}`}
                                 initial={{ y: "100%" }}
                                 animate={{ y: 0 }}
                                 exit={{ y: "100%" }}
@@ -542,9 +606,9 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                     <div className="w-10 h-1 rounded-full bg-slate-300" />
                                 </div>
                                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
-                                    <h3 className="text-base font-bold text-slate-900">Select Shade</h3>
-                                    <button onClick={() => setShowVariantSelector(false)} className="p-1 hover:rotate-90 transition-transform">
-                                        <X className="w-5 h-5 text-slate-400" />
+                                    <h3 id={`shade-sheet-${product.id}`} className="text-base font-bold text-slate-900">Select Shade</h3>
+                                    <button type="button" aria-label="Close shade selector" onClick={() => setShowVariantSelector(false)} className="p-1 rounded-lg hover:rotate-90 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
+                                        <X className="w-5 h-5 text-slate-500" />
                                     </button>
                                 </div>
                                 <div className="overflow-y-auto flex-1 px-6 py-4 space-y-2">

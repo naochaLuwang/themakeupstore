@@ -115,7 +115,7 @@ export default async function Navbar() {
                                     ) : (
                                         <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
-                                                <button aria-label="Open account menu" className="focus:outline-none p-2 text-charcoal hover:text-primary transition-all group">
+                                                <button aria-label="Open account menu" className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] rounded-lg p-2 text-charcoal hover:text-primary transition-all group">
                                                     <User className="w-[24px] h-[24px] transition-transform group-hover:scale-110" strokeWidth={1.5} />
                                                 </button>
                                             </DropdownMenuTrigger>

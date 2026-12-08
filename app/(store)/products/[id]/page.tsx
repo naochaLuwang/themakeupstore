@@ -1,3 +1,4 @@
+import { cache } from "react"
 import type { Metadata } from "next"
 import { createClient } from "@/utils/supabase/server"
 import { notFound } from "next/navigation"
@@ -7,6 +8,7 @@ import { getProductQuestions } from "@/app/actions/product-qa"
 import { cachedPromotionDefinitions } from "@/lib/promotion-cache"
 import { cachedFlashSales } from "@/lib/flash-sale-cache"
 import { readStoreCategories } from "@/lib/storefront-catalog-server"
+import { resolveComplementaryCategoryPlan, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { BeautyProfileData } from "@/lib/beauty-profile"
 
 interface ProductDetailImage {
@@ -21,17 +23,55 @@ interface ProductCategoryLink {
     category?: { slug?: string | null; name?: string | null } | null
 }
 
+interface ProductDetailVariant {
+    id: string
+    price: number
+    stock?: number | null
+}
+
+interface ProductDetailReview {
+    rating: number
+}
+
 interface ProductDetailRow {
     id: string
     name: string
+    description?: string | null
+    base_price?: number | null
     brand?: string | null
     category_id?: string | null
     thumbnail_url?: string | null
     image_urls?: string[] | null
     product_images?: ProductDetailImage[] | null
     product_categories?: ProductCategoryLink[] | null
+    product_variants?: ProductDetailVariant[] | null
+    product_reviews?: ProductDetailReview[] | null
     [key: string]: unknown
 }
+
+function stripMetadataHtml(raw: string | null | undefined): string {
+    if (!raw) return ""
+    return raw.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()
+}
+
+const getCachedProductDetail = cache(async (id: string) => {
+    const supabase = await createClient()
+    return supabase
+        .from("products")
+        .select(`
+            *,
+            product_categories(category_id, category:category_id(slug, name)),
+            product_images(*),
+            product_variants(*, variant_images(*)),
+            product_reviews(id, rating, title, comment, created_at, user_name, is_approved, is_verified, variant_title, photo_urls, helpful_count)
+        `)
+        .eq("status", "active")
+        .eq("id", id)
+        .eq("product_reviews.is_approved", true)
+        .order("created_at", { foreignTable: "product_reviews", ascending: false })
+        .single()
+        .then((r) => r, () => ({ data: null, error: true }))
+})
 
 function isRuleWindowActive(rule: { starts_at?: string | null; expires_at?: string | null }, nowMs: number) {
     if (rule.starts_at && Date.parse(rule.starts_at) > nowMs) return false
@@ -41,7 +81,30 @@ function isRuleWindowActive(rule: { starts_at?: string | null; expires_at?: stri
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
     const { id } = await params
-    return { title: `Product ${id.slice(0, 8)}`, description: "View product details" }
+    const res = await getCachedProductDetail(id)
+    const product = res?.data as ProductDetailRow | null
+    if (!product) {
+        return { title: "Product Not Found | The Makeup Store", description: "View product details" }
+    }
+    const title = product.brand ? `${product.name} — ${product.brand} | The Makeup Store` : `${product.name} | The Makeup Store`
+    const plainDesc = stripMetadataHtml(product.description).slice(0, 160)
+    const description = plainDesc || `Shop ${product.name}${product.brand ? ` by ${product.brand}` : ""} at The Makeup Store.`
+    const primaryImage =
+        product.thumbnail_url ||
+        product.product_images?.find((img) => img.url || img.image_url || img.secure_url)?.url ||
+        product.image_urls?.[0] ||
+        null
+
+    return {
+        title,
+        description,
+        openGraph: {
+            title,
+            description,
+            type: "website",
+            ...(primaryImage ? { images: [{ url: primaryImage, alt: product.name }] } : {}),
+        },
+    }
 }
 
 export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
@@ -57,21 +120,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         initialQuestions,
         beautyProfile,
     ] = await Promise.all([
-        supabase
-            .from("products")
-            .select(`
-                *,
-                product_categories(category_id, category:category_id(slug, name)),
-                product_images(*),
-                product_variants(*, variant_images(*)),
-                product_reviews(id, rating, title, comment, created_at, user_name, is_approved, is_verified, variant_title, photo_urls, helpful_count)
-            `)
-            .eq("status", "active")
-            .eq("id", id)
-            .eq("product_reviews.is_approved", true)
-            .order("created_at", { foreignTable: "product_reviews", ascending: false })
-            .single()
-            .then((r) => r, () => ({ data: null, error: true })),
+        getCachedProductDetail(id),
         cachedPromotionDefinitions().catch(() => ({ bxgyRules: [], giftRules: [] })),
         cachedFlashSales().catch(() => []),
         readStoreCategories().catch(() => []),
@@ -188,17 +237,100 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
         }
     }
 
+    const PAIR_SELECT = "id, name, slug, brand, category_id, thumbnail_url, description, tag, discount_type, discount_value, product_categories(category_id), product_variants(id, title, price, stock, is_default, discount_type, discount_value, image_url)"
+    const { targetCategoryIds, excludedCategoryIds } = resolveComplementaryCategoryPlan(productCategoryIds, allCategories, data.name)
+
+    const [directPairRes, junctionCatRes, brandPairRes] = await Promise.all([
+        targetCategoryIds.length > 0
+            ? supabase.from("products").select(PAIR_SELECT).eq("status", "active").neq("id", id).in("category_id", targetCategoryIds).limit(30).then((r) => r.data || [], () => [])
+            : Promise.resolve([]),
+        targetCategoryIds.length > 0
+            ? supabase.from("product_categories").select("product_id").in("category_id", targetCategoryIds).neq("product_id", id).limit(60).then((r) => r.data || [], () => [])
+            : Promise.resolve([]),
+        data.brand
+            ? supabase.from("products").select(PAIR_SELECT).eq("status", "active").eq("brand", data.brand).neq("id", id).limit(25).then((r) => r.data || [], () => [])
+            : Promise.resolve([]),
+    ])
+
+    const seenPairIds = new Set<string>()
+    const initialPairCandidates: RoutinePairingProduct[] = []
+    for (const row of [...(brandPairRes as RoutinePairingProduct[]), ...(directPairRes as RoutinePairingProduct[])]) {
+        if (!row?.id || seenPairIds.has(row.id)) continue
+        seenPairIds.add(row.id)
+        initialPairCandidates.push(row)
+    }
+
+    const extraJunctionIds = [...new Set((junctionCatRes as { product_id?: string }[]).map((r) => r.product_id).filter((pid): pid is string => Boolean(pid && !seenPairIds.has(pid))))].slice(0, 30)
+    if (extraJunctionIds.length > 0) {
+        const junctionProducts = await supabase.from("products").select(PAIR_SELECT).eq("status", "active").in("id", extraJunctionIds).limit(30).then((r) => r.data || [], () => [])
+        for (const row of junctionProducts as RoutinePairingProduct[]) {
+            if (!row?.id || seenPairIds.has(row.id)) continue
+            seenPairIds.add(row.id)
+            initialPairCandidates.push(row)
+        }
+    }
+
+    const filteredPairCandidates = initialPairCandidates.filter((cand) => {
+        const catIds = [cand.category_id, ...(cand.product_categories || []).map((pc) => pc?.category_id)].filter((cid): cid is string => Boolean(cid))
+        return catIds.length === 0 || !catIds.some((cid) => excludedCategoryIds.has(cid))
+    })
+
+    const variantPrices = (data.product_variants || []).map((v) => Number(v.price)).filter((p) => p > 0)
+    const schemaPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : Number(data.base_price || 0)
+    const schemaInStock = (data.product_variants || []).some((v) => Number(v.stock ?? 0) > 0)
+    const approvedReviews = (data.product_reviews || []).filter((r) => Number(r.rating) > 0)
+    const avgRating = approvedReviews.length > 0
+        ? Math.round((approvedReviews.reduce((s, r) => s + Number(r.rating), 0) / approvedReviews.length) * 10) / 10
+        : 0
+
+    const productJsonLd = {
+        "@context": "https://schema.org",
+        "@type": "Product",
+        name: data.name,
+        ...(allImages.length > 0 ? { image: allImages } : {}),
+        ...(stripMetadataHtml(data.description) ? { description: stripMetadataHtml(data.description).slice(0, 300) } : {}),
+        ...(data.brand ? { brand: { "@type": "Brand", name: data.brand } } : {}),
+        sku: data.id,
+        ...(schemaPrice > 0
+            ? {
+                  offers: {
+                      "@type": "Offer",
+                      priceCurrency: "INR",
+                      price: schemaPrice,
+                      availability: schemaInStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
+                  },
+              }
+            : {}),
+        ...(approvedReviews.length > 0
+            ? {
+                  aggregateRating: {
+                      "@type": "AggregateRating",
+                      ratingValue: avgRating,
+                      reviewCount: approvedReviews.length,
+                  },
+              }
+            : {}),
+    }
+
     return (
-        <ProductClient
-            key={id}
-            initialProduct={initialProduct}
-            activeBXGY={activeBXGY}
-            activeGift={activeGift}
-            initialFlashSales={allFlashSales || []}
-            initialUserTier={initialUserTier}
-            brandLink={brandLink}
-            initialQuestions={initialQuestions}
-            initialBeautyProfile={beautyProfile}
-        />
+        <>
+            <script
+                type="application/ld+json"
+                dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd).replace(/</g, "\\u003c") }}
+            />
+            <ProductClient
+                key={id}
+                initialProduct={initialProduct}
+                activeBXGY={activeBXGY}
+                activeGift={activeGift}
+                initialFlashSales={allFlashSales || []}
+                initialUserTier={initialUserTier}
+                brandLink={brandLink}
+                initialQuestions={initialQuestions}
+                initialBeautyProfile={beautyProfile}
+                initialPairCandidates={filteredPairCandidates}
+                allCategories={allCategories}
+            />
+        </>
     )
 }

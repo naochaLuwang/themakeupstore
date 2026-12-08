@@ -116,4 +116,43 @@ describe('QuickBagDrawer', () => {
     expect(JSON.parse(localStorage.getItem(GUEST_WISHLIST_STORAGE_KEY) || '[]')).toContain(sampleItem.productId)
     expect(JSON.parse(localStorage.getItem(GUEST_WISHLIST_VARIANTS_KEY) || '{}')[sampleItem.productId]).toBe(sampleItem.variantId)
   })
+
+  it('suggests in-stock shipping-gap add-ons when below free delivery threshold', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        products: [
+          {
+            id: 'up-1',
+            name: 'Hydrating Sheet Mask',
+            brand: 'Garnier',
+            category_id: 'cat-2',
+            thumbnail_url: '/mask.jpg',
+            effectivePrice: 199,
+            product_variants: [{ id: 'uv-1', title: 'Default', price: 199, stock: 6 }],
+          },
+        ],
+      }),
+    })))
+
+    await act(async () => {
+      root.render(<QuickBagDrawer />)
+    })
+    await act(async () => {
+      useCart.getState().openDrawer()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    const upsell = container.querySelector('[data-shipping-upsells]')!
+    expect(upsell).toBeTruthy()
+    expect(upsell.textContent).toContain('Hydrating Sheet Mask')
+
+    const addBtn = upsell.querySelector('button[aria-label="Add Hydrating Sheet Mask to bag"]') as HTMLButtonElement
+    await act(async () => {
+      addBtn.click()
+    })
+
+    expect(useCart.getState().items.some((i) => i.productId === 'up-1')).toBe(true)
+  })
 })

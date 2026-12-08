@@ -63,6 +63,7 @@ import { ProductQASection } from "@/components/store/product-qa"
 import { ShadeCompareModal } from "@/components/store/shade-compare-modal"
 import { ProductDetailsTabs } from "@/components/store/product-details-tabs"
 import { matchBeautyProfileReasons, type BeautyProfileData } from "@/lib/beauty-profile"
+import { pickRoutinePairCandidate, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { ProductQuestionRow } from "@/app/actions/product-qa"
 
 function calculateDiscountPercentage(finalPrice: number, originalPrice: number): number {
@@ -70,7 +71,7 @@ function calculateDiscountPercentage(finalPrice: number, originalPrice: number):
     return Math.round(((originalPrice - finalPrice) / originalPrice) * 100)
 }
 
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null }) {
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[] }) {
     const router = useRouter()
     const supabase = createClient()
     const { sales: liveFlashSales, loaded: flashLoaded, userTier: contextUserTier } = useFlashSales()
@@ -124,6 +125,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [notifyModalVisible, setNotifyModalVisible] = useState(false)
     const [similarProducts, setSimilarProducts] = useState<any[]>([])
     const [brandProducts, setBrandProducts] = useState<any[]>([])
+    const [recsLoading, setRecsLoading] = useState(true)
     const [reviewsModalVisible, setReviewsModalVisible] = useState(false)
 
     const productReviews = initialProduct.product_reviews || []
@@ -226,10 +228,24 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 }
             } catch (e) {
                 console.error("Failed to initialize product page", e)
+            } finally {
+                setRecsLoading(false)
             }
         }
         init()
     }, [])
+
+    useEffect(() => {
+        if (!variantModalVisible && !notifyModalVisible && !showLightbox) return
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return
+            if (showLightbox) setShowLightbox(false)
+            else if (notifyModalVisible) setNotifyModalVisible(false)
+            else if (variantModalVisible) setVariantModalVisible(false)
+        }
+        window.addEventListener("keydown", onKeyDown)
+        return () => window.removeEventListener("keydown", onKeyDown)
+    }, [variantModalVisible, notifyModalVisible, showLightbox])
 
     useEffect(() => {
         if (product?.product_variants?.length > 0) {
@@ -373,18 +389,19 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     )
 
     const routinePairCandidate = useMemo(() => {
-        const pool = [...brandProducts, ...similarProducts]
-        for (const p of pool) {
-            if (!p || p.id === initialProduct.id) continue
-            const vList = Array.isArray(p.product_variants) ? p.product_variants : []
-            const availableVariant = vList.find((v: any) => Number(v.stock ?? 0) > 0) || (vList.length === 0 ? null : null)
-            if (availableVariant) {
-                const vp = variantFlashPricing(availableVariant, p, flashSales, flashNow, userTier)
-                return { product: p, variant: availableVariant, price: vp.salePrice, mrp: vp.mrp, regularPrice: vp.regularPrice }
-            }
-        }
-        return null
-    }, [brandProducts, similarProducts, initialProduct.id, flashSales, flashNow, userTier])
+        const cartProductIds = cartItems.map((item: any) => item.productId).filter(Boolean)
+        return pickRoutinePairCandidate({
+            currentProduct: product,
+            candidates: [...initialPairCandidates, ...brandProducts, ...similarProducts],
+            categories: allCategories,
+            cartProductIds,
+            flashSales,
+            flashNow,
+            userTier,
+            beautyProfile: initialBeautyProfile,
+            currentPrice: currentSalePrice ?? selectedVariantData?.price ?? product?.base_price ?? 0,
+        })
+    }, [product, initialPairCandidates, brandProducts, similarProducts, allCategories, cartItems, flashSales, flashNow, userTier, initialBeautyProfile, currentSalePrice, selectedVariantData?.price])
 
     const handleAddRoutinePair = () => {
         if (!addSelectedVariantToBag() || !routinePairCandidate) return
@@ -402,10 +419,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
             regularPrice,
             mrp,
             originalPrice: mrp,
-            image: cv.image_url || comp.thumbnail_url,
+            image: cv.image_url || comp.thumbnail_url || "",
             quantity: 1,
             variantTitle: cv.title || "Standard",
-            categoryId: comp.category_id,
+            categoryId: comp.category_id || "",
             categoryIds: catIds,
             brand: comp.brand || "",
             stock: Number(cv.stock || 0),
@@ -649,7 +666,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         <div className="min-h-screen bg-white">
             <ProductNavigation name={product.name} category={product.product_categories?.find((c: { category?: { slug: string; name: string } | null }) => c.category)?.category} />
             {/* Mobile Layout */}
-            <div className="md:hidden pb-24">
+            <div className="md:hidden pb-28">
                 {/* Image Gallery */}
                 <div className="relative w-full bg-[#fafafa]">
                     <div
@@ -896,10 +913,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <input
                                 type="text"
                                 placeholder="Enter delivery pincode"
+                                aria-label="Enter delivery pincode"
                                 value={pincode}
                                 onChange={(e) => { setPincode(e.target.value); setDeliveryStatus("idle") }}
                                 maxLength={6}
-                                className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-400 outline-none"
+                                className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-400 rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                             />
                             <button
                                 onClick={() => checkDelivery()}
@@ -960,7 +978,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 {/* Complete Your Routine Bundle — Mobile */}
                 {!showOOSButton && routinePairCandidate && (
                     <div className="mx-4 my-4 rounded-xl border border-stone-200 bg-[#FDFBF7] p-3.5 space-y-2.5">
-                        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
+                        <div className="flex items-center justify-between gap-2">
+                            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
+                            <span className="text-[10px] font-medium text-[#fc2779] truncate">{routinePairCandidate.reason}</span>
+                        </div>
                         <div className="flex items-center gap-3">
                             <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
                                 {routinePairCandidate.product.thumbnail_url ? (
@@ -1075,7 +1096,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 </div>
 
                 {/* Similar Products */}
-                {similarProducts.length > 0 && (
+                {recsLoading && similarProducts.length === 0 ? (
+                    <div className="py-4" aria-hidden="true">
+                        <div className="h-4 w-32 bg-slate-100 rounded mx-4 mb-3 animate-pulse" />
+                        <div className="flex gap-3 overflow-hidden px-4">
+                            {[0, 1, 2].map((s) => (
+                                <div key={s} className="w-40 h-56 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
+                            ))}
+                        </div>
+                    </div>
+                ) : similarProducts.length > 0 && (
                     <div className="py-4">
                         <h3 className="text-sm font-semibold text-gray-900 px-4 mb-3">Similar Products</h3>
                         <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar">
@@ -1089,7 +1119,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 )}
 
                 {/* More from this brand */}
-                {brandProducts.length > 0 && product.brand && (
+                {recsLoading && brandProducts.length === 0 && product.brand ? (
+                    <div className="py-4" aria-hidden="true">
+                        <div className="h-4 w-36 bg-slate-100 rounded mx-4 mb-3 animate-pulse" />
+                        <div className="flex gap-3 overflow-hidden px-4">
+                            {[0, 1, 2].map((s) => (
+                                <div key={s} className="w-40 h-56 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
+                            ))}
+                        </div>
+                    </div>
+                ) : brandProducts.length > 0 && product.brand && (
                     <div className="py-4">
                         <h3 className="text-sm font-semibold text-gray-900 px-4 mb-3">
                             More from <span className="text-[#fc2779]">{product.brand}</span>
@@ -1105,37 +1144,74 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 )}
 
                 {/* Fixed Bottom Bar */}
-                <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-100 px-4 pt-3 pb-5 flex items-center gap-3 shadow-lg z-40">
-                    <button
-                        onClick={toggleWishlist}
-                        className="w-12 h-12 rounded-full border-2 border-gray-300 flex items-center justify-center shrink-0"
-                    >
-                        <Heart
-                            className={`w-5 h-5 ${isWishlisted ? "fill-[#fc2779] text-[#fc2779]" : "text-gray-600"}`}
-                        />
-                    </button>
-                    {showOOSButton ? (
-                        <button onClick={() => setNotifyModalVisible(true)} className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-sm font-semibold flex items-center justify-center gap-2">
-                            <Bell className="w-4 h-4" />
-                            Notify Me
-                        </button>
-                    ) : (
-                        <div className="flex-1 flex items-center gap-2">
+                <div data-mobile-sticky-bar className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(0,0,0,0.06)] z-40 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                        {hasVariants && selectedVariantData?.title && selectedVariantData.title !== "Default" ? (
                             <button
-                                onClick={handleAddToBag}
-                                className="flex-1 h-12 rounded-full bg-gray-900 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5"
+                                type="button"
+                                onClick={() => setVariantModalVisible(true)}
+                                className="inline-flex items-center gap-1.5 min-w-0 rounded-full bg-slate-100 hover:bg-slate-200/70 px-2.5 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                             >
-                                <ShoppingBag className="w-4 h-4" />
-                                Add to Bag
+                                {selectedVariantData.hex_code && (
+                                    <span
+                                        className="w-3 h-3 rounded-full border border-slate-300 shrink-0"
+                                        style={{ backgroundColor: selectedVariantData.hex_code }}
+                                    />
+                                )}
+                                <span className="truncate font-semibold text-slate-900">
+                                    {selectedVariantData.title}
+                                </span>
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                             </button>
-                            <button
-                                onClick={handleBuyNow}
-                                className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5"
-                            >
-                                Buy Now
-                            </button>
+                        ) : (
+                            <span className="truncate font-medium text-slate-700">{product.name}</span>
+                        )}
+                        <div className="flex items-baseline gap-1.5 shrink-0 tabular-nums">
+                            <span className="text-sm font-bold text-slate-900">
+                                ₹{Math.round(finalPrice || 0).toLocaleString("en-IN")}
+                            </span>
+                            {displayMrp > (finalPrice || 0) && (
+                                <span className="text-[11px] text-slate-500 line-through">
+                                    ₹{Math.round(displayMrp).toLocaleString("en-IN")}
+                                </span>
+                            )}
                         </div>
-                    )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                        <button
+                            type="button"
+                            onClick={toggleWishlist}
+                            aria-label={isWishlisted ? `Remove ${product.name} from wishlist` : `Save ${product.name} to wishlist`}
+                            aria-pressed={isWishlisted}
+                            className="w-12 h-12 rounded-full border-2 border-gray-300 flex items-center justify-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                        >
+                            <Heart
+                                className={`w-5 h-5 ${isWishlisted ? "fill-[#fc2779] text-[#fc2779]" : "text-gray-600"}`}
+                            />
+                        </button>
+                        {showOOSButton ? (
+                            <button onClick={() => setNotifyModalVisible(true)} className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-sm font-semibold flex items-center justify-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900">
+                                <Bell className="w-4 h-4" />
+                                Notify Me
+                            </button>
+                        ) : (
+                            <div className="flex-1 flex items-center gap-2">
+                                <button
+                                    onClick={handleAddToBag}
+                                    className="flex-1 h-12 rounded-full bg-gray-900 text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                                >
+                                    <ShoppingBag className="w-4 h-4" />
+                                    Add to Bag
+                                </button>
+                                <button
+                                    onClick={handleBuyNow}
+                                    className="flex-1 h-12 rounded-full bg-[#fc2779] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                                >
+                                    Buy Now
+                                </button>
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 {/* Added toast */}
@@ -1360,10 +1436,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         <input
                                             type="text"
                                             placeholder="Enter delivery pincode"
+                                            aria-label="Enter delivery pincode"
                                             value={pincode}
                                             onChange={(e) => { setPincode(e.target.value); setDeliveryStatus("idle") }}
                                             maxLength={6}
-                                            className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-400 outline-none"
+                                            className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-400 rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                                         />
                                         <button
                                             onClick={() => checkDelivery()}
@@ -1420,7 +1497,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             {/* Complete Your Routine Bundle — Desktop */}
                             {!showOOSButton && routinePairCandidate && (
                                 <div className="rounded-xl border border-stone-200 bg-[#FDFBF7] p-4 space-y-2.5">
-                                    <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
+                                    <div className="flex items-center justify-between gap-2">
+                                        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
+                                        <span className="text-[11px] font-medium text-[#fc2779] truncate">{routinePairCandidate.reason}</span>
+                                    </div>
                                     <div className="flex items-center gap-3">
                                         <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
                                             {routinePairCandidate.product.thumbnail_url ? (
@@ -1576,7 +1656,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 </div>
 
                 {/* Desktop Similar Products */}
-                {similarProducts.length > 0 && (
+                {recsLoading && similarProducts.length === 0 ? (
+                    <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100" aria-hidden="true">
+                        <div className="h-5 w-40 bg-slate-100 rounded mb-4 animate-pulse" />
+                        <div className="flex gap-4 overflow-hidden pb-2">
+                            {[0, 1, 2, 3, 4].map((s) => (
+                                <div key={s} className="w-48 h-64 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
+                            ))}
+                        </div>
+                    </div>
+                ) : similarProducts.length > 0 && (
                     <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100">
                         <h3 className="text-lg font-semibold text-gray-900 mb-4">Similar Products</h3>
                         <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
@@ -1590,7 +1679,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 )}
 
                 {/* Desktop More from this brand */}
-                {brandProducts.length > 0 && product?.brand && (
+                {recsLoading && brandProducts.length === 0 && product?.brand ? (
+                    <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100" aria-hidden="true">
+                        <div className="h-5 w-44 bg-slate-100 rounded mb-4 animate-pulse" />
+                        <div className="flex gap-4 overflow-hidden pb-2">
+                            {[0, 1, 2, 3, 4].map((s) => (
+                                <div key={s} className="w-48 h-64 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
+                            ))}
+                        </div>
+                    </div>
+                ) : brandProducts.length > 0 && product?.brand && (
                     <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100">
                         <h3 className="text-lg font-semibold text-gray-900 mb-4">
                             More from <span className="text-[#fc2779]">{product.brand}</span>
@@ -1608,12 +1706,12 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
             {/* Variant Modal */}
             {variantModalVisible && (
-                <div className="fixed inset-0 z-50">
+                <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="variant-modal-title">
                     <div className="absolute inset-0 bg-black/50" onClick={() => setVariantModalVisible(false)} />
                     <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[70vh] overflow-y-auto pb-8">
                         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-                            <h3 className="text-base font-bold text-gray-900">Select Shade</h3>
-                            <button onClick={() => setVariantModalVisible(false)}>
+                            <h3 id="variant-modal-title" className="text-base font-bold text-gray-900">Select Shade</h3>
+                            <button type="button" aria-label="Close shade selector" onClick={() => setVariantModalVisible(false)} className="rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
                                 <X className="w-6 h-6 text-gray-500" />
                             </button>
                         </div>
@@ -1744,12 +1842,12 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
             {/* Notify Me Modal */}
             {notifyModalVisible && (
-                <div className="fixed inset-0 z-50">
+                <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="notify-modal-title">
                     <div className="absolute inset-0 bg-black/50" onClick={() => setNotifyModalVisible(false)} />
                     <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl pb-8">
                         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-                            <h3 className="text-base font-bold text-gray-900">Notify Me</h3>
-                            <button onClick={() => setNotifyModalVisible(false)}>
+                            <h3 id="notify-modal-title" className="text-base font-bold text-gray-900">Notify Me</h3>
+                            <button type="button" aria-label="Close restock notification dialog" onClick={() => setNotifyModalVisible(false)} className="rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
                                 <X className="w-6 h-6 text-gray-500" />
                             </button>
                         </div>
@@ -1757,10 +1855,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <p className="text-xs text-gray-500 leading-relaxed">
                                 This item is currently out of stock. Leave your details and we'll notify you when it's back.
                             </p>
-                            <input required name="name" type="text" placeholder="Full Name" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm outline-none focus:border-[#fc2779]" />
-                            <input required name="email" type="email" placeholder="Email Address" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm outline-none focus:border-[#fc2779]" />
-                            <input required name="phone" type="tel" placeholder="Phone Number" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm outline-none focus:border-[#fc2779]" />
-                            <button type="submit" className="w-full py-3 bg-gray-900 text-white text-sm font-bold rounded-lg hover:bg-gray-800 transition-colors">
+                            <input required name="name" type="text" aria-label="Full Name" placeholder="Full Name" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]" />
+                            <input required name="email" type="email" aria-label="Email Address" placeholder="Email Address" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]" />
+                            <input required name="phone" type="tel" aria-label="Phone Number" placeholder="Phone Number" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]" />
+                            <button type="submit" className="w-full py-3 bg-gray-900 text-white text-sm font-bold rounded-lg hover:bg-gray-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
                                 Notify Me
                             </button>
                         </form>
@@ -1770,15 +1868,15 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
             {/* Image Zoom Lightbox */}
             {showLightbox && (
-                <div className="fixed inset-0 z-[500] bg-white flex flex-col touch-none">
+                <div className="fixed inset-0 z-[500] bg-white flex flex-col touch-none" role="dialog" aria-modal="true" aria-label="Product image zoom viewer">
                     <div className="p-5 flex justify-between items-center bg-white/80 backdrop-blur-md z-10">
                         <div>
                             <h4 className="text-[11px] font-black uppercase tracking-widest text-slate-900">Detail View</h4>
-                            <p className="text-[10px] font-bold text-slate-400 uppercase mt-0.5">
+                            <p className="text-[10px] font-bold text-slate-500 uppercase mt-0.5">
                                 {activeImage + 1} of {imageList.length}
                             </p>
                         </div>
-                        <button onClick={closeLightbox} className="w-11 h-11 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-xl">
+                        <button type="button" aria-label="Close image zoom viewer" onClick={closeLightbox} className="w-11 h-11 bg-slate-900 text-white rounded-full flex items-center justify-center shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
                             <X className="w-5 h-5" />
                         </button>
                     </div>

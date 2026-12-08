@@ -9,11 +9,17 @@ import { PullToRefresh } from "@/components/store/pull-to-refresh"
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
     return (
         <div className="flex flex-col min-h-screen">
+            <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[200] focus:rounded-xl focus:bg-slate-900 focus:px-4 focus:py-2 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+            >
+                Skip to main content
+            </a>
             <PromotionBadgeProvider>
             <FlashSalesProvider>
                 <PullToRefresh />
                 <Navbar />
-                <main className="flex-grow">
+                <main id="main-content" tabIndex={-1} className="flex-grow outline-none">
                     {children}
                 </main>
                 <BottomNavWrapper />

@@ -673,7 +673,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 value={pickupName}
                                 onChange={(e) => setPickupName(e.target.value)}
                                 placeholder="Full name"
-                                className="w-full h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 focus:outline-none focus:border-[#fc2779]"
+                                className="w-full h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] focus-visible:border-[#fc2779]"
                             />
                         </div>
                         <div>
@@ -687,7 +687,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 value={pickupPhone}
                                 onChange={(e) => setPickupPhone(e.target.value)}
                                 placeholder="10-digit mobile number"
-                                className="w-full h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 focus:outline-none focus:border-[#fc2779]"
+                                className="w-full h-10 rounded-lg border border-gray-200 px-3 text-sm text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] focus-visible:border-[#fc2779]"
                             />
                             {pickupPhone.trim().length > 0 && !isValidPickupPhone && (
                                 <p className="text-[11px] text-red-600 mt-1">Enter a valid 10-digit Indian mobile number</p>
@@ -977,10 +977,11 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                         <div className="flex items-center gap-2">
                                             <input
                                                 type="text"
+                                                aria-label="Gift card code"
                                                 placeholder="Enter gift card code"
                                                 value={giftCardCode}
                                                 onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
-                                                className="flex-1 h-10 px-3 rounded-lg border border-gray-200 text-sm font-medium text-gray-900 focus:outline-none focus:border-gray-900 transition-colors placeholder:text-gray-300"
+                                                className="flex-1 h-10 px-3 rounded-lg border border-gray-200 text-sm font-medium text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] transition-colors placeholder:text-gray-400"
                                             />
                                             <button
                                                 onClick={handleApplyGiftCard}

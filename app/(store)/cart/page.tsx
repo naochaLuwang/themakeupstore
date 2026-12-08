@@ -623,10 +623,11 @@ export default function CartPage() {
                                 <div className="flex gap-3">
                                     <input
                                         type="text"
+                                        aria-label="Coupon code"
                                         placeholder="Enter coupon code"
                                         value={couponCode}
                                         onChange={e => setCouponCode(e.target.value.toUpperCase())}
-                                        className="flex-1 max-w-xs h-10 px-4 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-200 focus:border-slate-300"
+                                        className="flex-1 max-w-xs h-10 px-4 text-sm border border-slate-200 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] focus-visible:border-[#fc2779]"
                                     />
                                     <button
                                         onClick={() => applyCartCoupon(couponCode)}
