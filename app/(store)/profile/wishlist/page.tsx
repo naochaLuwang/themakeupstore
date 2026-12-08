@@ -23,6 +23,8 @@ export default function WishlistPage() {
     const supabase = React.useMemo(() => createClient(), [])
     const cartItems = useCart((s) => s.items)
     const addItem = useCart((s) => s.addItem)
+    const openDrawer = useCart((s) => s.openDrawer)
+    const [copiedWishlist, setCopiedWishlist] = React.useState(false)
     const { sales, now, userTier } = useFlashSales()
     const alertsSyncedRef = React.useRef(false)
 
@@ -157,7 +159,7 @@ export default function WishlistPage() {
             added += 1
         }
         if (added > 0) {
-            toast.success(`Added ${added} in-stock item${added !== 1 ? "s" : ""} to your bag`)
+            openDrawer()
         }
     }
 
@@ -171,7 +173,10 @@ export default function WishlistPage() {
         } else if (navigator.share) {
             navigator.share({ title: 'My Makeup Store Wishlist', text }).catch(() => { })
         } else {
-            navigator.clipboard.writeText(text).then(() => toast.success("Wishlist copied!")).catch(() => { })
+            navigator.clipboard.writeText(text).then(() => {
+                setCopiedWishlist(true)
+                setTimeout(() => setCopiedWishlist(false), 2000)
+            }).catch(() => { })
         }
     }
 
@@ -259,7 +264,7 @@ export default function WishlistPage() {
                             className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-gray-200 hover:bg-gray-50 transition-colors"
                         >
                             <Share2 className="w-3.5 h-3.5 text-gray-500" />
-                            <span className="text-xs font-medium text-gray-600">Share</span>
+                            <span className="text-xs font-medium text-gray-600">{copiedWishlist ? "Copied ✓" : "Share"}</span>
                         </button>
                     </div>
                 </div>

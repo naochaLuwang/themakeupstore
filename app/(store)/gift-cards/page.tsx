@@ -8,7 +8,6 @@ import { purchaseGiftCard, completeGiftCardPurchase } from "@/app/actions/gift-c
 import { loadRazorpayCheckout, type PaymentConfirmation } from "@/lib/razorpay-checkout"
 import { Gift, Copy, Check, Loader2, ChevronLeft, Sparkles } from "lucide-react"
 import Link from "next/link"
-import { toast } from "sonner"
 
 const PRESETS = [500, 1000, 2000, 5000]
 type PendingGiftPayment = { userId: string; purchaseId: string; paymentId: string; signature: string }
@@ -98,6 +97,7 @@ export default function GiftCardsPage() {
   const [recipientEmail, setRecipientEmail] = useState("")
   const [message, setMessage] = useState("")
   const [loading, setLoading] = useState(false)
+  const [giftNotice, setGiftNotice] = useState<{ type: "error" | "info"; text: string } | null>(null)
   const [result, setResult] = useState<{ code: string } | null>(null)
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingGiftPayment | null>(null)
   useEffect(() => {
@@ -118,6 +118,7 @@ export default function GiftCardsPage() {
     return () => subscription.unsubscribe()
   }, [])
   const confirmPayment = async (confirmation: PendingGiftPayment) => {
+    setGiftNotice(null)
     setLoading(true)
     try {
       const res = await completeGiftCardPurchase(confirmation)
@@ -125,9 +126,8 @@ export default function GiftCardsPage() {
       try { sessionStorage.removeItem(`gift-card-payment-confirmation:${confirmation.userId}`) } catch { /* The card is already issued. */ }
       setPendingConfirmation(null)
       setResult({ code: res.giftCard.code })
-      toast.success('Payment verified. Your gift card is ready.')
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not confirm payment. Retry confirmation without paying again.')
+      setGiftNotice({ type: "error", text: error instanceof Error ? error.message : 'Could not confirm payment. Retry confirmation without paying again.' })
     } finally { setLoading(false) }
   }
   const [copied, setCopied] = useState(false)
@@ -145,8 +145,12 @@ export default function GiftCardsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    setGiftNotice(null)
     if (pendingConfirmation) { await confirmPayment(pendingConfirmation); return }
-    if (amount < 100 || amount > 25000) return toast.error('Choose an amount between ₹100 and ₹25,000')
+    if (amount < 100 || amount > 25000) {
+      setGiftNotice({ type: "error", text: "Choose an amount between ₹100 and ₹25,000" })
+      return
+    }
     setLoading(true)
     try {
       const Checkout = await loadRazorpayCheckout()
@@ -166,11 +170,11 @@ export default function GiftCardsPage() {
           catch { console.warn('Could not persist confirmation; keep this page open to retry') }
           void confirmPayment(confirmation)
         },
-        modal: { ondismiss: () => { setLoading(false); toast.info('Payment cancelled. No gift card was issued.') } },
+        modal: { ondismiss: () => { setLoading(false); setGiftNotice({ type: "info", text: "Payment cancelled. No gift card was issued." }) } },
       })
       payment.open()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Unable to start payment')
+      setGiftNotice({ type: "error", text: error instanceof Error ? error.message : 'Unable to start payment' })
       setLoading(false)
     }
   }
@@ -221,7 +225,20 @@ export default function GiftCardsPage() {
             transition={{ delay: 0.3 }}
             className="mt-6 space-y-4"
           >
-            <button
+            {giftNotice && (
+            <p
+              role="status"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                giftNotice.type === "error"
+                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                  : "bg-amber-50 text-amber-800 border-amber-200"
+              }`}
+            >
+              {giftNotice.text}
+            </p>
+          )}
+
+          <button
               onClick={copyCode}
               className="w-full h-12 rounded-xl flex items-center justify-center gap-2 text-xs font-black uppercase tracking-wider transition-all active:scale-[0.98]"
               style={{
@@ -237,7 +254,20 @@ export default function GiftCardsPage() {
               <Link href="/" className="text-sm font-bold text-slate-800 underline underline-offset-2">
                 Back to Home
               </Link>
-              <button
+              {giftNotice && (
+            <p
+              role="status"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                giftNotice.type === "error"
+                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                  : "bg-amber-50 text-amber-800 border-amber-200"
+              }`}
+            >
+              {giftNotice.text}
+            </p>
+          )}
+
+          <button
                 onClick={() => setResult(null)}
                 className="text-sm font-semibold text-slate-400 hover:text-slate-800 transition-colors"
               >
@@ -341,6 +371,19 @@ export default function GiftCardsPage() {
               onBlur={(e) => e.target.style.borderColor = "#e2e8f0"}
             />
           </div>
+
+          {giftNotice && (
+            <p
+              role="status"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                giftNotice.type === "error"
+                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                  : "bg-amber-50 text-amber-800 border-amber-200"
+              }`}
+            >
+              {giftNotice.text}
+            </p>
+          )}
 
           <button
             type={pendingConfirmation ? 'button' : 'submit'}

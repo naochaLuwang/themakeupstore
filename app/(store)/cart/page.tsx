@@ -46,6 +46,8 @@ export default function CartPage() {
     const [topUpCandidates, setTopUpCandidates] = useState<any[]>([])
     const [couponCode, setCouponCode] = useState("")
     const [applyingCoupon, setApplyingCoupon] = useState(false)
+    const [couponNotice, setCouponNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
+    const [cartNotice, setCartNotice] = useState<{ type: "error" | "info" | "success"; text: string } | null>(null)
     const [welcomePromo, setWelcomePromo] = useState<any | null>(null)
     const [allPromos, setAllPromos] = useState<any[]>([])
     const [showCouponDrawer, setShowCouponDrawer] = useState(false)
@@ -90,12 +92,16 @@ export default function CartPage() {
         const match = allPromos.find((p: any) => p.code === appliedPromo.code)
         if (match && isAppOnlyWelcomePromo(match)) {
             setAppliedPromo?.(null)
-            toast.info(APP_ONLY_COUPON_MESSAGE)
+            setCouponNotice({ type: "error", text: APP_ONLY_COUPON_MESSAGE })
         }
     }, [mounted, isNativeApp, appliedPromo, allPromos, setAppliedPromo])
 
     const applyCartCoupon = async (rawCode: string) => {
-        if (hasAutomaticOffer) return toast.error("Coupons cannot be combined with these offers")
+        setCouponNotice(null)
+        if (hasAutomaticOffer) {
+            setCouponNotice({ type: "error", text: "Coupons cannot be combined with these offers" })
+            return
+        }
         const clean = rawCode.trim().toUpperCase()
         if (!clean || applyingCoupon) return
         setApplyingCoupon(true)
@@ -103,14 +109,14 @@ export default function CartPage() {
             const res = await validatePromoCode(clean, items, { isNativeApp })
             if (res.success) {
                 setAppliedPromo?.(res)
-                toast.success(`Coupon ${clean} applied!`)
+                setCouponNotice({ type: "success", text: `Coupon ${clean} applied` })
                 setCouponCode("")
                 setShowCouponDrawer(false)
             } else {
-                toast.error(res.message || "Invalid coupon")
+                setCouponNotice({ type: "error", text: res.message || "Invalid coupon" })
             }
         } catch {
-            toast.error("Failed to apply coupon")
+            setCouponNotice({ type: "error", text: "Failed to apply coupon" })
         } finally {
             setApplyingCoupon(false)
         }
@@ -118,7 +124,7 @@ export default function CartPage() {
 
     const handleRemove = async (variantId: string) => {
         removeItem(variantId)
-        toast.success("Item removed from bag")
+        setCartNotice({ type: "info", text: "Item removed from bag" })
         // DB sync handled by CartSync's debounced push
     }
 
@@ -142,7 +148,6 @@ export default function CartPage() {
             const { data: { user } } = await supabase.auth.getUser()
             if (!user) {
                 setItemToRemove(null)
-                toast.info("Sign in to move items to your wishlist")
                 router.push("/login?" + new URLSearchParams({ next: "/cart" }))
                 return
             }
@@ -162,9 +167,9 @@ export default function CartPage() {
             window.dispatchEvent(new CustomEvent("wishlist-updated"))
             removeItem(target.variantId)
             setItemToRemove(null)
-            toast.success(existing ? "Saved in your wishlist & removed from bag" : "Moved to wishlist")
+            setCartNotice({ type: "success", text: existing ? "Saved in your wishlist & removed from bag" : "Moved to wishlist" })
         } catch {
-            toast.error("Could not move item to wishlist. Please try again.")
+            setCartNotice({ type: "error", text: "Could not move item to wishlist. Please try again." })
         } finally {
             setMovingToWishlist(false)
         }
@@ -179,9 +184,10 @@ export default function CartPage() {
         if (newQty < 1) return
         const item = items.find((i: { variantId: string; quantity: number; stock?: number }) => i.variantId === variantId)
         if (item && newQty > item.quantity && typeof item.stock === "number" && newQty > item.stock) {
-            toast.error("Uh Oh ! Thats all we have in stock.")
+            setCartNotice({ type: "info", text: `Only ${item.stock} in stock for ${item.name || "this item"}.` })
             return
         }
+        setCartNotice(null)
         updateQuantity(variantId, newQty)
         // DB sync handled by CartSync's debounced push
     }
@@ -228,7 +234,7 @@ export default function CartPage() {
             brand: p.brand || "",
             stock: Number(v.stock || 0),
         })
-        toast.success(`Added ${p.name} to bag`)
+        setCartNotice({ type: "success", text: `Added ${p.name} to bag` })
     }
     const discountMap = useMemo(() => {
         const map: Record<string, { amount: number; freeQty: number }> = {}
@@ -451,6 +457,22 @@ export default function CartPage() {
 
                 <CartOfferCards onShop={setOfferRuleId} className="mb-6" />
 
+                {cartNotice && (
+                    <div
+                        role="status"
+                        className={`mb-4 rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 ${
+                            cartNotice.type === "error"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : cartNotice.type === "success"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                        }`}
+                    >
+                        <span>{cartNotice.text}</span>
+                        <button type="button" onClick={() => setCartNotice(null)} aria-label="Dismiss notice" className="text-current opacity-60 hover:opacity-100">×</button>
+                    </div>
+                )}
+
                 <div className="flex gap-10 items-start">
                     {/* Items Column */}
                     <div className="flex-1 min-w-0">
@@ -613,7 +635,7 @@ export default function CartPage() {
                                     </div>
                                     <button
                                         type="button"
-                                        onClick={() => { setAppliedPromo?.(null); toast.info("Coupon removed") }}
+                                        onClick={() => { setAppliedPromo?.(null); setCouponNotice(null) }}
                                         className="text-xs font-semibold text-slate-500 hover:text-slate-800"
                                     >
                                         Remove
@@ -640,7 +662,7 @@ export default function CartPage() {
                                     {allPromos.length > 0 && (
                                         <button
                                             type="button"
-                                            onClick={() => setShowCouponDrawer(true)}
+                                            onClick={() => { setCouponNotice(null); setShowCouponDrawer(true) }}
                                             className="h-10 px-4 text-xs font-bold text-[#fc2779] border border-[#fc2779]/30 bg-pink-50/50 rounded-lg hover:bg-pink-50 transition-colors inline-flex items-center gap-1.5"
                                         >
                                             <Tag className="w-3.5 h-3.5" />
@@ -648,6 +670,14 @@ export default function CartPage() {
                                         </button>
                                     )}
                                 </div>
+                            )}
+                            {couponNotice && (
+                                <p
+                                    role="status"
+                                    className={`text-xs font-medium ${couponNotice.type === "error" ? "text-rose-600" : "text-emerald-700"}`}
+                                >
+                                    {couponNotice.text}
+                                </p>
                             )}
                         </div>
 
@@ -884,7 +914,7 @@ export default function CartPage() {
                                 </div>
                                 <button
                                     type="button"
-                                    onClick={() => { setAppliedPromo?.(null); toast.info("Coupon removed") }}
+                                    onClick={() => { setAppliedPromo?.(null); setCouponNotice(null) }}
                                     className="text-xs font-semibold text-gray-500 hover:text-gray-800"
                                 >
                                     Remove
@@ -893,7 +923,7 @@ export default function CartPage() {
                         ) : allPromos.length > 0 ? (
                             <button
                                 type="button"
-                                onClick={() => setShowCouponDrawer(true)}
+                                onClick={() => { setCouponNotice(null); setShowCouponDrawer(true) }}
                                 className="w-full rounded-xl border border-pink-200/80 bg-white px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-gray-900 hover:bg-pink-50/40"
                             >
                                 <span className="inline-flex items-center gap-2">
@@ -903,9 +933,32 @@ export default function CartPage() {
                                 <span className="text-[#fc2779]">View</span>
                             </button>
                         ) : null}
+                        {couponNotice && (
+                            <p
+                                role="status"
+                                className={`text-xs font-medium px-1 ${couponNotice.type === "error" ? "text-rose-600" : "text-emerald-700"}`}
+                            >
+                                {couponNotice.text}
+                            </p>
+                        )}
                     </div>
                 )}
                 <CartOfferCards onShop={setOfferRuleId} className="px-5 mb-3" />
+                {cartNotice && (
+                    <div
+                        role="status"
+                        className={`mx-5 mb-3 rounded-xl border px-3.5 py-2 text-xs font-semibold flex items-center justify-between gap-2 ${
+                            cartNotice.type === "error"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : cartNotice.type === "success"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                        }`}
+                    >
+                        <span>{cartNotice.text}</span>
+                        <button type="button" onClick={() => setCartNotice(null)} aria-label="Dismiss notice" className="text-current opacity-60 hover:opacity-100">×</button>
+                    </div>
+                )}
                 <div className="px-5 pb-4 space-y-3">
                     <AnimatePresence initial={false}>
                     {items.map((item: any) => {
@@ -1212,6 +1265,18 @@ export default function CartPage() {
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-3 max-h-[60dvh] overflow-y-auto pr-1">
+                        {couponNotice && (
+                            <p
+                                role="status"
+                                className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                                    couponNotice.type === "error"
+                                        ? "bg-rose-50 text-rose-700 border-rose-200"
+                                        : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                }`}
+                            >
+                                {couponNotice.text}
+                            </p>
+                        )}
                         {allPromos.map((promo: any) => {
                             const appLocked = isAppOnlyWelcomePromo(promo) && !isNativeApp
                             let isEligible = false

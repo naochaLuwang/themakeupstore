@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Plus, MapPin, Trash2, X, Edit3, Home, Briefcase } from "lucide-react"
 import { AddressForm } from "@/components/store/address-form"
 import { createClient } from "@/utils/supabase/client"
-import { toast } from "sonner"
+import { deleteSavedAddress } from "@/app/actions/addresses"
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
@@ -13,6 +13,8 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
     const [showForm, setShowForm] = useState(false)
     const [editingAddress, setEditingAddress] = useState<any>(null)
     const [deleteTarget, setDeleteTarget] = useState<any>(null)
+    const [deletingId, setDeletingId] = useState<string | null>(null)
+    const [addressNotice, setAddressNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const supabase = createClient()
     const reduceMotion = useReducedMotion()
 
@@ -29,19 +31,38 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
     }
 
     const deleteAddress = async (id: string) => {
-        const { error } = await supabase.from("user_addresses").delete().eq("id", id).eq("user_id", userId)
-        if (error) return toast.error("Could not remove address")
-        setAddresses(addresses.filter(a => a.id !== id))
-        setDeleteTarget(null)
-        toast.success("Address removed")
+        if (deletingId) return
+        setAddressNotice(null)
+        setDeletingId(id)
+        try {
+            const res = await deleteSavedAddress(id)
+            if (!res.ok) {
+                setAddressNotice({ type: "error", text: res.error })
+                setDeleteTarget(null)
+                return
+            }
+            setAddresses((prev) =>
+                prev
+                    .filter((a) => a.id !== id)
+                    .map((a) => (res.nextDefaultId && a.id === res.nextDefaultId ? { ...a, is_default: true } : a))
+            )
+            setDeleteTarget(null)
+            setAddressNotice({ type: "success", text: "Address removed" })
+        } finally {
+            setDeletingId(null)
+        }
     }
 
     const setAsDefault = async (id: string) => {
+        setAddressNotice(null)
         await supabase.from("user_addresses").update({ is_default: false }).eq("user_id", userId).eq("is_default", true)
         const { error } = await supabase.from("user_addresses").update({ is_default: true }).eq("id", id).eq("user_id", userId)
-        if (error) return toast.error("Could not update default")
+        if (error) {
+            setAddressNotice({ type: "error", text: "Could not update default address" })
+            return
+        }
         setAddresses(addresses.map(a => ({ ...a, is_default: a.id === id })))
-        toast.success("Default address updated")
+        setAddressNotice({ type: "success", text: "Default address updated" })
     }
 
     const labelIcon = (label: string) => {
@@ -51,6 +72,18 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
 
     return (
         <div className="space-y-3">
+            {addressNotice && (
+                <p
+                    role="status"
+                    className={`rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                        addressNotice.type === "error"
+                            ? "bg-rose-50 text-rose-700 border-rose-200"
+                            : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    }`}
+                >
+                    {addressNotice.text}
+                </p>
+            )}
             <button
                 onClick={() => setShowForm(true)}
                 className="w-full flex items-center justify-center gap-2 py-3.5 border-2 border-dashed border-gray-200 rounded-xl text-sm font-medium text-gray-500 hover:border-gray-400 hover:text-gray-700 transition-colors"
@@ -199,10 +232,11 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
                                 </button>
                                 <button
                                     type="button"
-                                    onClick={() => deleteAddress(deleteTarget.id)}
-                                    className="h-11 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition-colors"
+                                    disabled={deletingId === deleteTarget.id}
+                                    onClick={() => { void deleteAddress(deleteTarget.id) }}
+                                    className="h-11 rounded-xl bg-rose-600 text-white text-sm font-semibold hover:bg-rose-700 transition-colors disabled:opacity-60"
                                 >
-                                    Remove
+                                    {deletingId === deleteTarget.id ? "Removing..." : "Remove"}
                                 </button>
                             </div>
                         </motion.div>

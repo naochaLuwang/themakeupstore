@@ -1,5 +1,6 @@
 "use client"
 
+import { usePathname } from "next/navigation"
 import {
   CircleCheckIcon,
   InfoIcon,
@@ -11,7 +12,12 @@ import { useTheme } from "next-themes"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
 const Toaster = ({ ...props }: ToasterProps) => {
+  const pathname = usePathname() || ""
   const { theme = "system" } = useTheme()
+
+  // Suppress toast popups on all customer/user-side routes; retain for admin & POS workflows
+  const isStaffRoute = pathname.startsWith("/admin") || pathname.startsWith("/pos")
+  if (!isStaffRoute) return null
 
   return (
     <Sonner

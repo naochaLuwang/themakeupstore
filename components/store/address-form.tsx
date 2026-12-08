@@ -9,7 +9,6 @@ import {
     Loader2, Home, Briefcase, MapPin, Navigation, Truck,
     ArrowRight, ArrowLeft, Check, User, Phone, Search, AlertCircle
 } from "lucide-react"
-import { toast } from "sonner"
 
 export interface ShippingMethodOption {
     id: string
@@ -79,6 +78,7 @@ export function AddressForm({
     const [pincodeLoading, setPincodeLoading] = useState(false)
     const [zonesLoading, setZonesLoading] = useState(false)
     const [pincodeError, setPincodeError] = useState("")
+    const [saveError, setSaveError] = useState("")
 
     // Form State
     const [fullName, setFullName] = useState(initialData?.full_name ?? defaultValues?.full_name ?? "")
@@ -258,12 +258,11 @@ export function AddressForm({
 
             if (fetchError) throw fetchError
 
-            toast.success("Delivery address saved")
             if (onSuccess) onSuccess(data as AddressRecord)
         } catch (err: unknown) {
             const msg = err instanceof Error ? err.message : "Error saving address"
             console.error("Address save error:", msg)
-            toast.error(msg)
+            setSaveError(msg)
         } finally {
             setLoading(false)
         }
@@ -517,6 +516,12 @@ export function AddressForm({
                             </div>
                         )}
 
+                        {saveError && (
+                            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                                {saveError}
+                            </p>
+                        )}
+
                         <div className="flex gap-2 pt-1">
                             <Button
                                 type="button"
@@ -604,6 +609,12 @@ export function AddressForm({
                             />
                             <span className="text-xs font-medium text-slate-700">Set as default delivery address</span>
                         </label>
+
+                        {saveError && (
+                            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                                {saveError}
+                            </p>
+                        )}
 
                         <div className="flex gap-2 pt-1">
                             <Button

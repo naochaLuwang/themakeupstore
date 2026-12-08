@@ -12,6 +12,7 @@ export default function EditProfilePage() {
 
     const [loading, setLoading] = React.useState(true)
     const [saving, setSaving] = React.useState(false)
+    const [formError, setFormError] = React.useState<string | null>(null)
     const [formData, setFormData] = React.useState({
         full_name: "",
         phone: ""
@@ -41,6 +42,7 @@ export default function EditProfilePage() {
 
     const handleUpdate = async (e: React.FormEvent) => {
         e.preventDefault()
+        setFormError(null)
         setSaving(true)
 
         const { data: { user } } = await supabase.auth.getUser()
@@ -54,10 +56,9 @@ export default function EditProfilePage() {
             })
 
         if (error) {
-            toast.error(`Update failed: ${error.message}`)
+            setFormError(`Update failed: ${error.message}`)
             setSaving(false)
         } else {
-            toast.success("Profile updated")
             router.back()
         }
     }
@@ -79,6 +80,11 @@ export default function EditProfilePage() {
 
             <main className="max-w-xl mx-auto px-5 py-6">
                 <form onSubmit={handleUpdate} className="space-y-5">
+                    {formError && (
+                        <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                            {formError}
+                        </p>
+                    )}
                     <div>
                         <label className="text-xs font-medium text-gray-700 mb-1.5 block">
                             Full Name

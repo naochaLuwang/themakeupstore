@@ -3,7 +3,6 @@
 import { useState } from "react"
 import { SlidersHorizontal, Edit3, Check, Loader2 } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { toast } from "sonner"
 import {
     BEAUTY_CONCERNS,
     SKIN_TONES,
@@ -27,15 +26,18 @@ export function BeautyProfileCard({
     const [open, setOpen] = useState(false)
     const [draft, setDraft] = useState<BeautyProfileData>(saved)
     const [saving, setSaving] = useState(false)
+    const [profileNotice, setProfileNotice] = useState<{ type: "error" | "info"; text: string } | null>(null)
+    const [justSaved, setJustSaved] = useState(false)
 
     const toggleConcern = (concern: string) => {
+        setProfileNotice(null)
         setDraft((prev) => {
             const exists = prev.skinConcerns.includes(concern)
             if (exists) {
                 return { ...prev, skinConcerns: prev.skinConcerns.filter((c) => c !== concern) }
             }
             if (prev.skinConcerns.length >= 5) {
-                toast.info("Select up to 5 beauty concerns")
+                setProfileNotice({ type: "info", text: "You can select up to 5 beauty concerns." })
                 return prev
             }
             return { ...prev, skinConcerns: [...prev.skinConcerns, concern] }
@@ -43,16 +45,18 @@ export function BeautyProfileCard({
     }
 
     const handleSave = async () => {
+        setProfileNotice(null)
         setSaving(true)
         try {
             const res = await updateBeautyProfile(draft)
             if (!res.ok) {
-                toast.error(res.error)
+                setProfileNotice({ type: "error", text: res.error })
                 return
             }
             setSaved(res.profile)
             setOpen(false)
-            toast.success("Beauty profile saved!")
+            setJustSaved(true)
+            setTimeout(() => setJustSaved(false), 2500)
         } finally {
             setSaving(false)
         }
@@ -82,7 +86,7 @@ export function BeautyProfileCard({
                         className="inline-flex items-center gap-1 rounded-md border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-900 transition-colors"
                     >
                         <Edit3 className="w-3.5 h-3.5" />
-                        {hasProfile ? "Edit" : "Set Up"}
+                        {justSaved ? "Saved ✓" : hasProfile ? "Edit" : "Set Up"}
                     </button>
                 </div>
 
@@ -193,6 +197,19 @@ export function BeautyProfileCard({
                             </div>
                         </div>
                     </div>
+
+                    {profileNotice && (
+                        <p
+                            role="status"
+                            className={`rounded-xl border px-3 py-2 text-xs font-medium ${
+                                profileNotice.type === "error"
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : "bg-amber-50 text-amber-800 border-amber-200"
+                            }`}
+                        >
+                            {profileNotice.text}
+                        </p>
+                    )}
 
                     <div className="flex justify-end gap-2 pt-2">
                         <button

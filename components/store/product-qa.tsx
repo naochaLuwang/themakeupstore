@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from "react"
 import { MessageCircleQuestion, ShieldCheck, Send, Loader2, CheckCircle2 } from "lucide-react"
-import { toast } from "sonner"
 import { createClient } from "@/utils/supabase/client"
 import {
     askProductQuestion,
@@ -25,6 +24,7 @@ export function ProductQASection({ productId, initialQuestions = [] }: ProductQA
     const [submittingAnswer, setSubmittingAnswer] = useState(false)
     const [userId, setUserId] = useState<string | null>(null)
     const [canAnswer, setCanAnswer] = useState(false)
+    const [qaNotice, setQaNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
 
     useEffect(() => {
         setQuestions(initialQuestions)
@@ -66,25 +66,26 @@ export function ProductQASection({ productId, initialQuestions = [] }: ProductQA
     const handleAskSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
         if (!userId) {
-            toast.info("Please sign in to ask a question")
+            setQaNotice({ type: "error", text: "Please sign in to ask a question." })
             return
         }
         const trimmed = questionText.trim()
         if (trimmed.length < 6) {
-            toast.error("Please enter at least 6 characters")
+            setQaNotice({ type: "error", text: "Please enter at least 6 characters." })
             return
         }
+        setQaNotice(null)
         setSubmittingQuestion(true)
         try {
             const res = await askProductQuestion({ productId, question: trimmed })
             if (!res.ok) {
-                toast.error(res.error)
+                setQaNotice({ type: "error", text: res.error })
                 return
             }
             setQuestions((prev) => [res.item, ...prev])
             setQuestionText("")
             setAskOpen(false)
-            toast.success("Question posted!")
+            setQaNotice({ type: "success", text: "Question posted!" })
         } finally {
             setSubmittingQuestion(false)
         }
@@ -93,14 +94,15 @@ export function ProductQASection({ productId, initialQuestions = [] }: ProductQA
     const handleAnswerSubmit = async (questionId: string) => {
         const trimmed = answerText.trim()
         if (trimmed.length < 4) {
-            toast.error("Please write a helpful answer (4+ characters)")
+            setQaNotice({ type: "error", text: "Please write a helpful answer (4+ characters)." })
             return
         }
+        setQaNotice(null)
         setSubmittingAnswer(true)
         try {
             const res = await answerProductQuestion({ questionId, answer: trimmed })
             if (!res.ok) {
-                toast.error(res.error)
+                setQaNotice({ type: "error", text: res.error })
                 return
             }
             setQuestions((prev) =>
@@ -118,7 +120,7 @@ export function ProductQASection({ productId, initialQuestions = [] }: ProductQA
             )
             setAnsweringId(null)
             setAnswerText("")
-            toast.success("Answer posted!")
+            setQaNotice({ type: "success", text: "Answer posted!" })
         } finally {
             setSubmittingAnswer(false)
         }
@@ -137,9 +139,10 @@ export function ProductQASection({ productId, initialQuestions = [] }: ProductQA
                     type="button"
                     onClick={() => {
                         if (!userId) {
-                            toast.info("Sign in to ask a product question")
+                            setQaNotice({ type: "error", text: "Sign in to ask a product question." })
                             return
                         }
+                        setQaNotice(null)
                         setAskOpen((prev) => !prev)
                     }}
                     className="border border-[#fc2779] text-[#fc2779] hover:bg-pink-50 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors"
@@ -147,6 +150,19 @@ export function ProductQASection({ productId, initialQuestions = [] }: ProductQA
                     {askOpen ? "Cancel" : "Ask a Question"}
                 </button>
             </div>
+
+            {qaNotice && (
+                <p
+                    role="status"
+                    className={`rounded-lg px-3 py-2 text-xs font-medium ${
+                        qaNotice.type === "error"
+                            ? "bg-rose-50 text-rose-700 border border-rose-200"
+                            : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                    }`}
+                >
+                    {qaNotice.text}
+                </p>
+            )}
 
             {askOpen && (
                 <form onSubmit={handleAskSubmit} className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2.5">

@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/utils/supabase/client"
 import { ChevronLeft, ShoppingBag, ImageIcon, RotateCw, Loader2, Store } from "lucide-react"
 import { motion } from "framer-motion"
-import { toast } from "sonner"
 import { useCart } from "@/components/store/use-cart"
 import { getReorderCartItems } from "@/app/actions/reorder"
 
@@ -89,6 +88,7 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
     const [fallbackLabels, setFallbackLabels] = useState<Record<string, string>>({})
     const [activeFilter, setActiveFilter] = useState<"all" | "active" | "pickup" | "delivered" | "returns">("all")
     const [reorderingId, setReorderingId] = useState<string | null>(null)
+    const [orderNotice, setOrderNotice] = useState<{ type: "error" | "info" | "success"; text: string } | null>(null)
     const router = useRouter()
     const supabase = createClient()
 
@@ -200,15 +200,16 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
         e.preventDefault()
         e.stopPropagation()
         if (reorderingId) return
+        setOrderNotice(null)
         setReorderingId(orderId)
         try {
             const res = await getReorderCartItems(orderId)
             if (!res.ok) {
-                toast.error(res.error)
+                setOrderNotice({ type: "error", text: res.error })
                 return
             }
             if (res.items.length === 0) {
-                toast.info("Items from this order are currently out of stock")
+                setOrderNotice({ type: "info", text: "Items from this order are currently out of stock" })
                 return
             }
             const addItem = useCart.getState().addItem
@@ -216,13 +217,11 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
                 addItem(cartPayload)
             }
             if (res.skippedNames.length > 0) {
-                toast.success(`Added ${res.items.length} item(s) to bag (${res.skippedNames.length} unavailable skipped)`)
-            } else {
-                toast.success(`Added ${res.items.length} item(s) to bag!`)
+                setOrderNotice({ type: "info", text: `Added ${res.items.length} item(s) to bag (${res.skippedNames.length} unavailable skipped)` })
             }
-            router.push("/cart")
+            useCart.getState().openDrawer()
         } catch {
-            toast.error("Could not reorder right now")
+            setOrderNotice({ type: "error", text: "Could not reorder right now" })
         } finally {
             setReorderingId(null)
         }
@@ -271,6 +270,19 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
 
             {/* LIST */}
             <div className="max-w-3xl mx-auto px-6 pt-6">
+                {orderNotice && (
+                    <div
+                        role="status"
+                        className={`mb-4 rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between gap-2 ${
+                            orderNotice.type === "error"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                        }`}
+                    >
+                        <span>{orderNotice.text}</span>
+                        <button type="button" onClick={() => setOrderNotice(null)} aria-label="Dismiss notice" className="opacity-60 hover:opacity-100">×</button>
+                    </div>
+                )}
                 {filteredOrders.length > 0 ? (
                     <div className="space-y-4">
                         {filteredOrders.map((order, idx) => {

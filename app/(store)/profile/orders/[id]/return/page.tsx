@@ -24,6 +24,7 @@ export default function ReturnRequestPage() {
     const [loading, setLoading] = useState(true)
     const [submitting, setSubmitting] = useState(false)
     const [success, setSuccess] = useState(false)
+    const [formError, setFormError] = useState<string | null>(null)
 
     useEffect(() => {
         if (orderId) fetchData()
@@ -95,9 +96,10 @@ export default function ReturnRequestPage() {
     }
 
     const handleSubmit = async () => {
-        if (!selectedItemId) { toast.error("Select an item to return"); return }
-        if (!reason.trim()) { toast.error("Tell us why you're returning"); return }
-        if (imageFiles.length === 0) { toast.error("Upload at least one proof image"); return }
+        setFormError(null)
+        if (!selectedItemId) { setFormError("Select an item to return"); return }
+        if (!reason.trim()) { setFormError("Tell us why you're returning"); return }
+        if (imageFiles.length === 0) { setFormError("Upload at least one proof image"); return }
 
         setSubmitting(true)
         try {
@@ -110,7 +112,7 @@ export default function ReturnRequestPage() {
             await submitReturnRequest(formData)
             setSuccess(true)
         } catch (err: any) {
-            toast.error(err.message || "Something went wrong")
+            setFormError(err.message || "Something went wrong")
         } finally {
             setSubmitting(false)
         }
@@ -264,6 +266,12 @@ export default function ReturnRequestPage() {
                         onChange={handleFileSelect}
                     />
                 </div>
+
+                {formError && (
+                    <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                        {formError}
+                    </p>
+                )}
 
                 {/* Submit */}
                 <button

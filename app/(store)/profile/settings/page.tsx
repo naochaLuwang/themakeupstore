@@ -43,6 +43,9 @@ export default function SettingsPage() {
     const [showCurrent, setShowCurrent] = React.useState(false)
     const [showNew, setShowNew] = React.useState(false)
     const [showConfirm, setShowConfirm] = React.useState(false)
+    const [pwNotice, setPwNotice] = React.useState<{ type: "error" | "success"; text: string } | null>(null)
+    const [deleteError, setDeleteError] = React.useState<string | null>(null)
+    const [settingsSuccess, setSettingsSuccess] = React.useState<string | null>(null)
 
     React.useEffect(() => {
         async function getProfile() {
@@ -76,8 +79,15 @@ export default function SettingsPage() {
 
     const handleChangePassword = async (e: React.FormEvent) => {
         e.preventDefault()
-        if (pwNew.length < 6) return toast.error("New password must be at least 6 characters")
-        if (pwNew !== pwConfirm) return toast.error("Passwords do not match")
+        setPwNotice(null)
+        if (pwNew.length < 6) {
+            setPwNotice({ type: "error", text: "New password must be at least 6 characters" })
+            return
+        }
+        if (pwNew !== pwConfirm) {
+            setPwNotice({ type: "error", text: "Passwords do not match" })
+            return
+        }
 
         setPwSaving(true)
         try {
@@ -87,7 +97,7 @@ export default function SettingsPage() {
                 password: pwCurrent,
             })
             if (signInError) {
-                toast.error("Current password is incorrect")
+                setPwNotice({ type: "error", text: "Current password is incorrect" })
                 setPwSaving(false)
                 return
             }
@@ -97,11 +107,11 @@ export default function SettingsPage() {
             })
             if (updateError) throw updateError
 
-            toast.success("Password updated")
+            setSettingsSuccess("Password updated")
             setShowPasswordSheet(false)
             resetPwFields()
         } catch (err: any) {
-            toast.error(err.message || "Failed to update password")
+            setPwNotice({ type: "error", text: err.message || "Failed to update password" })
         } finally {
             setPwSaving(false)
         }
@@ -110,14 +120,21 @@ export default function SettingsPage() {
     const openDeleteConfirm = () => {
         setDeletePassword("")
         setDeleteEmailConfirm("")
+        setDeleteError(null)
         setShowDeletePw(false)
         setShowDeleteConfirm(true)
     }
 
     const handleDeleteAccount = async () => {
-        if (hasPassword && !deletePassword) return toast.error("Enter your current password")
-        if (!hasPassword && deleteEmailConfirm.trim().toLowerCase() !== email.toLowerCase())
-            return toast.error("Email does not match your account email")
+        setDeleteError(null)
+        if (hasPassword && !deletePassword) {
+            setDeleteError("Enter your current password")
+            return
+        }
+        if (!hasPassword && deleteEmailConfirm.trim().toLowerCase() !== email.toLowerCase()) {
+            setDeleteError("Email does not match your account email")
+            return
+        }
 
         setDeleteLoading(true)
         const result = await deleteAccount({
@@ -125,7 +142,7 @@ export default function SettingsPage() {
             confirmEmail: deleteEmailConfirm || undefined,
         })
         if (!result.success) {
-            toast.error(result.message || "Failed to delete account")
+            setDeleteError(result.message || "Failed to delete account")
             setDeleteLoading(false)
             return
         }
@@ -134,7 +151,6 @@ export default function SettingsPage() {
         } catch {
             // session may already be invalid after account deletion
         }
-        toast.success("Account deleted")
         router.push("/")
         router.refresh()
     }
@@ -162,6 +178,11 @@ export default function SettingsPage() {
             </header>
 
             <main className="max-w-xl mx-auto px-5 py-6 space-y-8">
+                {settingsSuccess && (
+                    <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-700">
+                        {settingsSuccess}
+                    </p>
+                )}
                 {/* Profile Card */}
                 <Link
                     href="/profile/settings/edit"
@@ -261,6 +282,11 @@ export default function SettingsPage() {
                                 </button>
                             </div>
                             <form onSubmit={handleChangePassword} className="p-5 space-y-4">
+                                {pwNotice && (
+                                    <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                                        {pwNotice.text}
+                                    </p>
+                                )}
                                 <div>
                                     <label className="text-xs font-medium text-gray-700 mb-1.5 block">Current Password</label>
                                     <div className="relative">
@@ -406,6 +432,11 @@ export default function SettingsPage() {
                                 </div>
 
                                 <div className="flex flex-col gap-2.5">
+                                    {deleteError && (
+                                        <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                                            {deleteError}
+                                        </p>
+                                    )}
                                     <button
                                         onClick={handleDeleteAccount}
                                         disabled={

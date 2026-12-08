@@ -7,7 +7,6 @@ import { X, ChevronRight, SlidersHorizontal, Check, Droplets, Sun, Wind, Moon, S
 import { createClient } from "@/utils/supabase/client"
 import Link from "next/link"
 import { updateBeautyProfile } from "@/app/actions/beauty-profile"
-import { toast } from "sonner"
 
 type SkinType = "dry" | "oily" | "combination" | "normal" | "sensitive"
 type Concern = "acne" | "aging" | "pigmentation" | "dryness" | "dullness" | "redness" | "pores"
@@ -165,6 +164,7 @@ export default function SkincareRoutineFinder({ open, onClose }: Props) {
     const [profilePrefilled, setProfilePrefilled] = useState(false)
     const [signedInUserId, setSignedInUserId] = useState<string | null>(null)
     const [savingProfile, setSavingProfile] = useState(false)
+    const [profileSavedLabel, setProfileSavedLabel] = useState<string | null>(null)
 
     useEffect(() => { setMounted(true) }, [])
     useEffect(() => {
@@ -496,15 +496,15 @@ export default function SkincareRoutineFinder({ open, onClose }: Props) {
                                                             skinTone: null,
                                                             skinConcerns: concern ? [reverseConcern[concern]] : [],
                                                         })
-                                                        if (res.ok) toast.success("Saved to your Beauty Profile")
-                                                        else toast.error(res.error)
+                                                        if (res.ok) setProfileSavedLabel("Saved ✓")
+                                                        else setProfileSavedLabel(res.error || "Could not save")
                                                     } finally {
                                                         setSavingProfile(false)
                                                     }
                                                 }}
                                                 className="shrink-0 rounded-md border border-stone-300 bg-white px-2.5 py-1 text-[10px] font-semibold text-stone-800 hover:bg-stone-100 disabled:opacity-50"
                                             >
-                                                {savingProfile ? "Saving..." : "Save to Profile"}
+                                                {savingProfile ? "Saving..." : profileSavedLabel || "Save to Profile"}
                                             </button>
                                         )}
                                     </div>

@@ -6,12 +6,13 @@ import CheckoutClient from './checkout-client'
 import { useCart, type CartItem } from '@/components/store/use-cart'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
 
-const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn()}))
+const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn(),deleteAddress:vi.fn()}))
 vi.mock('@/app/actions/offer-quote',()=>({getCheckoutQuote:mocks.checkout}))
 vi.mock('@/app/actions/orders',()=>({placeOrder:mocks.place}))
 vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn()}))
 vi.mock('@/app/actions/gift-cards',()=>({validateGiftCard:mocks.gift}))
 vi.mock('@/app/actions/loyalty',()=>({getAvailableBalance:async()=>100}))
+vi.mock('@/app/actions/addresses',()=>({deleteSavedAddress:mocks.deleteAddress}))
 vi.mock('next/navigation',()=>({useRouter:()=>({push:mocks.push})}))
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:mocks.error,info:mocks.info}}))
 vi.mock('@/components/store/address-form',()=>({AddressForm:()=>null}))
@@ -36,6 +37,7 @@ beforeEach(()=>{
   useCart.getState().clearCart();useCart.setState({offerCatalog:null});useCart.getState().applyOfferQuote(quote([item(),item('milani',1600)]))
   useCart.getState().setShippingMethod({id:'ship',name:'Delivery',price:50,delivery_time_label:'Tomorrow'});useCart.getState().setShippingPincode('795001')
   mocks.checkout.mockImplementation(async()=>result());mocks.place.mockResolvedValue({success:true,orderId:'placed'})
+  mocks.deleteAddress.mockResolvedValue({ok:true,nextDefaultId:null})
   mocks.fetch.mockImplementation(async()=>({ok:true,json:async()=>result()}))
   container=document.createElement('div');document.body.appendChild(container);root=createRoot(container)
 })
@@ -242,4 +244,22 @@ it('blocks applying app_signup welcome vouchers on the website and unlocks them 
   await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} allPromos={[appPromo]}/>))
   expect(container.textContent).toContain('Unlocked! Tap Apply to save instantly.')
   spy.mockRestore()
+})
+it('lets customers delete a saved address from the checkout address picker',async()=>{
+  const secondAddress={id:'addr-2',is_default:false,full_name:'Second Customer',phone:'9999999999',street:'Wangkhei Road',city:'Imphal',state:'Manipur',pincode:'795005',label:'Work'}
+  mocks.deleteAddress.mockResolvedValue({ok:true,nextDefaultId:'addr-2'})
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address,secondAddress]}/>))
+
+  await act(async()=>{button('Change').click()})
+  const delBtn=document.body.querySelector('button[aria-label="Delete saved address Test Customer"]') as HTMLButtonElement
+  expect(delBtn).toBeTruthy()
+
+  await act(async()=>{delBtn.click()})
+  const confirmBtn=[...document.body.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Delete') as HTMLButtonElement
+  expect(confirmBtn).toBeTruthy()
+
+  await act(async()=>{confirmBtn.click();await Promise.resolve()})
+  expect(mocks.deleteAddress).toHaveBeenCalledWith('address')
+  expect(document.body.querySelector('[data-checkout-address-card="address"]')).toBeNull()
+  expect(document.body.textContent).toContain('Saved address removed')
 })

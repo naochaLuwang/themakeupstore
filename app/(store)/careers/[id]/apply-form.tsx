@@ -3,7 +3,6 @@
 import { useState } from "react"
 import { submitJobApplication } from "@/app/actions/careers"
 import { Loader2, Upload, FileText, CheckCircle2, X } from "lucide-react"
-import { toast } from "sonner"
 
 interface ApplyFormProps {
     jobId: string
@@ -15,6 +14,7 @@ const MAX_SIZE = 5 * 1024 * 1024
 export function ApplyForm({ jobId, prefill }: ApplyFormProps) {
     const [loading, setLoading] = useState(false)
     const [done, setDone] = useState(false)
+    const [formError, setFormError] = useState<string | null>(null)
     const [fileName, setFileName] = useState("")
     const [fileSize, setFileSize] = useState(0)
 
@@ -37,22 +37,22 @@ export function ApplyForm({ jobId, prefill }: ApplyFormProps) {
         <form
             className="space-y-4"
             action={async (formData) => {
+                setFormError(null)
                 const resume = formData.get("resume") as File | null
                 if (resume && resume.size > 0 && resume.size > MAX_SIZE) {
-                    toast.error("Resume is too large. Max file size is 5MB.")
+                    setFormError("Resume is too large. Max file size is 5MB.")
                     return
                 }
                 setLoading(true)
                 try {
                     const res = await submitJobApplication(formData)
                     if (res.success) {
-                        toast.success("Application submitted")
                         setDone(true)
                     } else {
-                        toast.error(res.error || "Failed to submit application")
+                        setFormError(res.error || "Failed to submit application")
                     }
                 } catch {
-                    toast.error("System error. Please try again.")
+                    setFormError("System error. Please try again.")
                 } finally {
                     setLoading(false)
                 }
@@ -122,12 +122,13 @@ export function ApplyForm({ jobId, prefill }: ApplyFormProps) {
                             const f = e.target.files?.[0]
                             if (!f) { setFileName(""); setFileSize(0); return }
                             if (f.size > MAX_SIZE) {
-                                toast.error("Resume is too large. Max file size is 5MB.")
+                                setFormError("Resume is too large. Max file size is 5MB.")
                                 e.target.value = ""
                                 setFileName("")
                                 setFileSize(0)
                                 return
                             }
+                            setFormError(null)
                             setFileName(f.name)
                             setFileSize(f.size)
                         }}
@@ -155,6 +156,12 @@ export function ApplyForm({ jobId, prefill }: ApplyFormProps) {
                     </p>
                 )}
             </div>
+
+            {formError && (
+                <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700">
+                    {formError}
+                </p>
+            )}
 
             <button
                 type="submit"

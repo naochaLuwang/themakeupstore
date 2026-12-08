@@ -11,11 +11,11 @@ import { placeOrder } from "@/app/actions/orders"
 import { validatePromoCode } from "@/app/actions/promo"
 import { validateGiftCard } from "@/app/actions/gift-cards"
 import { getAvailableBalance } from "@/app/actions/loyalty"
-import { toast } from "sonner"
+import { deleteSavedAddress } from "@/app/actions/addresses"
 import { useRouter } from "next/navigation"
 import {
     Plus, Loader2, Check, ChevronRight,
-    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck,
+    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2,
 } from "lucide-react"
 import { checkPromoEligibility } from "@/lib/promo-helper"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -78,6 +78,9 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         initialAddresses.find((a: any) => a.is_default)?.phone || initialAddresses[0]?.phone || profile?.phone || ""
     )
     const [showAddressPicker, setShowAddressPicker] = useState(false)
+    const [confirmDeleteAddrId, setConfirmDeleteAddrId] = useState<string | null>(null)
+    const [deletingAddrId, setDeletingAddrId] = useState<string | null>(null)
+    const [addressPickerNotice, setAddressPickerNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [showPromoPicker, setShowPromoPicker] = useState(false)
     const [isAddModalOpen, setIsAddModalOpen] = useState(false)
 
@@ -92,6 +95,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const [useCoins, setUseCoins] = useState(false)
     const [showCoinInfo, setShowCoinInfo] = useState(false)
     const [loadingCoins, setLoadingCoins] = useState(false)
+    const [checkoutNotice, setCheckoutNotice] = useState<{ type: "error" | "info" | "success"; text: string } | null>(null)
+    const [promoNotice, setPromoNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [pendingPaidOrder, setPendingPaidOrder] = useState<{ userId: string; args: Parameters<typeof placeOrder> } | null>(null)
     useEffect(() => {
         setPendingPaidOrder(null)
@@ -105,7 +110,11 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         } catch { /* Confirmation remains retryable in memory when storage is unavailable. */ }
     }, [profile?.id])
     const confirmPaidOrder = async (pending: { userId: string; args: Parameters<typeof placeOrder> }) => {
-        if (pending.userId !== profile?.id) return toast.error('Sign in to the account used for this payment')
+        if (pending.userId !== profile?.id) {
+            setCheckoutNotice({ type: "error", text: "Sign in to the account used for this payment" })
+            return
+        }
+        setCheckoutNotice(null)
         setLoading(true)
         try {
             const result = await placeOrder(...pending.args)
@@ -114,7 +123,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             setPendingPaidOrder(null)
             router.push(`/checkout/success?orderId=${result.orderId}`)
         } catch (error) {
-            toast.error(error instanceof Error ? error.message : 'Could not confirm the paid order. Retry confirmation without paying again.')
+            setCheckoutNotice({ type: "error", text: error instanceof Error ? error.message : 'Could not confirm the paid order. Retry confirmation without paying again.' })
         } finally { setLoading(false) }
     }
     const checkoutAttempt = useRef<{ fingerprint: string; key: string } | null>(null)
@@ -263,17 +272,48 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     }
 
     const handleSelectAddress = (addr: any) => {
-        if (loading) return
+        if (loading || deletingAddrId) return
+        setConfirmDeleteAddrId(null)
+        setAddressPickerNotice(null)
         setSelectedAddress(addr)
         setShowAddressPicker(false)
     }
 
+    const handleDeleteSavedAddress = async (addrId: string) => {
+        if (loading || deletingAddrId) return
+        setAddressPickerNotice(null)
+        setDeletingAddrId(addrId)
+        try {
+            const res = await deleteSavedAddress(addrId)
+            if (!res.ok) {
+                setAddressPickerNotice({ type: "error", text: res.error })
+                return
+            }
+            const remaining = savedAddresses
+                .filter((a: any) => a.id !== addrId)
+                .map((a: any) => (res.nextDefaultId && a.id === res.nextDefaultId ? { ...a, is_default: true } : a))
+            setSavedAddresses(remaining)
+            setConfirmDeleteAddrId(null)
+            if (selectedAddress?.id === addrId) {
+                setSelectedAddress(remaining[0] || null)
+            }
+            setAddressPickerNotice({ type: "success", text: "Saved address removed" })
+        } finally {
+            setDeletingAddrId(null)
+        }
+    }
+
     const handleApplyPromo = async (promo: any) => {
         if (loading) return
-        if (hasAutomaticOffer) return toast.error("Coupons cannot be combined with these offers")
+        setPromoNotice(null)
+        if (hasAutomaticOffer) {
+            setPromoNotice({ type: "error", text: "Coupons cannot be combined with these offers" })
+            return
+        }
         const isNativeApp = Capacitor.isNativePlatform()
         if (isAppOnlyWelcomePromo(promo) && !isNativeApp) {
-            return toast.error(APP_ONLY_COUPON_MESSAGE)
+            setPromoNotice({ type: "error", text: APP_ONLY_COUPON_MESSAGE })
+            return
         }
         try {
             const result = await validatePromoCode(promo.code, items, { isNativeApp })
@@ -284,19 +324,19 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     allowedCategoryIds: promo.promo_code_categories?.map((c: any) => String(c.category_id)),
                 })
                 setShowPromoPicker(false)
-                toast.success(`Coupon ${promo.code} Applied!`)
+                setCheckoutNotice({ type: "success", text: `Coupon ${promo.code} applied` })
             } else {
-                toast.error(result.message || "Cannot apply this coupon")
+                setPromoNotice({ type: "error", text: result.message || "Cannot apply this coupon" })
             }
         } catch (err: any) {
-            toast.error(err?.message || "Failed to apply coupon — check console")
+            setPromoNotice({ type: "error", text: err?.message || "Failed to apply coupon" })
         }
     }
 
     const handleRemovePromo = () => {
         if (loading) return
         setAppliedPromo(null)
-        toast.info("Promo code removed")
+        setPromoNotice(null)
     }
 
     const handleApplyGiftCard = async () => {
@@ -308,10 +348,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         if (res.success) {
             setGiftCard(res.giftCard)
             setGiftCardCode("")
-            toast.success("Gift card applied!")
         } else {
             setGiftCardError(res.message || "Invalid gift card")
-            toast.error(res.message || "Invalid gift card")
         }
         setApplyingGiftCard(false)
     }
@@ -319,14 +357,12 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const handleRemoveGiftCard = () => {
         if (loading) return
         setGiftCard(null)
-        toast.info("Gift card removed")
     }
 
     const handleToggleCoinRedemption = async () => {
         if (stockControlLocked) return
         if (useCoins) {
             setUseCoins(false)
-            toast.info("M Coins removed")
             return
         }
         setLoadingCoins(true)
@@ -334,12 +370,11 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             const balance = await getAvailableBalance(profile.id)
             setCoinBalance(balance)
             if (balance <= 0) {
-                toast.error("No M Coins available")
+                setCheckoutNotice({ type: "info", text: "No M Coins available right now" })
                 setLoadingCoins(false)
                 return
             }
             setUseCoins(true)
-            toast.success(`${balance} M Coins applied! −₹${balance}`)
         }
         setLoadingCoins(false)
     }
@@ -393,37 +428,43 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
 
     const handleReviewTotal = async () => {
         if (stockControlLocked || hasStockProblems || !hasPaidItems || !hasFulfillmentReady) return
+        setCheckoutNotice(null)
         setLoading(true)
         try {
             const checked = await checkCurrentCheckout()
             if (!checked) return
             if (checked.changed) {
-                toast.info('Your total or offers changed. Please review the updated amount.')
+                setCheckoutNotice({ type: "info", text: 'Your total or offers changed. Please review the updated amount.' })
                 return
             }
             setReviewRequired(false)
         } catch (error) {
-            toast.error(error instanceof Error ? error.message : 'Could not verify the updated total')
+            setCheckoutNotice({ type: "error", text: error instanceof Error ? error.message : 'Could not verify the updated total' })
         } finally { setLoading(false) }
     }
 
     const handlePlaceOrder = async () => {
         if (loading) return
+        setCheckoutNotice(null)
         if (pendingPaidOrder) { await confirmPaidOrder(pendingPaidOrder); return }
         if (checkoutBlocked || useCart.getState().items.some(item => !!cartStockIssue(item))) return
         if (fulfillmentType === "pickup") {
             if (!pickupName.trim()) {
-                return toast.error("Please enter a contact name for store pickup")
+                setCheckoutNotice({ type: "error", text: "Please enter a contact name for store pickup" })
+                return
             }
             if (!isValidPickupPhone) {
-                return toast.error("Please enter a valid 10-digit mobile number for store pickup")
+                setCheckoutNotice({ type: "error", text: "Please enter a valid 10-digit mobile number for store pickup" })
+                return
             }
         } else {
             if (!selectedAddress) {
-                return toast.error("Please select a delivery address")
+                setCheckoutNotice({ type: "error", text: "Please select a delivery address" })
+                return
             }
             if (!selectedShippingId) {
-                return toast.error("Sorry, we don't deliver to your pincode yet")
+                setCheckoutNotice({ type: "error", text: "Sorry, we don't deliver to your pincode yet" })
+                return
             }
         }
         setLoading(true)
@@ -433,7 +474,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             const quote = checked.quote
             if (checked.changed) {
                 setReviewRequired(true)
-                toast.info('Your prices or offers were updated. Please review the basket and place your order again.')
+                setCheckoutNotice({ type: "info", text: 'Your prices or offers were updated. Please review the basket and place your order again.' })
                 setLoading(false)
                 return
             }
@@ -464,10 +505,10 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     } else {
                         setReviewRequired(true)
                         refreshOffers()
-                        toast.error(res.message || "Order failed")
+                        setCheckoutNotice({ type: "error", text: res.message || "Order failed" })
                     }
                 } catch (err) {
-                    toast.error("Order submission failed")
+                    setCheckoutNotice({ type: "error", text: err instanceof Error ? err.message : "Order submission failed" })
                 } finally {
                     setLoading(false)
                 }
@@ -478,7 +519,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             try {
                 const amountPaise = Math.round(adjustedTotal * 100)
                 if (amountPaise < 100) {
-                    toast.error("Minimum order amount is ₹1")
+                    setCheckoutNotice({ type: "error", text: "Minimum order amount is ₹1" })
                     setLoading(false)
                     return
                 }
@@ -515,7 +556,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 const { order_id, amount } = await orderRes.json()
 
                 if (!(window as any).Razorpay) {
-                    toast.error("Payment gateway loading. Please try again.")
+                    setCheckoutNotice({ type: "error", text: "Payment gateway loading. Please try again." })
                     setLoading(false)
                     return
                 }
@@ -549,17 +590,17 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     modal: {
                         ondismiss: function () {
                             setLoading(false)
-                            toast.info("Payment cancelled")
+                            setCheckoutNotice({ type: "info", text: "Payment cancelled. No amount was charged." })
                         },
                     },
                 })
                 razorpay.open()
             } catch (err: any) {
-                toast.error(err.message || "Payment initiation failed")
+                setCheckoutNotice({ type: "error", text: err.message || "Payment initiation failed" })
                 setLoading(false)
             }
         } catch (err) {
-            toast.error(err instanceof Error ? err.message : "Process interrupted")
+            setCheckoutNotice({ type: "error", text: err instanceof Error ? err.message : "Process interrupted" })
             setLoading(false)
         }
     }
@@ -569,7 +610,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         const match = allPromos.find((p: any) => p.code === appliedPromo.code)
         if (match && isAppOnlyWelcomePromo(match)) {
             setAppliedPromo(null)
-            toast.info(APP_ONLY_COUPON_MESSAGE)
+            setCheckoutNotice({ type: "info", text: APP_ONLY_COUPON_MESSAGE })
         }
     }, [mounted, appliedPromo, allPromos, setAppliedPromo])
 
@@ -857,7 +898,14 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                     )
                                 })()}
                                 <button
-                                    onClick={() => { if (!loading && !hasAutomaticOffer) setShowPromoPicker(true); else if (hasAutomaticOffer) toast.info("Coupons cannot be combined with these offers") }}
+                                    onClick={() => {
+                                        if (!loading && !hasAutomaticOffer) {
+                                            setPromoNotice(null)
+                                            setShowPromoPicker(true)
+                                        } else if (hasAutomaticOffer) {
+                                            setCheckoutNotice({ type: "info", text: "Coupons cannot be combined with these offers" })
+                                        }
+                                    }}
                                     className="w-full bg-white border border-gray-200 rounded-xl p-3 flex items-center gap-3"
                                 >
                                     <div className="w-9 h-9 bg-pink-50 rounded-lg flex items-center justify-center shrink-0">
@@ -1160,6 +1208,30 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 </section>
             </div>
 
+            {checkoutNotice && (
+                <div
+                    role="status"
+                    data-checkout-notice
+                    className={`fixed bottom-[4.75rem] left-3 right-3 sm:left-auto sm:right-5 sm:max-w-md z-50 rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-lg flex items-center justify-between gap-3 ${
+                        checkoutNotice.type === "error"
+                            ? "bg-rose-50 text-rose-800 border-rose-200"
+                            : checkoutNotice.type === "success"
+                            ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                            : "bg-amber-50 text-amber-900 border-amber-200"
+                    }`}
+                >
+                    <span>{checkoutNotice.text}</span>
+                    <button
+                        type="button"
+                        aria-label="Dismiss message"
+                        onClick={() => setCheckoutNotice(null)}
+                        className="shrink-0 p-0.5 rounded hover:bg-black/5"
+                    >
+                        <X className="w-3.5 h-3.5" />
+                    </button>
+                </div>
+            )}
+
             {/* Bottom Action Bar */}
             <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-gray-100 px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] z-50">
                 <div>
@@ -1210,7 +1282,16 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             </div>
 
             {/* Address Picker Modal */}
-            <Dialog open={showAddressPicker} onOpenChange={setShowAddressPicker}>
+            <Dialog
+                open={showAddressPicker}
+                onOpenChange={(open) => {
+                    setShowAddressPicker(open)
+                    if (!open) {
+                        setConfirmDeleteAddrId(null)
+                        setAddressPickerNotice(null)
+                    }
+                }}
+            >
                 <DialogContent
                     showCloseButton={false}
                     className="top-auto bottom-0 left-[50%] translate-x-[-50%] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-full max-w-full sm:max-w-lg rounded-t-3xl rounded-b-none sm:rounded-3xl border border-slate-100 bg-white p-0 shadow-2xl max-h-[80dvh] flex flex-col overflow-hidden gap-0"
@@ -1218,7 +1299,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 shrink-0">
                         <DialogHeader className="text-left gap-0.5">
                             <DialogTitle className="text-base font-bold text-gray-900">Select Delivery Address</DialogTitle>
-                            <DialogDescription className="text-xs text-slate-500">Choose a saved address or add a new one</DialogDescription>
+                            <DialogDescription className="text-xs text-slate-500">Choose a saved address, delete old ones, or add a new one</DialogDescription>
                         </DialogHeader>
                         <button
                             type="button"
@@ -1230,6 +1311,18 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                         </button>
                     </div>
                     <div className="flex-1 overflow-y-auto overscroll-contain p-5 space-y-3">
+                        {addressPickerNotice && (
+                            <p
+                                role="status"
+                                className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                                    addressPickerNotice.type === "error"
+                                        ? "bg-rose-50 text-rose-700 border-rose-200"
+                                        : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                }`}
+                            >
+                                {addressPickerNotice.text}
+                            </p>
+                        )}
                         {savedAddresses.length === 0 ? (
                             <div className="py-6 text-center">
                                 <div className="w-12 h-12 rounded-2xl bg-pink-50 flex items-center justify-center mx-auto mb-3">
@@ -1239,36 +1332,89 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <p className="text-xs text-slate-500 mt-1">Add a new delivery address to continue to payment.</p>
                             </div>
                         ) : (
-                            savedAddresses.map((addr: any) => (
-                                <button
-                                    key={addr.id}
-                                    type="button"
-                                    onClick={() => handleSelectAddress(addr)}
-                                    className={`w-full text-left rounded-xl p-4 border-2 transition-colors ${selectedAddress?.id === addr.id
-                                        ? "border-[#fc2779] bg-pink-50/40"
-                                        : "border-gray-200 hover:border-gray-300"
-                                        }`}
-                                >
-                                    <div className="flex items-start gap-3">
-                                        <div className={`w-5 h-5 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 ${selectedAddress?.id === addr.id ? "border-pink-600" : "border-gray-300"
-                                            }`}>
-                                            {selectedAddress?.id === addr.id && (
-                                                <div className="w-2.5 h-2.5 rounded-full bg-pink-600" />
-                                            )}
+                            savedAddresses.map((addr: any) => {
+                                const isConfirmingDelete = confirmDeleteAddrId === addr.id
+                                const isDeletingThis = deletingAddrId === addr.id
+                                return (
+                                    <div
+                                        key={addr.id}
+                                        data-checkout-address-card={addr.id}
+                                        className={`w-full rounded-xl border-2 transition-colors ${selectedAddress?.id === addr.id
+                                            ? "border-[#fc2779] bg-pink-50/40"
+                                            : "border-gray-200 hover:border-gray-300"
+                                            }`}
+                                    >
+                                        <div className="flex items-start gap-2 p-4">
+                                            <button
+                                                type="button"
+                                                onClick={() => handleSelectAddress(addr)}
+                                                className="flex-1 min-w-0 text-left"
+                                            >
+                                                <div className="flex items-start gap-3">
+                                                    <div className={`w-5 h-5 rounded-full border-2 mt-0.5 flex items-center justify-center shrink-0 ${selectedAddress?.id === addr.id ? "border-pink-600" : "border-gray-300"
+                                                        }`}>
+                                                        {selectedAddress?.id === addr.id && (
+                                                            <div className="w-2.5 h-2.5 rounded-full bg-pink-600" />
+                                                        )}
+                                                    </div>
+                                                    <div className="min-w-0">
+                                                        <div className="flex flex-wrap items-center gap-2 mb-1">
+                                                            <span className="text-xs font-bold text-gray-900 uppercase">{addr.label}</span>
+                                                            <span className="text-sm font-semibold text-gray-900">{addr.full_name}</span>
+                                                            {addr.is_default && (
+                                                                <span className="text-[10px] font-bold text-[#fc2779] bg-pink-100/70 px-1.5 py-0.5 rounded">
+                                                                    DEFAULT
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        <p className="text-xs text-gray-600 leading-relaxed">
+                                                            {addr.street}{addr.landmark ? `, ${addr.landmark}` : ""}{addr.area_name ? `, ${addr.area_name}` : ""}, {addr.city}, {addr.state} - {addr.pincode}
+                                                        </p>
+                                                        <p className="text-xs text-gray-500 mt-1">{addr.phone}</p>
+                                                    </div>
+                                                </div>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                disabled={Boolean(deletingAddrId)}
+                                                aria-label={`Delete saved address ${addr.full_name || addr.label}`}
+                                                onClick={() => {
+                                                    setAddressPickerNotice(null)
+                                                    setConfirmDeleteAddrId((prev) => (prev === addr.id ? null : addr.id))
+                                                }}
+                                                className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                                            >
+                                                <Trash2 className="w-4 h-4" />
+                                            </button>
                                         </div>
-                                        <div>
-                                            <div className="flex items-center gap-2 mb-1">
-                                                <span className="text-xs font-bold text-gray-900 uppercase">{addr.label}</span>
-                                                <span className="text-sm font-semibold text-gray-900">{addr.full_name}</span>
+
+                                        {isConfirmingDelete && (
+                                            <div className="px-4 pb-3 pt-2 border-t border-rose-100 bg-rose-50/50 flex items-center justify-between gap-2 rounded-b-xl">
+                                                <span className="text-xs font-medium text-rose-800">Delete this saved address?</span>
+                                                <div className="flex items-center gap-2 shrink-0">
+                                                    <button
+                                                        type="button"
+                                                        disabled={isDeletingThis}
+                                                        onClick={() => setConfirmDeleteAddrId(null)}
+                                                        className="h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        disabled={isDeletingThis}
+                                                        onClick={() => { void handleDeleteSavedAddress(addr.id) }}
+                                                        className="h-8 px-3 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-60 inline-flex items-center gap-1"
+                                                    >
+                                                        {isDeletingThis && <Loader2 className="w-3 h-3 animate-spin" />}
+                                                        {isDeletingThis ? "Deleting..." : "Delete"}
+                                                    </button>
+                                                </div>
                                             </div>
-                                            <p className="text-xs text-gray-500 leading-relaxed">
-                                                {addr.street}{addr.landmark ? `, ${addr.landmark}` : ""}{addr.area_name ? `, ${addr.area_name}` : ""}, {addr.city}, {addr.state} - {addr.pincode}
-                                            </p>
-                                            <p className="text-xs text-gray-400 mt-1">{addr.phone}</p>
-                                        </div>
+                                        )}
                                     </div>
-                                </button>
-                            ))
+                                )
+                            })
                         )}
                     </div>
                     <div className="px-5 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))] shrink-0 border-t border-gray-100 bg-white">
@@ -1308,6 +1454,18 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                         </div>
                     </div>
                     <div className="flex-1 overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4">
+                        {promoNotice && (
+                            <p
+                                role="status"
+                                className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                                    promoNotice.type === "error"
+                                        ? "bg-rose-50 text-rose-700 border-rose-200"
+                                        : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                }`}
+                            >
+                                {promoNotice.text}
+                            </p>
+                        )}
                         {eligiblePromos.length > 0 && (
                             <div>
                                 <p className="text-xs font-extrabold uppercase tracking-wider text-gray-900 mb-3">Available for you</p>

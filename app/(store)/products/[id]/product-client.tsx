@@ -80,6 +80,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const flashNow = useFlashSaleClock(flashSales, userTier)
     const getVariantPrice = (variant: any) => variantFlashPricing(variant, initialProduct, flashSales, flashNow, userTier)
     const addItem = useCart((s) => s.addItem)
+    const openDrawer = useCart((s) => s.openDrawer)
     const addToRecentlyViewed = useRecentlyViewed((s) => s.addItem)
 
     // Use context as fallback when server-side query fails
@@ -121,8 +122,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [descExpanded, setDescExpanded] = useState(false)
     const [variantModalVisible, setVariantModalVisible] = useState(false)
     const [compareShadesOpen, setCompareShadesOpen] = useState(false)
-    const [showAddedToast, setShowAddedToast] = useState(false)
+    const [addedPopup, setAddedPopup] = useState<{
+        name: string
+        variantTitle?: string | null
+        image?: string | null
+        price: number
+        pairName?: string | null
+    } | null>(null)
+    const addedPopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const [notifyModalVisible, setNotifyModalVisible] = useState(false)
+    const [notifyNotice, setNotifyNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [similarProducts, setSimilarProducts] = useState<any[]>([])
     const [brandProducts, setBrandProducts] = useState<any[]>([])
     const [recsLoading, setRecsLoading] = useState(true)
@@ -324,8 +333,38 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     ? [product.thumbnail_url]
                     : []
 
+    const dismissAddedPopup = () => {
+        if (addedPopupTimerRef.current) {
+            clearTimeout(addedPopupTimerRef.current)
+            addedPopupTimerRef.current = null
+        }
+        setAddedPopup(null)
+    }
+
+    const triggerAddedPopup = (info: {
+        name: string
+        variantTitle?: string | null
+        image?: string | null
+        price: number
+        pairName?: string | null
+    }) => {
+        if (addedPopupTimerRef.current) clearTimeout(addedPopupTimerRef.current)
+        setAddedPopup(info)
+        addedPopupTimerRef.current = setTimeout(() => {
+            setAddedPopup(null)
+            addedPopupTimerRef.current = null
+        }, 4500)
+    }
+
+    useEffect(() => {
+        return () => {
+            if (addedPopupTimerRef.current) clearTimeout(addedPopupTimerRef.current)
+        }
+    }, [])
+
     const handleNotifyMe = async (e: React.FormEvent) => {
         e.preventDefault()
+        setNotifyNotice(null)
         const formElement = e.target as HTMLFormElement
         const formData = new FormData(formElement)
         const res = await submitStockNotification({
@@ -336,11 +375,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
             variantId: selectedVariant || product.id,
         })
         if (res.success) {
-            toast.success("Notification set! We'll alert you once it's restocked.")
             formElement.reset()
-            setNotifyModalVisible(false)
+            setNotifyNotice({ type: "success", text: "Notification set! We'll alert you once it's restocked." })
+            setTimeout(() => {
+                setNotifyModalVisible(false)
+                setNotifyNotice(null)
+            }, 1400)
         } else {
-            toast.error(res.error || "Something went wrong")
+            setNotifyNotice({ type: "error", text: res.error || "Something went wrong" })
         }
     }
 
@@ -374,8 +416,12 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const handleAddToBag = () => {
         if (!addSelectedVariantToBag()) return
         hapticLight()
-        setShowAddedToast(true)
-        setTimeout(() => setShowAddedToast(false), 2000)
+        triggerAddedPopup({
+            name: product.name,
+            variantTitle: selectedVariantData?.title,
+            image: selectedVariantData?.image_url || product.thumbnail_url,
+            price: currentSalePrice ?? selectedVariantData?.price ?? product.base_price ?? 0,
+        })
     }
 
     const handleBuyNow = () => {
@@ -427,7 +473,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
             brand: comp.brand || "",
             stock: Number(cv.stock || 0),
         })
-        toast.success(`Added ${product.name} + ${comp.name} to bag!`)
+        hapticLight()
+        triggerAddedPopup({
+            name: product.name,
+            variantTitle: selectedVariantData?.title,
+            image: selectedVariantData?.image_url || product.thumbnail_url,
+            price: (currentSalePrice ?? selectedVariantData?.price ?? product.base_price ?? 0) + price,
+            pairName: comp.name,
+        })
     }
 
     const toggleWishlist = async () => {
@@ -666,7 +719,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         <div className="min-h-screen bg-white">
             <ProductNavigation name={product.name} category={product.product_categories?.find((c: { category?: { slug: string; name: string } | null }) => c.category)?.category} />
             {/* Mobile Layout */}
-            <div className="md:hidden pb-28">
+            <div className="md:hidden pb-32">
                 {/* Image Gallery */}
                 <div className="relative w-full bg-[#fafafa]">
                     <div
@@ -1144,34 +1197,35 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 )}
 
                 {/* Fixed Bottom Bar */}
-                <div data-mobile-sticky-bar className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(0,0,0,0.06)] z-40 space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs">
+                <div data-mobile-sticky-bar className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(0,0,0,0.06)] z-40 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
                         {hasVariants && selectedVariantData?.title && selectedVariantData.title !== "Default" ? (
                             <button
                                 type="button"
                                 onClick={() => setVariantModalVisible(true)}
-                                className="inline-flex items-center gap-1.5 min-w-0 rounded-full bg-slate-100 hover:bg-slate-200/70 px-2.5 py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                                aria-label={`Selected shade ${selectedVariantData.title}. Tap to change shade`}
+                                className="inline-flex items-center gap-2 min-h-9 min-w-0 rounded-full border border-slate-200/90 bg-slate-100/90 hover:bg-slate-200/70 px-3.5 py-1.5 text-[13px] text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                             >
                                 {selectedVariantData.hex_code && (
                                     <span
-                                        className="w-3 h-3 rounded-full border border-slate-300 shrink-0"
+                                        className="w-4 h-4 rounded-full border border-slate-300 shrink-0"
                                         style={{ backgroundColor: selectedVariantData.hex_code }}
                                     />
                                 )}
                                 <span className="truncate font-semibold text-slate-900">
                                     {selectedVariantData.title}
                                 </span>
-                                <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                                <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
                             </button>
                         ) : (
-                            <span className="truncate font-medium text-slate-700">{product.name}</span>
+                            <span className="truncate text-xs font-medium text-slate-700">{product.name}</span>
                         )}
                         <div className="flex items-baseline gap-1.5 shrink-0 tabular-nums">
-                            <span className="text-sm font-bold text-slate-900">
+                            <span className="text-base font-bold text-slate-900">
                                 ₹{Math.round(finalPrice || 0).toLocaleString("en-IN")}
                             </span>
                             {displayMrp > (finalPrice || 0) && (
-                                <span className="text-[11px] text-slate-500 line-through">
+                                <span className="text-xs text-slate-500 line-through">
                                     ₹{Math.round(displayMrp).toLocaleString("en-IN")}
                                 </span>
                             )}
@@ -1213,14 +1267,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         )}
                     </div>
                 </div>
-
-                {/* Added toast */}
-                {showAddedToast && (
-                    <div className="fixed bottom-24 md:bottom-4 left-4 right-4 z-50 bg-gray-900 text-white text-sm font-semibold py-3 px-5 rounded-lg flex items-center justify-center gap-2 shadow-xl">
-                        <Check className="w-4 h-4" />
-                        Added to bag
-                    </div>
-                )}
             </div>
 
             {/* Desktop Layout */}
@@ -1819,8 +1865,12 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             brand: product.brand || "",
                             stock: Number(v.stock || 0),
                         })
-                        setShowAddedToast(true)
-                        setTimeout(() => setShowAddedToast(false), 2000)
+                        triggerAddedPopup({
+                            name: product.name,
+                            variantTitle: v.title,
+                            image: v.image_url || product.thumbnail_url,
+                            price: vp.salePrice,
+                        })
                     }}
                 />
             )}
@@ -1855,6 +1905,18 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <p className="text-xs text-gray-500 leading-relaxed">
                                 This item is currently out of stock. Leave your details and we'll notify you when it's back.
                             </p>
+                            {notifyNotice && (
+                                <p
+                                    role="status"
+                                    className={`rounded-lg px-3 py-2 text-xs font-medium ${
+                                        notifyNotice.type === "success"
+                                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                            : "bg-rose-50 text-rose-700 border border-rose-200"
+                                    }`}
+                                >
+                                    {notifyNotice.text}
+                                </p>
+                            )}
                             <input required name="name" type="text" aria-label="Full Name" placeholder="Full Name" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]" />
                             <input required name="email" type="email" aria-label="Email Address" placeholder="Email Address" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]" />
                             <input required name="phone" type="tel" aria-label="Phone Number" placeholder="Phone Number" className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]" />
@@ -1928,6 +1990,94 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <button onClick={() => { setLightboxScale(1); setLightboxPan({ x: 0, y: 0 }) }} aria-label="Reset zoom" className="p-2 hover:bg-white rounded-xl shadow-sm text-slate-400">
                                 <RotateCcw className="w-4 h-4" />
                             </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Redesigned Added-to-Bag Confirmation Popup (Mobile & Desktop) */}
+            {addedPopup && (
+                <div
+                    role="status"
+                    aria-live="polite"
+                    data-added-bag-popup
+                    className="fixed bottom-[8.25rem] left-3 right-3 md:left-auto md:right-6 md:bottom-6 md:w-[390px] z-[120] rounded-2xl border border-stone-200 bg-white p-3.5 shadow-[0_20px_50px_rgba(15,23,42,0.18)] animate-in fade-in slide-in-from-bottom-3 duration-200"
+                >
+                    <div className="flex items-start gap-3">
+                        <div className="relative w-12 h-12 rounded-xl border border-stone-100 bg-stone-50 overflow-hidden shrink-0">
+                            {addedPopup.image ? (
+                                <img src={addedPopup.image} alt={addedPopup.name} className="w-full h-full object-cover" />
+                            ) : (
+                                <div className="w-full h-full flex items-center justify-center">
+                                    <ShoppingBag className="w-5 h-5 text-slate-300" />
+                                </div>
+                            )}
+                            <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-emerald-600 text-white flex items-center justify-center ring-2 ring-white">
+                                <Check className="w-2.5 h-2.5 stroke-[2.5]" />
+                            </span>
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700">
+                                    Added to your bag
+                                </span>
+                                <button
+                                    type="button"
+                                    aria-label="Dismiss added to bag confirmation"
+                                    onClick={dismissAddedPopup}
+                                    className="w-6 h-6 -mr-1 -mt-1 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                                >
+                                    <X className="w-3.5 h-3.5" />
+                                </button>
+                            </div>
+                            <p className="text-xs font-bold text-slate-900 line-clamp-1 mt-0.5">
+                                {addedPopup.pairName ? `${addedPopup.name} + ${addedPopup.pairName}` : addedPopup.name}
+                            </p>
+                            <p className="text-[11px] text-slate-600 truncate mt-0.5 tabular-nums">
+                                {addedPopup.variantTitle && addedPopup.variantTitle !== "Default" && addedPopup.variantTitle !== "Standard"
+                                    ? `${addedPopup.variantTitle} · ₹${Math.round(addedPopup.price).toLocaleString("en-IN")}`
+                                    : `₹${Math.round(addedPopup.price).toLocaleString("en-IN")}`}
+                            </p>
+                        </div>
+                    </div>
+
+                    <div className="mt-2.5 pt-2.5 border-t border-stone-100 space-y-2.5">
+                        <div className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px] text-slate-600">
+                                <span className="inline-flex items-center gap-1 font-medium">
+                                    <Truck className="w-3 h-3 text-[#fc2779]" />
+                                    {cartSubtotal >= FREE_SHIPPING_THRESHOLD
+                                        ? "Free delivery unlocked"
+                                        : `Add ₹${Math.ceil(FREE_SHIPPING_THRESHOLD - cartSubtotal).toLocaleString("en-IN")} more for free delivery`}
+                                </span>
+                            </div>
+                            <div className="h-1 w-full rounded-full bg-slate-100 overflow-hidden">
+                                <div
+                                    className={`h-full transition-all duration-300 ${cartSubtotal >= FREE_SHIPPING_THRESHOLD ? "bg-emerald-500" : "bg-[#fc2779]"}`}
+                                    style={{ width: `${Math.min(100, Math.round((cartSubtotal / FREE_SHIPPING_THRESHOLD) * 100))}%` }}
+                                />
+                            </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    dismissAddedPopup()
+                                    openDrawer()
+                                }}
+                                className="h-9 rounded-xl border border-slate-200 bg-white text-slate-900 text-xs font-bold hover:bg-slate-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+                            >
+                                View Bag
+                            </button>
+                            <Link
+                                href="/checkout"
+                                onClick={dismissAddedPopup}
+                                className="h-9 rounded-xl bg-[#fc2779] text-white text-xs font-bold flex items-center justify-center hover:bg-[#e11d74] transition-colors shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900"
+                            >
+                                Checkout
+                            </Link>
                         </div>
                     </div>
                 </div>

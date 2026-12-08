@@ -3,7 +3,6 @@
 import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/utils/supabase/client"
 import { Star, ArrowLeft, X, Loader2, ChevronLeft, ChevronRight, Camera, CheckCircle2 } from "lucide-react"
-import { toast } from "sonner"
 import { ReviewCard } from "./review-card"
 import { submitProductReview, toggleReviewHelpful } from "@/app/actions/reviews"
 import { compressImageForUpload } from "@/lib/image-compress"
@@ -39,6 +38,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
     const [filterMode, setFilterMode] = useState<ReviewFilterMode>("all")
     const [starFilter, setStarFilter] = useState<number | null>(null)
     const [currentPage, setCurrentPage] = useState(0)
+    const [reviewNotice, setReviewNotice] = useState<{ type: "error" | "info"; text: string } | null>(null)
     const REVIEWS_PER_PAGE = 8
 
     useEffect(() => {
@@ -105,9 +105,10 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
         if (!files || files.length === 0) return
         const remaining = 3 - photoFiles.length
         if (remaining <= 0) {
-            toast.info("Up to 3 photos per review")
+            setReviewNotice({ type: "info", text: "You can upload up to 3 photos per review." })
             return
         }
+        setReviewNotice(null)
         const selected = Array.from(files).slice(0, remaining)
         const compressed = await Promise.all(selected.map((file) => compressImageForUpload(file)))
         const picked = compressed.map((file) => ({
@@ -127,6 +128,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
 
     const handleSubmitReview = async () => {
         if (!user?.id || !rating || comment.trim().length < 10) return
+        setReviewNotice(null)
         try {
             setSubmitting(true)
             const fd = new FormData()
@@ -141,11 +143,10 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
 
             const res = await submitProductReview(fd)
             if (!res.ok) {
-                toast.error(res.error)
+                setReviewNotice({ type: "error", text: res.error })
                 return
             }
 
-            toast.success("Review submitted! It will appear once approved.")
             setRating(null)
             setTitle("")
             setComment("")
@@ -156,7 +157,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
             setSubmittedPending(true)
             fetchReviews()
         } catch {
-            toast.error("Failed to submit review")
+            setReviewNotice({ type: "error", text: "Failed to submit review" })
         } finally {
             setSubmitting(false)
         }
@@ -164,12 +165,13 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
 
     const handleToggleHelpful = async (reviewId: string) => {
         if (!user?.id) {
-            toast.info("Sign in to vote on reviews")
+            setReviewNotice({ type: "info", text: "Sign in to vote on reviews." })
             return
         }
+        setReviewNotice(null)
         const res = await toggleReviewHelpful(reviewId)
         if (!res.ok) {
-            toast.error(res.error)
+            setReviewNotice({ type: "error", text: res.error })
             return
         }
         setVotedIds((prev) => {
@@ -294,6 +296,19 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
                         </div>
                     )}
                 </div>
+
+                {reviewNotice && (
+                    <p
+                        role="status"
+                        className={`mx-4 mt-3 rounded-xl border px-3.5 py-2 text-xs font-medium ${
+                            reviewNotice.type === "error"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-amber-50 text-amber-800 border-amber-200"
+                        }`}
+                    >
+                        {reviewNotice.text}
+                    </p>
+                )}
 
                 {submittedPending && (
                     <div className="mx-4 mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-800">

@@ -46,6 +46,7 @@ export default function OrderDetailPage() {
 
     const [order, setOrder] = useState<any>(null)
     const [loading, setLoading] = useState(true)
+    const [orderNotice, setOrderNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [cancelling, setCancelling] = useState(false)
     const [reordering, setReordering] = useState(false)
     const [fallbackLabel, setFallbackLabel] = useState("")
@@ -146,15 +147,16 @@ export default function OrderDetailPage() {
 
     const handleCancelOrder = async () => {
         if (!confirm("Are you sure you want to cancel this order?")) return
+        setOrderNotice(null)
         setCancelling(true)
         try {
             const result = await cancelOrderAndRestoreStock(id)
             if (!result.success) throw new Error(result.message)
             setOrder((prev: any) => ({ ...prev, status: "cancelled" }))
             await fetchOrder()
-            toast.success(result.message || "Order cancelled")
+            setOrderNotice({ type: "success", text: result.message || "Order cancelled" })
         } catch (e: any) {
-            toast.error(e.message || "Failed to cancel order")
+            setOrderNotice({ type: "error", text: e.message || "Failed to cancel order" })
         } finally {
             setCancelling(false)
         }
@@ -203,9 +205,8 @@ export default function OrderDetailPage() {
                 })
             }
             router.push("/cart")
-            toast.success("Items added to cart")
         } catch {
-            toast.error("Could not reorder items")
+            setOrderNotice({ type: "error", text: "Could not reorder items" })
         } finally {
             setReordering(false)
         }
@@ -313,6 +314,18 @@ export default function OrderDetailPage() {
             </div>
 
             <div className="px-3.5 pb-24">
+                {orderNotice && (
+                    <p
+                        role="status"
+                        className={`mb-3 rounded-xl border px-3.5 py-2 text-xs font-semibold ${
+                            orderNotice.type === "error"
+                                ? "bg-rose-50 text-rose-700 border-rose-200"
+                                : "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        }`}
+                    >
+                        {orderNotice.text}
+                    </p>
+                )}
                 {/* Receipt Card */}
                 <div className="border border-gray-200 rounded-xl p-5">
                     {/* Header */}

@@ -4,7 +4,6 @@ import { useState, useTransition } from "react"
 import Link from "next/link"
 import { Bell, CheckCheck, Coins, Gift, Megaphone, Package, Sparkles } from "lucide-react"
 import { markNotificationsRead } from "@/app/actions/notifications"
-import { toast } from "sonner"
 
 export interface UserNotificationItem {
     id: string
@@ -47,16 +46,18 @@ function typeBadge(type: string) {
 export function NotificationsInbox({ initialNotifications }: { initialNotifications: UserNotificationItem[] }) {
     const [items, setItems] = useState<UserNotificationItem[]>(initialNotifications)
     const [isPending, startTransition] = useTransition()
+    const [markError, setMarkError] = useState<string | null>(null)
 
     const unreadCount = items.filter((n) => !n.is_read).length
 
     const handleMarkAllRead = () => {
         if (unreadCount === 0 || isPending) return
+        setMarkError(null)
         setItems((prev) => prev.map((n) => ({ ...n, is_read: true })))
         startTransition(async () => {
             const res = await markNotificationsRead()
             if (!res.ok) {
-                toast.error(res.error || "Could not mark notifications read")
+                setMarkError(res.error || "Could not mark notifications read")
             }
         })
     }
@@ -72,6 +73,11 @@ export function NotificationsInbox({ initialNotifications }: { initialNotificati
 
     return (
         <section className="space-y-4">
+            {markError && (
+                <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
+                    {markError}
+                </p>
+            )}
             <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                     <h2 className="text-[11px] font-black uppercase tracking-[0.2em] text-zinc-900">
