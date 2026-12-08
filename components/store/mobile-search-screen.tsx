@@ -2,7 +2,8 @@
 
 import Link from 'next/link'
 import Image from 'next/image'
-import { Clock, Search, X } from 'lucide-react'
+import { Clock, MessageSquareText, Search, X } from 'lucide-react'
+import { isAiChatEnabled, openBeautyAdvisor } from './beauty-advisor-widget'
 import type { CatalogCategory } from '@/lib/storefront-catalog'
 import type { readDiscoveryHistory } from '@/lib/storefront-history'
 
@@ -12,11 +13,22 @@ export function MobileSearchBar({ value, onChange, onSubmit, onClear }: {
   value: string; onChange: (value: string) => void; onSubmit: () => void; onClear: () => void
 }) {
   return <form role="search" aria-label="Mobile product search" onSubmit={event => { event.preventDefault(); onSubmit() }} className="flex items-center gap-2 px-3 pb-1 pt-2 md:hidden">
-    <div className="flex h-11 flex-1 items-center gap-2 rounded-full bg-gray-100 px-4">
+    <div className="flex h-11 flex-1 items-center gap-2 rounded-full bg-gray-100 pl-4 pr-1.5">
       <Search aria-hidden="true" className="h-4 w-4 shrink-0 text-gray-400" />
       <label htmlFor="catalog-search" className="sr-only">Search products, brands and shades</label>
       <input id="catalog-search" type="search" enterKeyHint="search" autoComplete="off" maxLength={150} value={value} onChange={event => onChange(event.target.value)} placeholder="Search products, brands..." className="min-w-0 flex-1 bg-transparent text-sm text-gray-800 outline-none placeholder:text-gray-400 [&::-webkit-search-cancel-button]:hidden" />
-      {value && <button type="button" aria-label="Clear search" onClick={onClear} className="flex h-10 w-8 shrink-0 items-center justify-center"><X className="h-4 w-4 text-gray-400" /></button>}
+      {value && <button type="button" aria-label="Clear search" onClick={onClear} className="flex h-9 w-7 shrink-0 items-center justify-center"><X className="h-4 w-4 text-gray-400" /></button>}
+      {isAiChatEnabled() && (
+        <button
+          type="button"
+          aria-label="Ask AI Chat"
+          onClick={() => openBeautyAdvisor(value.trim() || undefined)}
+          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-slate-950 px-2.5 text-[11px] font-semibold text-white hover:bg-[#fc2779] transition-colors"
+        >
+          <MessageSquareText aria-hidden="true" className="h-3.5 w-3.5" />
+          <span>AI Chat</span>
+        </button>
+      )}
       <button type="submit" className="sr-only">Search</button>
     </div>
   </form>

@@ -89,6 +89,54 @@ export function pickTopUpMinis(
     .slice(0, limit)
 }
 
+export function pickShippingGapCandidates(
+  products: ReadonlyArray<TopUpProduct>,
+  cartProductIds: ReadonlySet<string>,
+  remainingGap: number,
+  sales: FlashSaleRow[] = [],
+  now = Date.now(),
+  userTier: LoyaltyTier | null = null,
+  limit = 6,
+): TopUpMiniItem[] {
+  if (remainingGap <= 0) return []
+  const candidates: TopUpMiniItem[] = []
+
+  for (const product of products) {
+    if (!product?.id || cartProductIds.has(product.id)) continue
+    if (!productInStock(product as Parameters<typeof productInStock>[0])) continue
+
+    const variants = Array.isArray(product.product_variants) ? product.product_variants : []
+    const inStockVariant = variants.find((v) => Number(v.stock || 0) > 0)
+    if (!inStockVariant) continue
+
+    const pricing = productFlashPricing(
+      product as Parameters<typeof productFlashPricing>[0],
+      sales,
+      now,
+      userTier,
+    )
+    const chosenVariant =
+      pricing.variant && Number((pricing.variant as TopUpVariant).stock || 0) > 0
+        ? (pricing.variant as TopUpVariant)
+        : inStockVariant
+    const salePrice = Math.round(Number(pricing.salePrice || chosenVariant.price || product.base_price || 0))
+    if (salePrice <= 0) continue
+
+    candidates.push({
+      product,
+      variant: chosenVariant,
+      salePrice,
+      mrp: Math.round(Number(pricing.mrp || chosenVariant.price || salePrice)),
+    })
+  }
+
+  const nearGap = candidates.filter((c) => c.salePrice <= remainingGap + 400)
+  const pool = nearGap.length > 0 ? nearGap : candidates
+  return pool
+    .sort((a, b) => Math.abs(a.salePrice - remainingGap) - Math.abs(b.salePrice - remainingGap))
+    .slice(0, limit)
+}
+
 export function topUpShelfSubtitle(subtotal: number, welcomeMinOrder: number | null = null): string {
   if (welcomeMinOrder && subtotal < welcomeMinOrder) {
     const gap = Math.max(0, Math.round(welcomeMinOrder - subtotal))

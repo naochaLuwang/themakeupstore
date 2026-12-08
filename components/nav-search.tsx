@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import Image from 'next/image'
-import { Search, X, Loader2 } from 'lucide-react'
+import { Search, X, Loader2, MessageSquareText } from 'lucide-react'
+import { isAiChatEnabled, openBeautyAdvisor } from './store/beauty-advisor-widget'
 import { catalogInStock, type CatalogResult, type CatalogProduct } from '@/lib/storefront-catalog'
 import { productFlashPricing } from '@/lib/flash-sale-helper'
 import { readDiscoveryHistory, rememberSearch, rememberViewedProduct, clearDiscoveryHistory, type ViewedProduct } from '@/lib/storefront-history'
@@ -108,6 +109,25 @@ export function NavSearch() {
       <button className="min-h-12 w-full border-t border-slate-100 px-4 py-3 text-left text-sm font-semibold text-pink-700 hover:bg-pink-50" onClick={() => navigate(allHref)}>
         {searching ? `View all results for “${query.trim()}”` : 'Open search'}
       </button>
+      {isAiChatEnabled() && (
+        <button
+          type="button"
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => {
+            const prompt = query.trim()
+            setOpen(false)
+            setActive(-1)
+            openBeautyAdvisor(prompt.length >= 2 ? prompt : undefined)
+          }}
+          className="flex min-h-12 w-full items-center justify-between border-t border-slate-100 px-4 py-3 text-left text-sm font-semibold text-slate-900 hover:bg-slate-50"
+        >
+          <span className="flex items-center gap-2">
+            <MessageSquareText aria-hidden="true" className="h-4 w-4 text-[#fc2779]" />
+            <span>{searching ? `Ask AI Chat about “${query.trim()}”` : 'Open AI Chat'}</span>
+          </span>
+          <span className="text-[11px] font-medium text-slate-500">Beauty Q&amp;A &amp; picks</span>
+        </button>
+      )}
     </div>}
   </div>
 }

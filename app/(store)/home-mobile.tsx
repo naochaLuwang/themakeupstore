@@ -5,11 +5,10 @@ import { useState, useSyncExternalStore } from "react"
 import Link from "next/link"
 
 import {
-  Search, Heart, ShoppingBag, Rocket, ArrowRight, X,
+  ArrowRight, X,
 } from "lucide-react"
 import { ProductCard } from "@/components/store/product-card"
 import { outOfStockLast } from "@/lib/product-stock"
-import { KylieBanner } from "@/components/store/kylie-banner"
 import { FunSizeSection } from "@/components/store/fun-size-section"
 import { HomePromoGrids } from "@/components/store/home-promo-grids"
 import type { HomePromoSectionWithTiles } from "@/lib/home-promo-grids"
@@ -50,13 +49,6 @@ interface ProductItem {
   product_variants: ProductVariant[]
 }
 
-interface ConcernItem {
-  id: string
-  name: string
-  slug: string
-  image_url: string | null
-}
-
 interface BannerItem {
   id: string
   title: string | null
@@ -88,7 +80,7 @@ interface Props {
 
 const subscribeNoop = () => () => {}
 
-export function HomeMobile({ banner, categories, products, forever52Products, parentCategories, shelfProducts, showcaseItems, funSizeProducts, promoSections = [] }: Props) {
+export function HomeMobile({ banner, categories, products, forever52Products, parentCategories, shelfProducts, funSizeProducts, promoSections = [] }: Props) {
   const mounted = useSyncExternalStore(subscribeNoop, () => true, () => false)
   const [bannerDismissed, setBannerDismissed] = useState(false)
   const viewedItems = useRecentlyViewed(s => s.items)
@@ -204,7 +196,7 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
       {/* SHOP BY CATEGORY — 3-column grid */}
       {parentCategories.filter((cat) => cat.slug !== "essentials" && cat.slug !== "exclusive").length > 0 && (
         <div className="px-4 mb-10">
-          <p className="text-[26px] font-light text-slate-900 tracking-tight leading-none mb-4">Let's find whats right for you</p>
+          <p className="text-[26px] font-light text-slate-900 tracking-tight leading-none mb-4">Let&apos;s find whats right for you</p>
           <div className="grid grid-cols-3 gap-3">
             {parentCategories.filter((cat) => cat.slug !== "essentials" && cat.slug !== "exclusive").map((cat) => {
               const thumbs = shelfProducts[cat.id] || []

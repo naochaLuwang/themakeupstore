@@ -1,7 +1,7 @@
 import 'server-only'
 import { createClient } from '@supabase/supabase-js'
 import { unstable_cache } from 'next/cache'
-import { queryCatalog, type CatalogCategory, type CatalogConcern, type CatalogProduct, type CatalogScope, type CatalogState } from './storefront-catalog'
+import { isVisibleCatalogCategory, queryCatalog, type CatalogCategory, type CatalogConcern, type CatalogProduct, type CatalogResult, type CatalogScope, type CatalogState } from './storefront-catalog'
 import type { FlashSaleRow } from './flash-sale-helper'
 import { readCatalogPages } from './catalog-pages'
 import { readCurrentSessionUserTier } from './loyalty-tier-server'
@@ -29,11 +29,27 @@ export async function readStoreCategories() {
   const page = catalogReader()
   return readCatalogPages<CatalogCategory>((from, to) => page('categories', from, to, 'id,name,slug,parent_id,is_active,image_url'), 100)
 }
+export async function readSearchLandingCatalog(now = Date.now()): Promise<CatalogResult> {
+  const categories = await readStoreCategories()
+  const byId = new Map(categories.map(c => [c.id, c]))
+  return {
+    products: [],
+    total: 0,
+    facets: {
+      brands: [],
+      categories: categories.filter(c => isVisibleCatalogCategory(byId, c.id)).sort((a, b) => a.name.localeCompare(b.name)),
+    },
+    suggestions: [],
+    sales: [],
+    userTier: null,
+    validUntil: now + 60_000,
+  }
+}
 async function loadCatalog() {
   const page = catalogReader()
   const [products, categories, flash, concerns] = await Promise.all([
     readCatalogPages<CatalogProduct>((from, to) => page('products', from, to,
-      'id,name,slug,description,brand,category_id,base_price,thumbnail_url,created_at,has_variants,tag,discount_type,discount_value,product_categories(category_id),product_concerns(concern_id),product_variants(id,title,price,stock,image_url,hex_code,discount_type,discount_value)', true), 100),
+      'id,name,slug,description,brand,category_id,base_price,thumbnail_url,created_at,has_variants,tag,discount_type,discount_value,product_categories(category_id),product_concerns(concern_id),product_variants(id,title,price,stock,image_url,hex_code,discount_type,discount_value)', true), 250),
     readStoreCategories(),
     readCatalogPages<FlashSaleRow>((from, to) => page('flash_sales', from, to, 'id,name,product_id,category_id,brand,scope,discount_type,discount_value,label,starts_at,ends_at,is_active,lifecycle,target_config,early_access_config', true), 100),
     readCatalogPages<CatalogConcern>((from, to) => page('concerns', from, to, 'id,name,slug'), 100),

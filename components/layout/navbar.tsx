@@ -19,8 +19,8 @@ import { WishlistCounter } from "../wishlist-counter"
 import { MobileHomeSearch, MobileSearchLink } from "./mobile-search"
 
 export default async function Navbar() {
-    let user: any = null
-    let supabase: any = null
+    let user: { id: string; email?: string | null; user_metadata?: Record<string, unknown> } | null = null
+    let supabase: Awaited<ReturnType<typeof createClient>> | null = null
     try {
         supabase = await createClient()
         const { data } = await supabase.auth.getUser()
@@ -46,7 +46,7 @@ export default async function Navbar() {
             supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle(),
         ])
         initialWishlistCount = wishlistResult.count || 0
-        displayName = (profileResult.data?.full_name || user.user_metadata?.full_name || user.user_metadata?.name || "").trim().split(/\s+/)[0]
+        displayName = String(profileResult.data?.full_name || user.user_metadata?.full_name || user.user_metadata?.name || "").trim().split(/\s+/)[0]
     }
 
     return (

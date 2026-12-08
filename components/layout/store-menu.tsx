@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Menu, X } from 'lucide-react'
+import { isAiChatEnabled, openBeautyAdvisor } from '@/components/store/beauty-advisor-widget'
 
 const browse = [{ label: 'Home', href: '/' }, { label: 'Brands', href: '/brands' }, { label: 'Categories', href: '/categories' }, { label: 'Shop all products', href: '/shop' }, { label: 'New arrivals', href: '/new-arrivals' }, { label: 'Offers', href: '/offers' }]
 const account = [{ label: 'My account', href: '/profile' }, { label: 'My orders', href: '/profile/orders' }, { label: 'Wishlist', href: '/wishlist' }]
@@ -19,7 +20,7 @@ export function StoreMenu() {
     <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[600] bg-black/40" /><Dialog.Content className="fixed bottom-0 left-0 top-0 z-[610] flex w-[min(90vw,360px)] flex-col bg-white shadow-xl">
       <div className="flex items-center justify-between border-b border-slate-100 p-4"><div><Dialog.Title className="text-lg font-bold">Explore the store</Dialog.Title><Dialog.Description className="sr-only">Shopping, account and help links.</Dialog.Description></div><Dialog.Close aria-label="Close navigation menu" className="flex h-11 w-11 items-center justify-center rounded-lg hover:bg-slate-100"><X className="h-5 w-5" /></Dialog.Close></div>
       <nav aria-label="Store menu" className="overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-        {[['Shop', browse], ['Account', account], ['Help', help]].map(([label, links]) => <div key={label as string} className="border-b border-slate-100 py-4 last:border-0"><h2 className="mb-2 px-3 text-xs font-semibold text-slate-500">{label as string}</h2>{(links as typeof browse).map(link => <Link key={link.href} href={link.href} aria-current={pathname === link.href ? 'page' : undefined} onClick={() => setOpen(false)} className={`flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${pathname === link.href ? 'bg-pink-50 text-pink-800' : 'text-slate-800 hover:bg-slate-50'}`}>{link.label}</Link>)}</div>)}
+        {[['Shop', browse], ['Account', account], ['Help', help]].map(([label, links]) => <div key={label as string} className="border-b border-slate-100 py-4 last:border-0"><h2 className="mb-2 px-3 text-xs font-semibold text-slate-500">{label as string}</h2>{(links as typeof browse).map(link => <Link key={link.href} href={link.href} aria-current={pathname === link.href ? 'page' : undefined} onClick={() => setOpen(false)} className={`flex min-h-11 items-center rounded-lg px-3 text-sm font-medium ${pathname === link.href ? 'bg-pink-50 text-pink-800' : 'text-slate-800 hover:bg-slate-50'}`}>{link.label}</Link>)}{label === 'Help' && isAiChatEnabled() && <button type="button" onClick={() => { setOpen(false); openBeautyAdvisor() }} className="flex w-full min-h-11 items-center rounded-lg px-3 text-left text-sm font-medium text-slate-800 hover:bg-slate-50">AI Chat · Beauty Assistant</button>}</div>)}
       </nav>
     </Dialog.Content></Dialog.Portal>
   </Dialog.Root>

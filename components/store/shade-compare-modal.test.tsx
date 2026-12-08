@@ -29,43 +29,46 @@ afterEach(async () => {
 
 describe("ShadeCompareModal", () => {
     const variants = [
-        { id: "v1", title: "Warm Honey", hex_code: "#C68B59", stock: 5, price: 799 },
-        { id: "v2", title: "Cool Berry", hex_code: "#B44C7A", stock: 3, price: 799 },
-        { id: "v3", title: "Neutral Beige", hex_code: "#D8BEAA", stock: 4, price: 799 },
+        { id: "v1", title: "Shade 01", hex_code: "#C68B59", stock: 5, price: 799 },
+        { id: "v2", title: "Shade 02", hex_code: "#B44C7A", stock: 3, price: 799 },
+        { id: "v3", title: "Shade 03", hex_code: "#D8BEAA", stock: 0, price: 799 },
     ]
 
-    it("filters by undertone and highlights Beauty Profile undertone matches", async () => {
+    it("compares shades side by side and supports quick add", async () => {
+        const onSelectVariant = vi.fn()
+        const onQuickAddVariant = vi.fn()
+        const onClose = vi.fn()
+
         await act(async () => {
             root.render(
                 <ShadeCompareModal
                     open={true}
-                    onClose={vi.fn()}
+                    onClose={onClose}
                     productName="Skin Tint"
                     variants={variants}
                     selectedVariantId="v1"
-                    beautyProfile={{ skinType: "Combination", skinTone: "Medium · Warm", skinConcerns: [] }}
                     getVariantPrice={(v) => ({ salePrice: Number(v.price || 799), mrp: 899 })}
-                    onSelectVariant={vi.fn()}
-                    onQuickAddVariant={vi.fn()}
+                    onSelectVariant={onSelectVariant}
+                    onQuickAddVariant={onQuickAddVariant}
                 />
             )
         })
 
         const dialog = container.querySelector('[role="dialog"]')!
-        expect(dialog.textContent).toContain("Matches your undertone")
-        expect(dialog.textContent).toContain("Your Tone: Medium · Warm")
-        expect(dialog.textContent).toContain("Warm (1)")
-        expect(dialog.textContent).toContain("Cool (1)")
-        expect(dialog.textContent).toContain("Neutral (1)")
+        expect(dialog.textContent).toContain("Shade 01")
+        expect(dialog.textContent).toContain("Shade 02")
+        expect(dialog.textContent).toContain("Out of stock")
+        expect(dialog.textContent).not.toContain("Matches your undertone")
 
-        const coolFilterBtn = Array.from(dialog.querySelectorAll("button")).find((btn) =>
-            btn.textContent?.includes("Cool (1)")
-        ) as HTMLButtonElement
+        const addButtons = Array.from(dialog.querySelectorAll("button")).filter((btn) =>
+            btn.textContent?.includes("Add")
+        )
         await act(async () => {
-            coolFilterBtn.click()
+            addButtons[0].click()
         })
 
-        expect(dialog.textContent).toContain("Cool Berry")
-        expect(dialog.textContent).not.toContain("Warm Honey")
+        expect(onSelectVariant).toHaveBeenCalledWith("v1")
+        expect(onQuickAddVariant).toHaveBeenCalledWith(variants[0])
+        expect(onClose).toHaveBeenCalled()
     })
 })

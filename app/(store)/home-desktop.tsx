@@ -24,6 +24,17 @@ interface CategoryItem {
   parent?: { slug: string } | { slug: string }[] | null
 }
 
+interface ProductVariant {
+  id: string
+  price: number
+  stock: number
+  hex_code: string | null
+  discount_type: string
+  discount_value: number
+  title: string
+  image_url: string | null
+}
+
 interface ProductItem {
   id: string
   name: string
@@ -36,7 +47,7 @@ interface ProductItem {
   has_variants: boolean
   status: string
   outOfStock?: boolean
-  product_variants: any[]
+  product_variants: ProductVariant[]
 }
 
 interface BannerItem {
@@ -163,7 +174,7 @@ export function HomeDesktop({ banner, categories, products, forever52Products, p
               </div>
             </div>
             <div className="flex gap-4 overflow-x-auto pb-4 no-scrollbar">
-              {recentlyViewed.slice(0, 8).map((item: any) => (
+              {recentlyViewed.slice(0, 8).map((item) => (
                 <div key={item.id} className="flex-shrink-0 w-[240px]">
                   <ProductCard product={item} />
                 </div>

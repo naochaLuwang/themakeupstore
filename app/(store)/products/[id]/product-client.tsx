@@ -62,9 +62,11 @@ import { ProductDealBox, ProductGalleryRibbon } from "@/components/store/product
 import { ProductQASection } from "@/components/store/product-qa"
 import { ShadeCompareModal } from "@/components/store/shade-compare-modal"
 import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
+import { isAiChatEnabled, openBeautyAdvisor } from "@/components/store/beauty-advisor-widget"
+import { PdpPincodeChecker } from "@/components/store/pdp-pincode-checker"
+import { buildPincodeQuote } from "@/lib/pincode-delivery"
 import { ProductDetailsTabs } from "@/components/store/product-details-tabs"
 import { matchBeautyProfileReasons, type BeautyProfileData } from "@/lib/beauty-profile"
-import { doesVariantMatchProfileUndertone } from "@/lib/shade-matching"
 import { pickRoutinePairCandidate, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { ProductQuestionRow } from "@/app/actions/product-qa"
 
@@ -73,7 +75,7 @@ function calculateDiscountPercentage(finalPrice: number, originalPrice: number):
     return Math.round(((originalPrice - finalPrice) / originalPrice) * 100)
 }
 
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[] }) {
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [], initialVariantId = null }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null }) {
     const router = useRouter()
     const supabase = createClient()
     const { sales: liveFlashSales, loaded: flashLoaded, userTier: contextUserTier } = useFlashSales()
@@ -134,6 +136,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const addedPopupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const [notifyModalVisible, setNotifyModalVisible] = useState(false)
     const [notifyNotice, setNotifyNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
+    const [shareCopied, setShareCopied] = useState(false)
     const [similarProducts, setSimilarProducts] = useState<any[]>([])
     const [brandProducts, setBrandProducts] = useState<any[]>([])
     const [recsLoading, setRecsLoading] = useState(true)
@@ -260,7 +263,13 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
     useEffect(() => {
         if (product?.product_variants?.length > 0) {
-            const first = product.product_variants.find((v: any) => v.stock > 0) || product.product_variants[0]
+            const urlVariant =
+                initialVariantId ||
+                (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("variant") : null)
+            const requested = urlVariant
+                ? product.product_variants.find((v: any) => v.id === urlVariant)
+                : null
+            const first = requested || product.product_variants.find((v: any) => v.stock > 0) || product.product_variants[0]
             const vp = getVariantPrice(first)
             const variantImages = (first.variant_images || [])
                 .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
@@ -279,12 +288,20 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 images: variantImages.length > 0 ? variantImages : (first.image_url ? [first.image_url] : []),
             })
         }
-    }, [product?.product_variants])
+    }, [product?.product_variants, initialVariantId])
 
     useEffect(() => {
         setActiveImage(0)
         if (scrollRef.current) scrollRef.current.scrollLeft = 0
-    }, [selectedVariant])
+        if (typeof window === "undefined" || !selectedVariant || (product?.product_variants?.length || 0) <= 1) return
+        try {
+            const url = new URL(window.location.href)
+            if (url.searchParams.get("variant") !== selectedVariant) {
+                url.searchParams.set("variant", selectedVariant)
+                window.history.replaceState(null, "", url.pathname + url.search + url.hash)
+            }
+        } catch { /* ignore history restrictions */ }
+    }, [selectedVariant, product?.product_variants?.length])
 
     const currentVariant = product.product_variants?.find((v: any) => v.id === selectedVariantData?.id)
     const currentPricing = currentVariant ? getVariantPrice(currentVariant) : null
@@ -617,7 +634,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [pincode, setPincode] = useState("")
     const [deliveryChecking, setDeliveryChecking] = useState(false)
     const [deliveryStatus, setDeliveryStatus] = useState<"idle" | "available" | "unavailable">("idle")
-    const [deliveryLabel, setDeliveryLabel] = useState("")
+    const [deliveryZoneMeta, setDeliveryZoneMeta] = useState<{
+        pincode: string
+        areaName?: string | null
+        zoneName?: string | null
+        methodName?: string | null
+        methodPrice: number
+        deliveryTimeLabel: string
+    } | null>(null)
     const [showPincodeInput, setShowPincodeInput] = useState(false)
     const [showPincodeList, setShowPincodeList] = useState(false)
     const [serviceablePincodes, setServiceablePincodes] = useState<any[]>([])
@@ -638,7 +662,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const selectPincode = (code: string) => {
         setShowPincodeList(false)
         setPincode(code)
-        checkDelivery(code)
+        void checkDelivery(code)
     }
 
     const checkDelivery = async (prefillPin?: string) => {
@@ -647,74 +671,89 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         setDeliveryChecking(true)
         setDeliveryStatus("idle")
         try {
-            const { data: zone } = await supabase
+            const { data: zones } = await supabase
                 .from("shipping_zones")
-                .select("id")
+                .select("id, name, area_name")
                 .eq("pincode", clean)
-                .maybeSingle()
+                .limit(1)
+            const zone = zones?.[0]
             if (!zone) {
+                setDeliveryZoneMeta(null)
                 setDeliveryStatus("unavailable")
+                setShowPincodeInput(false)
                 setDeliveryChecking(false)
                 return
             }
             const { data: methods } = await supabase
                 .from("shipping_methods")
-                .select("delivery_time_label")
+                .select("id, name, price, delivery_time_label")
                 .eq("zone_id", zone.id)
+                .eq("is_active", true)
                 .order("price", { ascending: true })
                 .limit(1)
             if (methods && methods.length > 0) {
+                setDeliveryZoneMeta({
+                    pincode: clean,
+                    areaName: zone.area_name,
+                    zoneName: zone.name,
+                    methodName: methods[0].name,
+                    methodPrice: Number(methods[0].price ?? 0),
+                    deliveryTimeLabel: methods[0].delivery_time_label || "",
+                })
                 setDeliveryStatus("available")
-                setDeliveryLabel(methods[0].delivery_time_label)
+                try { localStorage.setItem("tms:last_pincode", clean) } catch { /* ignore storage restrictions */ }
             } else {
+                setDeliveryZoneMeta(null)
                 setDeliveryStatus("unavailable")
             }
         } catch {
+            setDeliveryZoneMeta(null)
             setDeliveryStatus("unavailable")
         }
         setShowPincodeInput(false)
         setDeliveryChecking(false)
     }
 
-    const getDeliveryLine = () => {
-        if (!deliveryLabel || !pincode) return ""
-        const opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }
-        if (/FRI\/SAT/i.test(deliveryLabel)) {
-            const d = new Date()
-            const currentDay = d.getDay()
-            let diff = 6 - currentDay
-            if (diff <= 0) diff += 7
-            d.setDate(d.getDate() + diff)
-            return `Delivery by ${d.toLocaleDateString("en-IN", opts)}`
-        }
-        if (/same\s*day/i.test(deliveryLabel)) {
-            return `Delivery by ${new Date().toLocaleDateString("en-IN", opts)}`
-        }
-        const match = deliveryLabel.match(/(\d+)\s*-\s*(\d+)/)
-        if (match) {
-            const days = parseInt(match[2], 10)
-            const date = new Date()
-            date.setDate(date.getDate() + days)
-            return `Delivery by ${date.toLocaleDateString("en-IN", opts)}`
-        }
-        return `Delivery by ${deliveryLabel}`
-    }
+    const pincodeQuote = useMemo(() => {
+        if (deliveryStatus !== "available" || !deliveryZoneMeta) return null
+        return buildPincodeQuote({
+            pincode: deliveryZoneMeta.pincode,
+            areaName: deliveryZoneMeta.areaName,
+            zoneName: deliveryZoneMeta.zoneName,
+            methodName: deliveryZoneMeta.methodName,
+            methodPrice: deliveryZoneMeta.methodPrice,
+            deliveryTimeLabel: deliveryZoneMeta.deliveryTimeLabel,
+            itemPrice: Number(currentSalePrice ?? finalPrice ?? sellingPrice ?? 0),
+            cartSubtotal,
+        })
+    }, [deliveryStatus, deliveryZoneMeta, currentSalePrice, finalPrice, sellingPrice, cartSubtotal])
 
     useEffect(() => {
-        if (!user?.id) return
+        let cancelled = false
             ; (async () => {
-                const { data: addr } = await supabase
-                    .from("user_addresses")
-                    .select("pincode")
-                    .eq("user_id", user.id)
-                    .order("is_default", { ascending: false })
-                    .limit(1)
-                    .maybeSingle()
-                if (addr?.pincode) {
-                    setPincode(addr.pincode)
-                    checkDelivery(addr.pincode)
+                if (user?.id) {
+                    const { data: addr } = await supabase
+                        .from("user_addresses")
+                        .select("pincode")
+                        .eq("user_id", user.id)
+                        .order("is_default", { ascending: false })
+                        .limit(1)
+                        .maybeSingle()
+                    if (!cancelled && addr?.pincode) {
+                        setPincode(addr.pincode)
+                        void checkDelivery(addr.pincode)
+                        return
+                    }
                 }
+                try {
+                    const savedPin = localStorage.getItem("tms:last_pincode")
+                    if (!cancelled && savedPin && /^\d{6}$/.test(savedPin)) {
+                        setPincode(savedPin)
+                        void checkDelivery(savedPin)
+                    }
+                } catch { /* ignore storage restrictions */ }
             })()
+        return () => { cancelled = true }
     }, [user?.id])
 
     return (
@@ -831,21 +870,34 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 )}
                             </div>
                             <button
+                                type="button"
+                                aria-label="Share product"
                                 onClick={async () => {
-                                    const url = window.location.href
+                                    const shareUrl = new URL(window.location.href)
+                                    if (selectedVariant && (product?.product_variants?.length || 0) > 1) {
+                                        shareUrl.searchParams.set("variant", selectedVariant)
+                                    }
+                                    const url = shareUrl.toString()
                                     if (Capacitor.isNativePlatform()) {
                                         await Share.share({ title: document.title, url })
                                     } else if (navigator.share) {
                                         navigator.share({ title: document.title, url }).catch(() => { })
                                     } else {
                                         navigator.clipboard.writeText(url)
-                                            .then(() => toast.success("Link copied!"))
+                                            .then(() => {
+                                                setShareCopied(true)
+                                                setTimeout(() => setShareCopied(false), 2000)
+                                            })
                                             .catch(() => { })
                                     }
                                 }}
-                                className="w-9 h-9 rounded-full border border-gray-300 flex items-center justify-center shrink-0"
+                                className="h-9 px-2.5 rounded-full border border-gray-300 flex items-center justify-center gap-1 shrink-0"
                             >
-                                <Share2 className="w-4 h-4 text-gray-500" />
+                                {shareCopied ? (
+                                    <span className="text-[11px] font-bold text-emerald-700">Copied ✓</span>
+                                ) : (
+                                    <Share2 className="w-4 h-4 text-gray-500" />
+                                )}
                             </button>
                         </div>
                         <p className="text-[11px] text-gray-400 mt-1">inclusive of all taxes</p>
@@ -891,14 +943,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 {hasVariants && (
                     <div className="px-4 py-4 border-b border-gray-100">
                         <div className="flex items-center justify-between mb-3">
-                            <span className="text-sm font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
-                                <span>{selectedVariantData?.title || "Select Shade"}</span>
-                                {selectedVariantData && doesVariantMatchProfileUndertone(selectedVariantData, initialBeautyProfile) && (
-                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-[#fc2779]">
-                                        Matches your undertone
-                                    </span>
-                                )}
-                            </span>
+                            <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
                             <div className="flex items-center gap-3">
                                 {product.product_variants.length > 1 && (
                                     <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
@@ -969,49 +1014,18 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 </div>
 
                 {/* Pincode Checker */}
-                <div className="mx-4 mt-3 border border-gray-200 rounded-lg bg-gray-50 p-3">
-                    {deliveryStatus === "idle" || showPincodeInput ? (
-                        <div className="flex items-center gap-2">
-                            <MapPin className="w-4 h-4 text-gray-400 shrink-0" />
-                            <input
-                                type="text"
-                                placeholder="Enter delivery pincode"
-                                aria-label="Enter delivery pincode"
-                                value={pincode}
-                                onChange={(e) => { setPincode(e.target.value); setDeliveryStatus("idle") }}
-                                maxLength={6}
-                                className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-400 rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
-                            />
-                            <button
-                                onClick={() => checkDelivery()}
-                                disabled={deliveryChecking}
-                                className="px-4 py-1.5 bg-gray-900 text-white text-xs font-bold rounded-md disabled:opacity-50"
-                            >
-                                {deliveryChecking ? (
-                                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                ) : "Check"}
-                            </button>
-                        </div>
-                    ) : deliveryStatus === "available" ? (
-                        <div className="flex items-center gap-2">
-                            <MapPin className="w-4 h-4 text-green-500 shrink-0" />
-                            <span className="flex-1 text-xs text-green-600 font-semibold">
-                                {getDeliveryLine()}
-                            </span>
-                            <button onClick={() => setShowPincodeInput(true)} className="text-[#fc2779] text-xs font-bold">Change</button>
-                        </div>
-                    ) : (
-                        <div className="flex items-center gap-2">
-                            <MapPin className="w-4 h-4 text-red-500 shrink-0" />
-                            <span className="flex-1 text-xs text-red-500 font-semibold">
-                                Not deliverable to {pincode}
-                            </span>
-                            <button onClick={() => setShowPincodeInput(true)} className="text-[#fc2779] text-xs font-bold">Change</button>
-                        </div>
-                    )}
-                    <button onClick={openPincodeList} className="mt-1.5 text-[10px] font-semibold text-rose-500 hover:text-rose-600 transition-colors">
-                        See all serviceable pincodes
-                    </button>
+                <div className="mx-4 mt-3">
+                    <PdpPincodeChecker
+                        pincode={pincode}
+                        onPincodeChange={(next) => { setPincode(next); setDeliveryStatus("idle") }}
+                        checking={deliveryChecking}
+                        status={deliveryStatus}
+                        showInput={showPincodeInput}
+                        onOpenInput={() => setShowPincodeInput(true)}
+                        onCheck={() => { void checkDelivery() }}
+                        onOpenList={() => { void openPincodeList() }}
+                        quote={pincodeQuote}
+                    />
                 </div>
 
                 {/* Features */}
@@ -1154,7 +1168,21 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 </div>
 
                 {/* Mobile Q&A */}
-                <div className="mx-4 my-4">
+                <div className="mx-4 my-4 space-y-3">
+                    {isAiChatEnabled() && (
+                        <div className="flex items-center justify-between gap-3 rounded-xl border border-stone-200 bg-[#FAF7F2] px-3.5 py-2.5">
+                            <p className="text-xs font-medium text-slate-700">
+                                Not sure if this suits your routine?
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => openBeautyAdvisor(`Tell me more about ${product.name} and whether it fits my skin and routine.`, product.id, product.name)}
+                                className="shrink-0 rounded-full border border-slate-900 bg-white px-3 py-1 text-[11px] font-bold text-slate-950 hover:border-[#fc2779] hover:text-[#fc2779] transition-colors"
+                            >
+                                Ask AI Chat
+                            </button>
+                        </div>
+                    )}
                     <ProductQASection productId={product.id} initialQuestions={initialQuestions} />
                 </div>
 
@@ -1415,14 +1443,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             {hasVariants && (
                                 <div>
                                     <div className="flex items-center justify-between mb-3">
-                                        <span className="text-sm font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
-                                            <span>{selectedVariantData?.title || "Select Shade"}</span>
-                                            {selectedVariantData && doesVariantMatchProfileUndertone(selectedVariantData, initialBeautyProfile) && (
-                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-[#fc2779]">
-                                                    Matches your undertone
-                                                </span>
-                                            )}
-                                        </span>
+                                        <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
                                         <div className="flex items-center gap-3">
                                             {(product?.product_variants?.length || 0) > 1 && (
                                                 <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
@@ -1493,47 +1514,17 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </div>
 
                             {/* Pincode Checker */}
-                            <div className="border border-gray-200 rounded-lg bg-gray-50 p-3">
-                                {deliveryStatus === "idle" || showPincodeInput ? (
-                                    <div className="flex items-center gap-2">
-                                        <MapPin className="w-4 h-4 text-gray-400 shrink-0" />
-                                        <input
-                                            type="text"
-                                            placeholder="Enter delivery pincode"
-                                            aria-label="Enter delivery pincode"
-                                            value={pincode}
-                                            onChange={(e) => { setPincode(e.target.value); setDeliveryStatus("idle") }}
-                                            maxLength={6}
-                                            className="flex-1 bg-transparent text-sm text-gray-800 placeholder:text-gray-400 rounded px-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
-                                        />
-                                        <button
-                                            onClick={() => checkDelivery()}
-                                            disabled={deliveryChecking}
-                                            className="px-4 py-1.5 bg-gray-900 text-white text-xs font-bold rounded-md disabled:opacity-50"
-                                        >
-                                            {deliveryChecking ? (
-                                                <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                                            ) : "Check"}
-                                        </button>
-                                    </div>
-                                ) : deliveryStatus === "available" ? (
-                                    <div className="flex items-center gap-2">
-                                        <MapPin className="w-4 h-4 text-green-500 shrink-0" />
-                                        <span className="flex-1 text-xs text-green-600 font-semibold">
-                                            {getDeliveryLine()}
-                                        </span>
-                                        <button onClick={() => setShowPincodeInput(true)} className="text-[#fc2779] text-xs font-bold">Change</button>
-                                    </div>
-                                ) : (
-                                    <div className="flex items-center gap-2">
-                                        <MapPin className="w-4 h-4 text-red-500 shrink-0" />
-                                        <span className="flex-1 text-xs text-red-500 font-semibold">
-                                            Not deliverable to {pincode}
-                                        </span>
-                                        <button onClick={() => setShowPincodeInput(true)} className="text-[#fc2779] text-xs font-bold">Change</button>
-                                    </div>
-                                )}
-                            </div>
+                            <PdpPincodeChecker
+                                pincode={pincode}
+                                onPincodeChange={(next) => { setPincode(next); setDeliveryStatus("idle") }}
+                                checking={deliveryChecking}
+                                status={deliveryStatus}
+                                showInput={showPincodeInput}
+                                onOpenInput={() => setShowPincodeInput(true)}
+                                onCheck={() => { void checkDelivery() }}
+                                onOpenList={() => { void openPincodeList() }}
+                                quote={pincodeQuote}
+                            />
 
                             {/* Features */}
                             <div className="flex gap-3">
@@ -1715,7 +1706,21 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 )}
 
                 {/* Desktop Q&A */}
-                <div className="max-w-7xl mx-auto px-8 pb-8">
+                <div className="max-w-7xl mx-auto px-8 pb-8 space-y-4">
+                    {isAiChatEnabled() && (
+                        <div className="flex items-center justify-between gap-4 rounded-xl border border-stone-200 bg-[#FAF7F2] px-4 py-3">
+                            <p className="text-xs sm:text-sm font-medium text-slate-700">
+                                Not sure if <span className="font-semibold text-slate-950">{product.name}</span> suits your skin type or shade?
+                            </p>
+                            <button
+                                type="button"
+                                onClick={() => openBeautyAdvisor(`Tell me more about ${product.name} and whether it fits my skin and routine.`, product.id, product.name)}
+                                className="shrink-0 rounded-full border border-slate-900 bg-white px-4 py-1.5 text-xs font-bold text-slate-950 hover:border-[#fc2779] hover:text-[#fc2779] transition-colors"
+                            >
+                                Ask AI Chat
+                            </button>
+                        </div>
+                    )}
                     <ProductQASection productId={product.id} initialQuestions={initialQuestions} />
                 </div>
 
@@ -1847,7 +1852,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     fallbackImage={product.thumbnail_url}
                     variants={product?.product_variants || []}
                     selectedVariantId={selectedVariant}
-                    beautyProfile={initialBeautyProfile}
                     getVariantPrice={getVariantPrice}
                     onSelectVariant={(variantId) => {
                         const v = (product?.product_variants || []).find((row: any) => row.id === variantId)

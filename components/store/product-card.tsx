@@ -99,7 +99,7 @@ function RatingStars({ rating, size = 10 }: { rating: number; size?: number }) {
 
 
 
-export function ProductCard({ product, priority, activeFlashSale, upcomingFlashSale, catalogSales, userTier }: { product: any; priority?: boolean; activeFlashSale?: ActiveFlashSale | null; upcomingFlashSale?: ActiveFlashSale | null; catalogSales?: FlashSaleRow[]; userTier?: LoyaltyTier | null }) {
+export function ProductCard({ product, priority, activeFlashSale, upcomingFlashSale, catalogSales, userTier, productHref }: { product: any; priority?: boolean; activeFlashSale?: ActiveFlashSale | null; upcomingFlashSale?: ActiveFlashSale | null; catalogSales?: FlashSaleRow[]; userTier?: LoyaltyTier | null; productHref?: string }) {
     const [isWishlisted, setIsWishlisted] = useState(false)
     const [isPending, setIsPending] = useState(false)
     const [showVariantSelector, setShowVariantSelector] = useState(false)
@@ -266,11 +266,12 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         rememberBrowseOrigin(location.pathname === '/' ? 'home' : location.pathname === '/search' ? 'search results' : document.querySelector('h1')?.textContent || 'shop')
         rememberViewedProduct({ id: product.id, name: product.name, thumbnail_url: product.thumbnail_url || null })
     }
+    const cardHref = productHref || (inlineVariantId ? `/products/${product.id}?variant=${encodeURIComponent(inlineVariantId)}` : `/products/${product.id}`)
     return (
         <div className="group relative flex flex-col bg-white border border-black/[0.06] h-full transition-all duration-300 hover:z-10 hover:shadow-[0_0_20px_rgba(0,0,0,0.04)]">
 
             {/* IMAGE SECTION */}
-            <Link href={`/products/${product.id}`} onClick={rememberVisit} className="block relative aspect-square overflow-hidden bg-[#F8F8F8]">
+            <Link href={cardHref} onClick={rememberVisit} className="block relative aspect-square overflow-hidden bg-[#F8F8F8]">
                 {cardImage ? (
                     <Image
                         src={cardImage}
@@ -382,7 +383,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                 )}
 
                 <h3 className="text-[13px] font-medium text-slate-800 leading-[18px] h-[38px] overflow-hidden">
-                    <Link href={`/products/${product.id}`} onClick={rememberVisit} className="hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] rounded-sm">{product.name}</Link>
+                    <Link href={cardHref} onClick={rememberVisit} className="hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] rounded-sm">{product.name}</Link>
                 </h3>
 
                 {/* VARIANT SWATCHES (inline preview for top 3 shades with 36px thumb touch targets, +N opens sheet) */}

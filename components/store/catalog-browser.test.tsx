@@ -2,7 +2,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { CatalogBrowser } from './catalog-browser'
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({ fetch: vi.fn(), openBeautyAdvisor: vi.fn(), aiChatEnabled: false }))
 vi.mock('next/navigation', async () => {
   const { useMemo, useSyncExternalStore } = await import('react')
   const subscribe = (callback: () => void) => { window.addEventListener('test:navigation', callback); return () => window.removeEventListener('test:navigation', callback) }
@@ -12,14 +12,16 @@ vi.mock('next/navigation', async () => {
   } }
 })
 vi.mock('./product-card', () => ({ ProductCard: ({ product }: { product: { id: string; name: string } }) => <a href={'/products/' + product.id}>{product.name}</a> }))
+vi.mock('./beauty-advisor-widget', () => ({ openBeautyAdvisor: mocks.openBeautyAdvisor, isAiChatEnabled: () => mocks.aiChatEnabled }))
 const product = { id: '10000000-0000-4000-8000-000000000001', name: 'Lipstick' }
-const data = (_url = '/api/products/search', name = 'Lipstick') => {
+const data = (url = '/api/products/search', name = 'Lipstick') => {
+  void url
   return { products: Array.from({ length: 50 }, (_, index) => ({ ...product, id: product.id + index, name })), total: 50, sales: [], validUntil: Date.now() + 60000,
     facets: { brands: ['Rare Beauty'], categories: [{ id: 'lips', name: 'Lips', slug: 'lips', is_active: true, parent_id: null }] }, suggestions: [] }
 }
 let host: HTMLDivElement, root: Root, clock = 0
 beforeEach(() => {
-  vi.clearAllMocks(); vi.useFakeTimers(); vi.setSystemTime(1800000000000 + clock++ * 600000)
+  vi.clearAllMocks(); mocks.aiChatEnabled = false; vi.useFakeTimers(); vi.setSystemTime(1800000000000 + clock++ * 600000)
   localStorage.clear(); sessionStorage.clear(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('fetch', mocks.fetch); Object.defineProperty(Element.prototype, 'scrollIntoView', { value: vi.fn(), configurable: true, writable: true })
   window.history.replaceState(null, '', '/search?q=lipstick')
@@ -101,7 +103,7 @@ it('renders legacy search/product history safely on an empty search page', async
   expect(host).toHaveTextContent('Recent searches'); expect(host).toHaveTextContent('Recently viewed')
   expect(host.querySelector('a[href="/products/undefined"]')).toBeNull()
 })
-it('renders clean editorial Shop header, category rail, desktop sidebar, and observer back-to-top', async () => {
+it('renders clean editorial Shop header, category rail, fixed bottom filter/sort bar, and observer back-to-top', async () => {
   let ioCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null
   vi.stubGlobal('IntersectionObserver', class {
     constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) { ioCallback = cb }
@@ -112,7 +114,10 @@ it('renders clean editorial Shop header, category rail, desktop sidebar, and obs
   await act(async () => root.render(<CatalogBrowser presentation="shop" title="Shop all products" />))
 
   expect(host.querySelector('h1')).toHaveTextContent('Shop all products')
-  expect(host.querySelector('aside[aria-label="Catalog filters"]')).not.toBeNull()
+  const bottomControls = host.querySelector('[data-bottom-controls="shop"]')!
+  expect(bottomControls).not.toBeNull()
+  expect(bottomControls.querySelector('#catalog-sort')).not.toBeNull()
+  expect(bottomControls.textContent).toContain('Filters')
   expect(host.querySelector('nav[aria-label="Shop categories"]')).toHaveTextContent('All')
   expect(host).toHaveTextContent('Rare Beauty')
 
@@ -129,4 +134,28 @@ it('renders clean editorial Shop header, category rail, desktop sidebar, and obs
   expect(topBtn).not.toBeNull()
   await act(async () => topBtn.click())
   expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+})
+it('hides AI Chat from search by default and opens it when feature flag is enabled', async () => {
+  window.history.replaceState(null, '', '/search')
+  await render()
+  expect(host.querySelector('button[aria-label="Ask AI Chat"]')).toBeNull()
+
+  mocks.aiChatEnabled = true
+  await render()
+  const barAiBtn = host.querySelector('button[aria-label="Ask AI Chat"]') as HTMLButtonElement
+  expect(barAiBtn).not.toBeNull()
+  expect(barAiBtn.textContent).toContain('AI Chat')
+  await act(async () => barAiBtn.click())
+  expect(mocks.openBeautyAdvisor).toHaveBeenCalledWith(undefined)
+
+  mocks.fetch.mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({ products: [], total: 0, sales: [], validUntil: Date.now() + 60000, facets: { brands: [], categories: [] }, suggestions: [], fallbackProducts: [] }),
+  })
+  await type('retinoid serum')
+  await act(async () => vi.advanceTimersByTimeAsync(350))
+  const emptyAiBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Ask AI Chat')
+  expect(emptyAiBtn).not.toBeUndefined()
+  await act(async () => (emptyAiBtn as HTMLButtonElement).click())
+  expect(mocks.openBeautyAdvisor).toHaveBeenLastCalledWith('retinoid serum')
 })

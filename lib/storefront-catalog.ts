@@ -42,6 +42,23 @@ export function readCatalogState(params: URLSearchParams, search = false): Catal
     sort: CATALOG_SORTS.some(s => s.value === rawSort) ? rawSort as CatalogSort : search ? 'relevance' : 'newest',
   }
 }
+export function catalogFilterCount(state: CatalogState) {
+  return state.categories.length + state.brands.length + Number(!!state.price) + Number(state.inStock) + Number(state.onSale)
+}
+export function isIdleSearchState(state: CatalogState, search = false) {
+  return search && state.q.trim().length < 2 && catalogFilterCount(state) === 0
+}
+export function isVisibleCatalogCategory(byId: Map<string, CatalogCategory>, id: string) {
+  const seen = new Set<string>()
+  let category = byId.get(id)
+  while (category) {
+    if (!category.is_active || seen.has(category.id)) return false
+    seen.add(category.id)
+    if (!category.parent_id) return true
+    category = byId.get(category.parent_id)
+  }
+  return false
+}
 export function catalogParams(state: CatalogState, search = false) {
   const params = new URLSearchParams()
   if (state.q) params.set('q', state.q)
@@ -121,17 +138,7 @@ export function categoryDescendants(categories: CatalogCategory[], slugs: string
 export function queryCatalog(products: CatalogProduct[], categories: CatalogCategory[], sales: FlashSaleRow[], state: CatalogState,
   scope: CatalogScope = {}, now = Date.now(), limit?: number, concerns: CatalogConcern[] = [], userTier: LoyaltyTier | null = null): CatalogResult {
   const byId = new Map(categories.map(c => [c.id, c]))
-  const visible = (id: string) => {
-    const seen = new Set<string>()
-    let category = byId.get(id)
-    while (category) {
-      if (!category.is_active || seen.has(category.id)) return false
-      seen.add(category.id)
-      if (!category.parent_id) return true
-      category = byId.get(category.parent_id)
-    }
-    return false
-  }
+  const visible = (id: string) => isVisibleCatalogCategory(byId, id)
   const assigned = (p: CatalogProduct) => [...new Set([p.category_id, ...p.product_categories.map(c => c.category_id)].filter((id): id is string => !!id))]
   const scopeIds = scope.category ? categoryDescendants(categories, [scope.category, ...(scope.extraCategories || [])]) : null
   const selectedIds = categoryDescendants(categories, state.categories)

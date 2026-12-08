@@ -25,7 +25,7 @@ import { outOfStockLast } from "@/lib/product-stock"
 import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
 import { useFlashSales } from "@/components/store/flash-sales-provider"
-import { pickTopUpMinis, topUpShelfSubtitle } from "@/lib/cart-topups"
+import { pickShippingGapCandidates, pickTopUpMinis, topUpShelfSubtitle } from "@/lib/cart-topups"
 import { Capacitor } from "@capacitor/core"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
 
@@ -206,10 +206,16 @@ export default function CartPage() {
     const totalBXGYDiscount = useMemo(() => (bxgyDiscounts || []).reduce((sum: number, d: any) => sum + d.discount_amount, 0), [bxgyDiscounts])
     const promoDiscount = mounted && typeof getDiscountAmount === "function" ? getDiscountAmount() : 0
     const totalSaving = totalDiscount + totalBXGYDiscount + promoDiscount
+    const freeShippingRemaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal)
     const topUpMinis = useMemo(() => {
         const inBagIds = new Set<string>(items.map((i: any) => String(i.productId)))
         return pickTopUpMinis(topUpCandidates, inBagIds, flashSales, flashNow, userTier, 8)
     }, [topUpCandidates, items, flashSales, flashNow, userTier])
+    const shippingGapItems = useMemo(() => {
+        if (freeShippingRemaining <= 0) return []
+        const inBagIds = new Set<string>(items.map((i: any) => String(i.productId)))
+        return pickShippingGapCandidates(topUpCandidates, inBagIds, freeShippingRemaining, flashSales, flashNow, userTier, 6)
+    }, [freeShippingRemaining, topUpCandidates, items, flashSales, flashNow, userTier])
 
     const handleQuickAddMini = (mini: { product: any; variant: any; salePrice: number; mrp: number }) => {
         const p = mini.product
@@ -323,18 +329,22 @@ export default function CartPage() {
         subtotal,
         !appliedPromo && welcomePromo ? Number(welcomePromo.min_order_amount || 999) : null
     )
-    const renderTopUpShelf = (mobile = false) => topUpMinis.length > 0 ? (
+    const shelfItems = freeShippingRemaining > 0 && shippingGapItems.length > 0 ? shippingGapItems : topUpMinis
+    const shelfHeading = freeShippingRemaining > 0 && shippingGapItems.length > 0
+        ? "Add to Unlock Free Shipping"
+        : "Complete Your Bag · Under ₹299"
+    const renderTopUpShelf = (mobile = false) => shelfItems.length > 0 ? (
         <div className={mobile ? "px-5 mb-5" : "mt-10 pt-8 border-t border-slate-100"}>
             <div className="flex items-baseline justify-between gap-2 mb-3">
                 <div>
                     <h3 className={mobile ? "text-sm font-extrabold tracking-wider text-gray-900" : "text-xs font-semibold uppercase tracking-widest text-slate-500"}>
-                        Complete Your Bag · Under ₹299
+                        {shelfHeading}
                     </h3>
                     <p className="text-[11px] font-medium text-[#fc2779] mt-0.5">{topUpSubtitle}</p>
                 </div>
             </div>
             <div className="flex gap-3 overflow-x-auto no-scrollbar pb-2">
-                {topUpMinis.map((mini) => (
+                {shelfItems.map((mini) => (
                     <div
                         key={mini.product.id}
                         className="w-36 shrink-0 rounded-xl border border-slate-100 bg-white p-2.5 flex flex-col justify-between shadow-[0_1px_4px_rgba(0,0,0,0.03)]"
@@ -373,8 +383,6 @@ export default function CartPage() {
     ) : null
 
     // Desktop layout
-    const freeShippingRemaining = Math.max(0, FREE_SHIPPING_THRESHOLD - subtotal)
-
     const desktop = (
         <div className="hidden lg:block min-h-screen bg-white">
             <div className="max-w-7xl mx-auto px-8 py-10">

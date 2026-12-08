@@ -1,15 +1,26 @@
 import { NextResponse } from 'next/server'
-import { readCatalogState } from '@/lib/storefront-catalog'
-import { searchStoreCatalog } from '@/lib/storefront-catalog-server'
+import { isIdleSearchState, readCatalogState } from '@/lib/storefront-catalog'
+import { readSearchLandingCatalog, searchStoreCatalog } from '@/lib/storefront-catalog-server'
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams
-  const state = readCatalogState(params, params.get('mode') !== 'browse')
+  const searchMode = params.get('mode') !== 'browse'
+  const state = readCatalogState(params, searchMode)
   try {
+    if (isIdleSearchState(state, searchMode)) {
+      const result = await readSearchLandingCatalog()
+      return NextResponse.json(result, { headers: { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=60' } })
+    }
+    const rawLimit = Number(params.get('limit'))
+    const limit = params.get('suggest') === '1'
+      ? 5
+      : Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(40, Math.round(rawLimit))
+        : undefined
     const result = await searchStoreCatalog(state, {
       category: params.get('scope')?.slice(0, 100), extraCategories: params.getAll('extra').slice(0, 5),
       concern: params.get('concern')?.slice(0, 100),
-    }, params.get('suggest') === '1' ? 5 : undefined)
+    }, limit)
     const headers: Record<string, string> = result.userTier
       ? { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
       : { 'Cache-Control': 'public, max-age=0, must-revalidate' }

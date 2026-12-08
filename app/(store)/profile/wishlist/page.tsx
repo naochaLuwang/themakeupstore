@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { motion, AnimatePresence } from "framer-motion"
-import { Trash2, ShoppingBag, Heart, Share2, Tag } from "lucide-react"
+import { Trash2, ShoppingBag, Heart, Share2, Tag, Bell, CheckCircle2 } from "lucide-react"
 import { createClient } from "@/utils/supabase/client"
 import { ProductCard } from "@/components/store/product-card"
 import { useCart } from "@/components/store/use-cart"
@@ -15,6 +15,7 @@ import { outOfStockLast, productInStock } from "@/lib/product-stock"
 import { productFlashPricing } from "@/lib/flash-sale-helper"
 import { getGuestWishlistIds, getGuestWishlistVariants, removeGuestWishlistItem, syncGuestWishlistToAccount } from "@/lib/guest-wishlist"
 import { syncWishlistPriceAlerts } from "@/app/actions/wishlist-alerts"
+import { submitStockNotification } from "@/app/actions/back-in-stock"
 
 export default function WishlistPage() {
     const [items, setItems] = React.useState<any[]>([])
@@ -25,6 +26,11 @@ export default function WishlistPage() {
     const addItem = useCart((s) => s.addItem)
     const openDrawer = useCart((s) => s.openDrawer)
     const [copiedWishlist, setCopiedWishlist] = React.useState(false)
+    const [notifiedIds, setNotifiedIds] = React.useState<Record<string, true>>({})
+    const [notifyingId, setNotifyingId] = React.useState<string | null>(null)
+    const [notifyPromptId, setNotifyPromptId] = React.useState<string | null>(null)
+    const [notifyGuestEmail, setNotifyGuestEmail] = React.useState("")
+    const [wishlistNotice, setWishlistNotice] = React.useState<{ type: "error" | "success"; text: string } | null>(null)
     const { sales, now, userTier } = useFlashSales()
     const alertsSyncedRef = React.useRef(false)
 
@@ -163,6 +169,49 @@ export default function WishlistPage() {
         }
     }
 
+    const handleNotifySubmit = async (product: any, emailOverride?: string) => {
+        if (notifyingId) return
+        const email = (emailOverride ?? user?.email ?? notifyGuestEmail).trim()
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            setNotifyPromptId(product.id)
+            setWishlistNotice({ type: "error", text: "Enter a valid email to receive a back-in-stock alert." })
+            return
+        }
+
+        const variantId =
+            product.saved_variant_id ||
+            (Array.isArray(product.product_variants) ? product.product_variants[0]?.id : null) ||
+            product.id
+        const userName =
+            user?.user_metadata?.full_name ||
+            user?.user_metadata?.name ||
+            email.split("@")[0] ||
+            "Customer"
+
+        setNotifyingId(product.id)
+        setWishlistNotice(null)
+        try {
+            const res = await submitStockNotification({
+                userName,
+                email,
+                phone: user?.phone || "",
+                productId: product.id,
+                variantId,
+            })
+            if (!res?.success) {
+                setWishlistNotice({ type: "error", text: res?.error || "Could not save alert right now." })
+                return
+            }
+            setNotifiedIds((prev) => ({ ...prev, [product.id]: true }))
+            setNotifyPromptId(null)
+            setWishlistNotice({ type: "success", text: `Back-in-stock alert saved for ${product.name}.` })
+        } catch {
+            setWishlistNotice({ type: "error", text: "Could not save alert right now." })
+        } finally {
+            setNotifyingId(null)
+        }
+    }
+
     const handleShare = async () => {
         const text = items
             .map((item, i) => `${i + 1}. ${item.name}${item.brand ? ` by ${item.brand}` : ''} — ₹${Math.round(Number(item.base_price || item.product_variants?.[0]?.price || 0))}`)
@@ -269,11 +318,29 @@ export default function WishlistPage() {
                     </div>
                 </div>
 
+                {wishlistNotice && (
+                    <div
+                        role="status"
+                        className={`mb-4 rounded-xl border px-3.5 py-2.5 text-xs font-semibold ${
+                            wishlistNotice.type === "error"
+                                ? "border-rose-200 bg-rose-50 text-rose-700"
+                                : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        }`}
+                    >
+                        {wishlistNotice.text}
+                    </div>
+                )}
+
                 {/* GRID */}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     <AnimatePresence mode="popLayout">
                         {items.map((product) => {
                             const inBag = isInCart(product.id)
+                            const isOutOfStock = !productInStock(product)
+                            const isNotified = Boolean(notifiedIds[product.id])
+                            const variantHref = product.saved_variant_id
+                                ? `/products/${product.id}?variant=${encodeURIComponent(product.saved_variant_id)}`
+                                : undefined
                             return (
                                 <motion.div
                                     key={product.wishlist_id}
@@ -283,7 +350,7 @@ export default function WishlistPage() {
                                     exit={{ opacity: 0, scale: 0.95 }}
                                     className="relative group"
                                 >
-                                    <ProductCard product={product} />
+                                    <ProductCard product={product} productHref={variantHref} />
                                     {(() => {
                                         const savedVariant = product.saved_variant_id
                                             ? (product.product_variants || []).find((v: any) => v.id === product.saved_variant_id)
@@ -299,6 +366,65 @@ export default function WishlistPage() {
                                             </div>
                                         )
                                     })()}
+                                    {isOutOfStock && (
+                                        <div className="mt-1.5 space-y-1.5">
+                                            {notifyPromptId === product.id && !isNotified ? (
+                                                <form
+                                                    onSubmit={(e) => {
+                                                        e.preventDefault()
+                                                        void handleNotifySubmit(product)
+                                                    }}
+                                                    className="flex items-center gap-1"
+                                                >
+                                                    <input
+                                                        type="email"
+                                                        required
+                                                        aria-label={`Email for ${product.name} restock alert`}
+                                                        placeholder="Your email"
+                                                        value={notifyGuestEmail}
+                                                        onChange={(e) => setNotifyGuestEmail(e.target.value)}
+                                                        className="min-w-0 flex-1 h-8 rounded-lg border border-slate-200 px-2 text-[11px] text-slate-800 focus:outline-none focus:border-[#fc2779]"
+                                                    />
+                                                    <button
+                                                        type="submit"
+                                                        disabled={notifyingId === product.id}
+                                                        className="h-8 px-2.5 rounded-lg bg-slate-900 text-white text-[10px] font-bold shrink-0 disabled:opacity-50"
+                                                    >
+                                                        Save
+                                                    </button>
+                                                </form>
+                                            ) : (
+                                                <button
+                                                    type="button"
+                                                    disabled={isNotified || notifyingId === product.id}
+                                                    onClick={() => {
+                                                        if (user?.email) {
+                                                            void handleNotifySubmit(product, user.email)
+                                                        } else {
+                                                            setNotifyPromptId(product.id)
+                                                        }
+                                                    }}
+                                                    className={`w-full min-h-8 rounded-lg border px-2.5 py-1 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                                                        isNotified
+                                                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                                            : "border-slate-200 bg-white text-slate-800 hover:border-[#fc2779] hover:text-[#fc2779]"
+                                                    }`}
+                                                >
+                                                    {isNotified ? (
+                                                        <>
+                                                            <CheckCircle2 className="w-3.5 h-3.5" />
+                                                            <span>Alert Saved</span>
+                                                        </>
+                                                    ) : (
+                                                        <>
+                                                            <Bell className="w-3.5 h-3.5" />
+                                                            <span>{notifyingId === product.id ? "Saving..." : "Notify Me When Back"}</span>
+                                                        </>
+                                                    )}
+                                                </button>
+                                            )}
+                                        </div>
+                                    )}
                                     <button
                                         onClick={(e) => {
                                             e.preventDefault()

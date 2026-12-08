@@ -80,7 +80,7 @@ export function QuickBagDrawer() {
         if (!drawerOpen || remainingForFreeShipping <= 0 || paidItems.length === 0 || upsellCatalog.length > 0) return
         if (typeof fetch !== "function") return
         let cancelled = false
-        fetch("/api/products/search?mode=browse&stock=in&sort=price_asc")
+        fetch("/api/products/search?mode=browse&stock=in&sort=price_asc&limit=30")
             .then((res) => (res && res.ok ? res.json() : null))
             .then((data) => {
                 if (cancelled || !Array.isArray(data?.products)) return
@@ -366,13 +366,14 @@ export function QuickBagDrawer() {
                             {paidItems.map((item) => {
                                 const issue = cartStockIssue(item)
                                 const itemTotal = lineSubtotal(item)
+                                const itemHref = `/products/${item.productId}${item.variantId && item.variantId !== item.productId ? `?variant=${encodeURIComponent(item.variantId)}` : ""}`
                                 return (
                                     <div
                                         key={item.variantId}
                                         className="flex gap-3 rounded-xl border border-slate-100 bg-white p-3"
                                     >
                                         <Link
-                                            href={`/products/${item.productId}`}
+                                            href={itemHref}
                                             onClick={closeDrawer}
                                             className="w-16 h-20 rounded-lg bg-slate-50 overflow-hidden shrink-0 border border-slate-100"
                                         >
@@ -389,7 +390,7 @@ export function QuickBagDrawer() {
                                             <div className="flex items-start justify-between gap-2">
                                                 <div className="min-w-0">
                                                     <Link
-                                                        href={`/products/${item.productId}`}
+                                                        href={itemHref}
                                                         onClick={closeDrawer}
                                                         className="text-xs font-semibold text-slate-900 line-clamp-2 hover:text-[#fc2779] transition-colors"
                                                     >

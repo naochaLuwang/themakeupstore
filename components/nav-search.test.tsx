@@ -2,14 +2,15 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NavSearch } from './nav-search'
-const mocks = vi.hoisted(() => ({ push: vi.fn(), fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({ push: vi.fn(), fetch: vi.fn(), openBeautyAdvisor: vi.fn(), aiChatEnabled: false }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
 vi.mock('next/image', () => ({ default: () => null }))
+vi.mock('./store/beauty-advisor-widget', () => ({ openBeautyAdvisor: mocks.openBeautyAdvisor, isAiChatEnabled: () => mocks.aiChatEnabled }))
 const id = '10000000-0000-4000-8000-000000000001'
 const result = (name = 'Lipstick') => ({ products: [{ id, name, slug: 'lipstick', brand: 'Rare Beauty', thumbnail_url: null, created_at: '2026-01-01', has_variants: false, product_categories: [], product_variants: [{ id: 'v', price: 500, stock: 1, title: 'Default' }] }], suggestions: [], total: 1, sales: [] })
 let root: Root, host: HTMLDivElement
 beforeEach(() => {
-  vi.clearAllMocks(); vi.useFakeTimers(); localStorage.clear(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.clearAllMocks(); mocks.aiChatEnabled = false; vi.useFakeTimers(); localStorage.clear(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.fetch.mockResolvedValue({ ok: true, json: async () => result() }); vi.stubGlobal('fetch', mocks.fetch)
   host = document.createElement('div'); document.body.append(host); root = createRoot(host)
 })
@@ -60,4 +61,15 @@ it('distinguishes a failed suggestion request from a successful empty search', a
   await render(); await type('lipstick'); await tick()
   expect(host).toHaveTextContent('Search could not load')
   expect(host).not.toHaveTextContent('No matches')
+})
+it('hides AI Chat in the search dropdown by default and opens it when feature flag is enabled', async () => {
+  await render(); await type('niacinamide'); await tick()
+  expect([...host.querySelectorAll('button')].find(b => b.textContent?.includes('Ask AI Chat'))).toBeUndefined()
+
+  mocks.aiChatEnabled = true
+  await render(); await type('niacinamide'); await tick()
+  const aiButton = [...host.querySelectorAll('button')].find(b => b.textContent?.includes('Ask AI Chat')) as HTMLButtonElement
+  expect(aiButton).not.toBeUndefined()
+  await act(async () => aiButton.click())
+  expect(mocks.openBeautyAdvisor).toHaveBeenCalledWith('niacinamide')
 })

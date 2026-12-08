@@ -42,7 +42,7 @@ export function ShopBackToTop({ sentinelRef }: ShopBackToTopProps) {
             type="button"
             onClick={scrollToTop}
             aria-label="Back to top"
-            className="fixed bottom-20 right-4 lg:bottom-8 lg:right-8 z-[420] inline-flex h-10 w-10 items-center justify-center rounded-full border border-neutral-200 bg-white text-slate-950 shadow-sm hover:border-[#fc2779] hover:text-[#fc2779] active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+            className="fixed bottom-16 right-4 lg:bottom-6 lg:right-6 z-[420] inline-flex h-10 w-10 items-center justify-center rounded-full border border-neutral-200 bg-white text-slate-950 shadow-sm hover:border-[#fc2779] hover:text-[#fc2779] active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
         >
             <ArrowUp className="w-4 h-4" />
         </button>

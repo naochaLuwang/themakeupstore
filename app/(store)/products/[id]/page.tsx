@@ -107,8 +107,16 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     }
 }
 
-export default async function ProductPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ProductPage({
+    params,
+    searchParams,
+}: {
+    params: Promise<{ id: string }>
+    searchParams?: Promise<{ variant?: string }>
+}) {
     const { id } = await params
+    const resolvedSearchParams = searchParams ? await searchParams : {}
+    const initialVariantId = typeof resolvedSearchParams?.variant === "string" ? resolvedSearchParams.variant : null
     const supabase = await createClient()
 
     const [
@@ -330,6 +338,7 @@ export default async function ProductPage({ params }: { params: Promise<{ id: st
                 initialBeautyProfile={beautyProfile}
                 initialPairCandidates={filteredPairCandidates}
                 allCategories={allCategories}
+                initialVariantId={initialVariantId}
             />
         </>
     )

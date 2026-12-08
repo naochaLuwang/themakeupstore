@@ -4,6 +4,7 @@ import { BottomNavWrapper } from "@/components/layout/bottom-nav-wrapper"
 import { PromotionBadgeProvider } from "@/components/store/promotion-badge-context"
 import { FlashSalesProvider } from "@/components/store/flash-sales-provider"
 import { QuickBagDrawer } from "@/components/store/quick-bag-drawer"
+import { BeautyAdvisorWidget } from "@/components/store/beauty-advisor-widget"
 import { PullToRefresh } from "@/components/store/pull-to-refresh"
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
@@ -25,6 +26,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
                 <BottomNavWrapper />
                 <div className="hidden md:block"><Footer /></div>
                 <QuickBagDrawer />
+                <BeautyAdvisorWidget />
             </FlashSalesProvider>
             </PromotionBadgeProvider>
         </div>

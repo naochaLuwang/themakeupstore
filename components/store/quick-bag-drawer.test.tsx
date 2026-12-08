@@ -118,7 +118,7 @@ describe('QuickBagDrawer', () => {
   })
 
   it('suggests in-stock shipping-gap add-ons when below free delivery threshold', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => ({
+    const fetchMock = vi.fn(async () => ({
       ok: true,
       json: async () => ({
         products: [
@@ -133,7 +133,8 @@ describe('QuickBagDrawer', () => {
           },
         ],
       }),
-    })))
+    }))
+    vi.stubGlobal('fetch', fetchMock)
 
     await act(async () => {
       root.render(<QuickBagDrawer />)
@@ -143,6 +144,8 @@ describe('QuickBagDrawer', () => {
       await Promise.resolve()
       await Promise.resolve()
     })
+
+    expect(fetchMock).toHaveBeenCalledWith('/api/products/search?mode=browse&stock=in&sort=price_asc&limit=30')
 
     const upsell = container.querySelector('[data-shipping-upsells]')!
     expect(upsell).toBeTruthy()
