@@ -61,8 +61,10 @@ import type { LoyaltyTier } from "@/lib/loyalty-tiers"
 import { ProductDealBox, ProductGalleryRibbon } from "@/components/store/product-deal-box"
 import { ProductQASection } from "@/components/store/product-qa"
 import { ShadeCompareModal } from "@/components/store/shade-compare-modal"
+import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { ProductDetailsTabs } from "@/components/store/product-details-tabs"
 import { matchBeautyProfileReasons, type BeautyProfileData } from "@/lib/beauty-profile"
+import { doesVariantMatchProfileUndertone } from "@/lib/shade-matching"
 import { pickRoutinePairCandidate, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { ProductQuestionRow } from "@/app/actions/product-qa"
 
@@ -882,13 +884,21 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </div>
                         )
                     })()}
+                    <DispatchCutoffNotice variant="product" className="mt-2" />
                 </div>
 
                 {/* Variant Selector */}
                 {hasVariants && (
                     <div className="px-4 py-4 border-b border-gray-100">
                         <div className="flex items-center justify-between mb-3">
-                            <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
+                            <span className="text-sm font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
+                                <span>{selectedVariantData?.title || "Select Shade"}</span>
+                                {selectedVariantData && doesVariantMatchProfileUndertone(selectedVariantData, initialBeautyProfile) && (
+                                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-[#fc2779]">
+                                        Matches your undertone
+                                    </span>
+                                )}
+                            </span>
                             <div className="flex items-center gap-3">
                                 {product.product_variants.length > 1 && (
                                     <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
@@ -1398,13 +1408,21 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         </div>
                                     )
                                 })()}
+                                <DispatchCutoffNotice variant="product" className="mt-2.5" />
                             </div>
 
                             {/* Variant Selector */}
                             {hasVariants && (
                                 <div>
                                     <div className="flex items-center justify-between mb-3">
-                                        <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
+                                        <span className="text-sm font-semibold text-gray-900 flex items-center gap-2 flex-wrap">
+                                            <span>{selectedVariantData?.title || "Select Shade"}</span>
+                                            {selectedVariantData && doesVariantMatchProfileUndertone(selectedVariantData, initialBeautyProfile) && (
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-pink-50 border border-pink-200 text-[10px] font-bold text-[#fc2779]">
+                                                    Matches your undertone
+                                                </span>
+                                            )}
+                                        </span>
                                         <div className="flex items-center gap-3">
                                             {(product?.product_variants?.length || 0) > 1 && (
                                                 <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
@@ -1829,6 +1847,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     fallbackImage={product.thumbnail_url}
                     variants={product?.product_variants || []}
                     selectedVariantId={selectedVariant}
+                    beautyProfile={initialBeautyProfile}
                     getVariantPrice={getVariantPrice}
                     onSelectVariant={(variantId) => {
                         const v = (product?.product_variants || []).find((row: any) => row.id === variantId)

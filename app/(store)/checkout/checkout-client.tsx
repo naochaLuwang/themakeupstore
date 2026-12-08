@@ -15,7 +15,7 @@ import { deleteSavedAddress } from "@/app/actions/addresses"
 import { useRouter } from "next/navigation"
 import {
     Plus, Loader2, Check, ChevronRight,
-    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2,
+    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2, ExternalLink,
 } from "lucide-react"
 import { checkPromoEligibility } from "@/lib/promo-helper"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
+import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { Capacitor } from "@capacitor/core"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
 
@@ -690,17 +691,21 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                             </div>
                             <p className="text-xs text-gray-600 mt-0.5">Michael Plaza 1st Floor,
                                 Wangkhei Angom Leikai, Imphal East, Manipur - 795005</p>
-                            <div className="flex flex-wrap items-center justify-between gap-2 mt-1">
+                            <div className="flex flex-wrap items-center justify-between gap-2 mt-2">
                                 <p className="text-[11px] font-medium text-[#fc2779]">Ready in ~2 hours (9:00 AM – 6:00 PM)</p>
                                 <a
                                     href={STORE_DIRECTIONS_URL}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-[11px] font-semibold text-gray-900 underline underline-offset-2 hover:text-[#fc2779]"
+                                    aria-label="View Wangkhei store location on Google Maps"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-white px-3 py-1.5 text-[11px] font-bold text-slate-900 shadow-xs hover:border-[#fc2779] hover:text-[#fc2779] hover:bg-pink-50/50 active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                                 >
-                                    View Map
+                                    <MapPin className="w-3.5 h-3.5 text-[#fc2779] shrink-0" />
+                                    <span>View Map</span>
+                                    <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" />
                                 </a>
                             </div>
+                            <DispatchCutoffNotice variant="pickup" className="mt-2.5" />
                         </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

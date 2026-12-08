@@ -101,3 +101,32 @@ it('renders legacy search/product history safely on an empty search page', async
   expect(host).toHaveTextContent('Recent searches'); expect(host).toHaveTextContent('Recently viewed')
   expect(host.querySelector('a[href="/products/undefined"]')).toBeNull()
 })
+it('renders clean editorial Shop header, category rail, desktop sidebar, and observer back-to-top', async () => {
+  let ioCallback: ((entries: Array<{ isIntersecting: boolean }>) => void) | null = null
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) { ioCallback = cb }
+    observe() {}
+    disconnect() {}
+  })
+  window.history.replaceState(null, '', '/shop')
+  await act(async () => root.render(<CatalogBrowser presentation="shop" title="Shop all products" />))
+
+  expect(host.querySelector('h1')).toHaveTextContent('Shop all products')
+  expect(host.querySelector('aside[aria-label="Catalog filters"]')).not.toBeNull()
+  expect(host.querySelector('nav[aria-label="Shop categories"]')).toHaveTextContent('All')
+  expect(host).toHaveTextContent('Rare Beauty')
+
+  const lipsBtn = host.querySelector('nav[aria-label="Shop categories"] button[aria-pressed="false"]') as HTMLButtonElement
+  await act(async () => lipsBtn.click())
+  expect(location.search).toContain('category=lips')
+  expect(host).toHaveTextContent('Lips ×')
+
+  const scrollToSpy = vi.fn()
+  Object.defineProperty(host, 'scrollTo', { value: scrollToSpy, configurable: true, writable: true })
+  await act(async () => { ioCallback?.([{ isIntersecting: false }]) })
+
+  const topBtn = host.querySelector('button[aria-label="Back to top"]') as HTMLButtonElement
+  expect(topBtn).not.toBeNull()
+  await act(async () => topBtn.click())
+  expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
+})

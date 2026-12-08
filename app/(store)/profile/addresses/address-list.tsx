@@ -126,26 +126,29 @@ export function AddressList({ initialAddresses, userId }: { initialAddresses: an
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-4 mt-3 pt-3 border-t border-gray-50">
+                        <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-gray-50">
                             {!addr.is_default && (
                                 <button
+                                    type="button"
                                     onClick={() => setAsDefault(addr.id)}
-                                    className="text-[11px] font-medium text-gray-500 hover:text-gray-800 transition-colors"
+                                    className="min-h-9 px-2.5 rounded-lg text-xs font-medium text-gray-600 hover:bg-slate-50 hover:text-gray-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                                 >
                                     Set as Default
                                 </button>
                             )}
                             <button
+                                type="button"
                                 onClick={() => { setEditingAddress(addr); setShowForm(true) }}
-                                className="text-[11px] font-medium text-gray-500 hover:text-gray-800 transition-colors flex items-center gap-1"
+                                className="min-h-9 px-2.5 rounded-lg text-xs font-medium text-gray-600 hover:bg-slate-50 hover:text-gray-900 transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                             >
-                                <Edit3 className="w-3 h-3" /> Edit
+                                <Edit3 className="w-3.5 h-3.5" /> Edit
                             </button>
                             <button
+                                type="button"
                                 onClick={() => setDeleteTarget(addr)}
-                                className="text-[11px] font-medium text-red-400 hover:text-red-600 transition-colors flex items-center gap-1"
+                                className="min-h-9 px-2.5 rounded-lg text-xs font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-700 transition-colors inline-flex items-center gap-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                             >
-                                <Trash2 className="w-3 h-3" /> Remove
+                                <Trash2 className="w-3.5 h-3.5" /> Remove
                             </button>
                         </div>
                     </motion.div>

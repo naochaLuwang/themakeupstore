@@ -5,10 +5,11 @@ import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/utils/supabase/client"
 import { ArrowLeft, Package, Clock, Truck, CheckCircle2, RefreshCw, XCircle, Store, MapPin } from "lucide-react"
-import { toast } from "sonner"
 import { useCart } from "@/components/store/use-cart"
 import { orderDiscounts } from "@/lib/order-discounts"
+import { classifyOrderPromo, resolveOrderBxgyLabel, type OrderPromoMeta } from "@/lib/order-promo-label"
 import { cancelOrderAndRestoreStock } from "@/app/actions/orders"
+import { getCustomerOrderPromoMeta } from "@/app/actions/order-promo"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 
 const STEP_MAP: Record<string, number> = {
@@ -52,6 +53,7 @@ export default function OrderDetailPage() {
     const [fallbackLabel, setFallbackLabel] = useState("")
     const [returnRequests, setReturnRequests] = useState<any[]>([])
     const [rewardPoints, setRewardPoints] = useState<any>(null)
+    const [promoMeta, setPromoMeta] = useState<OrderPromoMeta | null>(null)
     const { addItem } = useCart()
 
     useEffect(() => {
@@ -121,7 +123,7 @@ export default function OrderDetailPage() {
 
         if (orderData) {
             setOrder(orderData)
-            const [{ data: returns }, { data: rewardPts }] = await Promise.all([
+            const [{ data: returns }, { data: rewardPts }, fetchedPromoMeta] = await Promise.all([
                 supabase
                     .from("return_requests")
                     .select(`
@@ -138,9 +140,13 @@ export default function OrderDetailPage() {
                     .order("created_at", { ascending: false })
                     .limit(1)
                     .maybeSingle(),
+                orderData.promo_code
+                    ? getCustomerOrderPromoMeta(id).catch(() => null)
+                    : Promise.resolve(null),
             ])
             if (returns) setReturnRequests(returns)
             if (rewardPts) setRewardPoints(rewardPts)
+            setPromoMeta(fetchedPromoMeta)
         }
         setLoading(false)
     }
@@ -290,6 +296,8 @@ export default function OrderDetailPage() {
     const address = order.shipping_address as any
     const discounts = orderDiscounts(order)
     const discount = discounts.coupon
+    const promoDisplay = classifyOrderPromo(order.promo_code, promoMeta)
+    const bxgyLabel = resolveOrderBxgyLabel(order.offer_snapshot)
     const bxgyDiscount = Number(order.bxgy_discount_amount) || 0
     const giftCardDiscount = Number(order.gift_card_discount) || 0
     const coinDiscount = Number(order.coin_discount_amount) || 0
@@ -548,13 +556,13 @@ export default function OrderDetailPage() {
                         {discount > 0 && (
                             <div className="flex justify-between mb-1.5">
                                 <span className="text-[13px] text-green-600">
-                                    Promo ({order.promo_code})
+                                    {promoDisplay?.title || "Promo"} ({promoDisplay?.code || order.promo_code})
                                 </span>
                                 <span className="text-[13px] font-medium text-green-600">-₹{discount}</span>
                             </div>
                         )}
                         {discounts.manual > 0 && <div className="flex justify-between mb-1.5"><span className="text-[13px] text-green-600">Manual discount</span><span className="text-[13px] font-medium text-green-600">-₹{discounts.manual.toLocaleString('en-IN')}</span></div>}
-                        {bxgyDiscount > 0 && <div className="flex justify-between mb-1.5"><span className="text-[13px] text-green-600">Buy 2 Get 1 savings</span><span className="text-[13px] font-medium text-green-600">-₹{bxgyDiscount.toLocaleString('en-IN')}</span></div>}
+                        {bxgyDiscount > 0 && <div className="flex justify-between mb-1.5"><span className="text-[13px] text-green-600">{bxgyLabel}</span><span className="text-[13px] font-medium text-green-600">-₹{bxgyDiscount.toLocaleString('en-IN')}</span></div>}
                         {giftCardDiscount > 0 && (
                             <div className="flex justify-between mb-1.5">
                                 <span className="text-[13px] text-emerald-500">Gift Card</span>

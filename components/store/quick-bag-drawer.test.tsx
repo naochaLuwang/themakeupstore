@@ -155,4 +155,90 @@ describe('QuickBagDrawer', () => {
 
     expect(useCart.getState().items.some((i) => i.productId === 'up-1')).toBe(true)
   })
+
+  it('shows active Free Gift and BXGY progress bars and unlocked callouts inside the bag drawer', async () => {
+    await act(async () => root.render(<QuickBagDrawer />))
+    await act(async () => {
+      useCart.setState({
+        drawerOpen: true,
+        giftProgress: [
+          {
+            ruleId: 'gift-1',
+            ruleName: 'Free Pouch',
+            giftProductName: 'Silk Makeup Pouch',
+            giftProductImage: '/pouch.jpg',
+            qualifies: false,
+            qualifyingVariantIds: [sampleItem.variantId],
+            qualifyingLabel: 'Sitewide',
+            currentQty: 1,
+            neededQty: 0,
+            currentSubtotal: 1200,
+            neededAmount: 300,
+            triggerType: 'min_spend',
+          },
+        ],
+        bxgyProgress: [
+          {
+            ruleId: 'bxgy-1',
+            ruleName: 'Buy 2 Get 1 Free',
+            qualifies: false,
+            qualifyingVariantIds: [sampleItem.variantId],
+            qualifyingLabel: 'Lip Creams',
+            getLabel: 'Lip Cream',
+            getImage: '/lip.jpg',
+            currentQty: 1,
+            neededQty: 2,
+            buyQuantity: 2,
+            getType: 'free',
+          },
+        ],
+      })
+    })
+
+    const offerBox = container.querySelector('[data-offer-progress]')!
+    expect(offerBox).toBeTruthy()
+    expect(offerBox.textContent).toContain('Add ₹300 more for your Free Gift (Silk Makeup Pouch)')
+    expect(offerBox.textContent).toContain('Add 2 more to unlock Buy 2 Get 1 Free')
+    expect(offerBox.textContent).toContain('1/3')
+
+    await act(async () => {
+      useCart.setState({
+        giftProgress: [
+          {
+            ruleId: 'gift-1',
+            ruleName: 'Free Pouch',
+            giftProductName: 'Silk Makeup Pouch',
+            giftProductImage: '/pouch.jpg',
+            qualifies: true,
+            qualifyingVariantIds: [sampleItem.variantId],
+            qualifyingLabel: 'Sitewide',
+            currentQty: 1,
+            neededQty: 0,
+            currentSubtotal: 1500,
+            neededAmount: 0,
+            triggerType: 'min_spend',
+          },
+        ],
+        bxgyProgress: [
+          {
+            ruleId: 'bxgy-1',
+            ruleName: 'Buy 2 Get 1 Free',
+            qualifies: true,
+            freeQtyApplied: 1,
+            qualifyingVariantIds: [sampleItem.variantId],
+            qualifyingLabel: 'Lip Creams',
+            getLabel: 'Lip Cream',
+            getImage: '/lip.jpg',
+            currentQty: 3,
+            neededQty: 0,
+            buyQuantity: 2,
+            getType: 'free',
+          },
+        ],
+      })
+    })
+
+    expect(offerBox.textContent).toContain('Unlocked Free Gift: Silk Makeup Pouch')
+    expect(offerBox.textContent).toContain('Buy 2 Get 1 Free: 1 free applied')
+  })
 })

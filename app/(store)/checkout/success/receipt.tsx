@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react"
 import { useReducedMotion } from "framer-motion"
 import Link from "next/link"
 import { orderDiscounts, type OrderDiscountFields } from "@/lib/order-discounts"
+import { classifyOrderPromo, resolveOrderBxgyLabel, type OrderPromoMeta } from "@/lib/order-promo-label"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 
 interface OrderItem {
@@ -33,6 +34,7 @@ interface Order extends OrderDiscountFields {
     coin_discount_amount: number
     additional_charges?: number
     additional_charges_label?: string | null
+    offer_snapshot?: Record<string, unknown> | null
     shipping_address: any
     order_items: OrderItem[]
 }
@@ -61,7 +63,7 @@ function solidLine() {
     return "—————————————————————————————————"
 }
 
-export function ReceiptPage({ order }: { order: Order }) {
+export function ReceiptPage({ order, promoMeta = null }: { order: Order; promoMeta?: OrderPromoMeta | null }) {
     const [printReady, setPrintReady] = useState(false)
     const receiptRef = useRef<HTMLDivElement>(null)
     const reduceMotion = useReducedMotion()
@@ -73,6 +75,8 @@ export function ReceiptPage({ order }: { order: Order }) {
     const total = Number(order.total) || 0
     const discounts = orderDiscounts(order)
     const promoDiscount = discounts.coupon
+    const promoDisplay = classifyOrderPromo(order.promo_code, promoMeta)
+    const bxgyLabel = resolveOrderBxgyLabel(order.offer_snapshot)
     const { day, month, year, time } = formatDate(order.created_at)
     const shortId = order.id.slice(0, 8).toUpperCase()
     const addr = order.shipping_address || {}
@@ -287,13 +291,15 @@ export function ReceiptPage({ order }: { order: Order }) {
                         </div>
                         {promoDiscount > 0 && (
                             <div className="flex justify-between mb-2">
-                                <span style={{ color: "#77736B" }}>Discount ({order.promo_code})</span>
+                                <span style={{ color: "#77736B" }}>
+                                    {promoDisplay?.title || "Promo"} ({promoDisplay?.code || order.promo_code})
+                                </span>
                                 <span className="tabular-nums" style={{ color: "#77736B" }}>-{formatCurrency(promoDiscount)}</span>
                             </div>
                         )}
                         {discounts.manual > 0 && <div className="flex justify-between mb-2"><span style={{ color: "#77736B" }}>Manual discount</span><span className="tabular-nums" style={{ color: "#77736B" }}>-{formatCurrency(discounts.manual)}</span></div>}
                         {Number(order.additional_charges)>0 && <div className="flex justify-between mb-2"><span>{order.additional_charges_label || 'Extra charges'}</span><span className="tabular-nums">{formatCurrency(Number(order.additional_charges))}</span></div>}
-                        {Number(order.bxgy_discount_amount)>0 && <div className="flex justify-between text-sm"><span>Buy 2 Get 1 Free</span><span>-{formatCurrency(Number(order.bxgy_discount_amount))}</span></div>}
+                        {Number(order.bxgy_discount_amount)>0 && <div className="flex justify-between mb-2"><span style={{ color: "#77736B" }}>{bxgyLabel}</span><span className="tabular-nums" style={{ color: "#77736B" }}>-{formatCurrency(Number(order.bxgy_discount_amount))}</span></div>}
                         {Number(order.gift_card_discount)>0 && <div className="flex justify-between text-sm"><span>Gift Card</span><span>-{formatCurrency(Number(order.gift_card_discount))}</span></div>}
                         {Number(order.coin_discount_amount) > 0 && (
                             <div className="flex justify-between mb-2">

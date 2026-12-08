@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Heart, Minus, Plus, ShoppingBag, Trash2, Truck } from "lucide-react"
+import { Gift, Heart, Minus, Plus, ShoppingBag, Sparkles, Trash2, Truck } from "lucide-react"
 import { toast } from "sonner"
 import {
     Sheet,
@@ -35,6 +35,8 @@ export function QuickBagDrawer() {
     const getSubtotal = useCart((s) => s.getSubtotal)
     const getDiscountAmount = useCart((s) => s.getDiscountAmount)
     const getBXGYTotalDiscount = useCart((s) => s.getBXGYTotalDiscount)
+    const giftProgress = useCart((s) => s.giftProgress)
+    const bxgyProgress = useCart((s) => s.bxgyProgress)
     const [savingId, setSavingId] = useState<string | null>(null)
     const [upsellCatalog, setUpsellCatalog] = useState<Array<{
         id: string
@@ -110,6 +112,23 @@ export function QuickBagDrawer() {
             .sort((a, b) => Math.abs(a.price - remainingForFreeShipping) - Math.abs(b.price - remainingForFreeShipping))
             .slice(0, 3)
     }, [freeShippingUnlocked, paidItems.length, upsellCatalog, items, remainingForFreeShipping])
+
+    const visibleGiftProgress = useMemo(
+        () =>
+            (giftProgress || []).filter(
+                (gp) =>
+                    gp &&
+                    (gp.qualifies ||
+                        ((gp.neededAmount > 0 || gp.neededQty > 0) &&
+                            (gp.currentSubtotal > 0 || gp.currentQty > 0 || (gp.qualifyingVariantIds?.length ?? 0) > 0)))
+            ),
+        [giftProgress]
+    )
+
+    const visibleBxgyProgress = useMemo(
+        () => (bxgyProgress || []).filter((bp) => bp && (bp.qualifies || bp.currentQty > 0)),
+        [bxgyProgress]
+    )
 
     const hasStockIssues = paidItems.some((item) => Boolean(cartStockIssue(item)))
 
@@ -249,6 +268,101 @@ export function QuickBagDrawer() {
                         </div>
                     ) : (
                         <>
+                            {(visibleGiftProgress.length > 0 || visibleBxgyProgress.length > 0) && (
+                                <div data-offer-progress className="space-y-2">
+                                    {visibleGiftProgress.map((gp) => {
+                                        const isAmountBased = gp.neededAmount > 0 || gp.triggerType === "min_spend" || gp.triggerType === "amount"
+                                        const targetTotal = isAmountBased
+                                            ? gp.currentSubtotal + gp.neededAmount
+                                            : gp.currentQty + gp.neededQty
+                                        const currentVal = isAmountBased ? gp.currentSubtotal : gp.currentQty
+                                        const pct = gp.qualifies
+                                            ? 100
+                                            : targetTotal > 0
+                                                ? Math.min(100, Math.max(6, Math.round((currentVal / targetTotal) * 100)))
+                                                : 0
+
+                                        return (
+                                            <div
+                                                key={`gift-${gp.ruleId}`}
+                                                className={`rounded-xl border px-3 py-2.5 ${gp.qualifies
+                                                    ? "border-emerald-200 bg-emerald-50/70"
+                                                    : "border-pink-100 bg-pink-50/50"
+                                                    }`}
+                                            >
+                                                <div className="flex items-start gap-2 text-xs font-medium text-slate-700 mb-1.5">
+                                                    <Gift className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${gp.qualifies ? "text-emerald-600" : "text-[#fc2779]"}`} />
+                                                    {gp.qualifies ? (
+                                                        <span className="text-emerald-800 font-semibold leading-snug">
+                                                            Unlocked Free Gift: {gp.giftProductName || gp.ruleName}
+                                                        </span>
+                                                    ) : gp.neededAmount > 0 ? (
+                                                        <span className="leading-snug">
+                                                            Add <span className="font-bold text-slate-900">₹{Math.ceil(gp.neededAmount).toLocaleString("en-IN")}</span> more for your Free Gift
+                                                            {gp.giftProductName ? ` (${gp.giftProductName})` : ""}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="leading-snug">
+                                                            Add <span className="font-bold text-slate-900">{gp.neededQty}</span> more item{gp.neededQty === 1 ? "" : "s"} for your Free Gift
+                                                            {gp.giftProductName ? ` (${gp.giftProductName})` : ""}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="h-1.5 w-full bg-white/90 rounded-full overflow-hidden border border-black/5">
+                                                    <div
+                                                        className={`h-full transition-all duration-300 ${gp.qualifies ? "bg-emerald-500" : "bg-[#fc2779]"}`}
+                                                        style={{ width: `${pct}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )
+                                    })}
+
+                                    {visibleBxgyProgress.map((bp) => {
+                                        const totalRequired = Math.max(1, bp.currentQty + Math.max(0, bp.neededQty))
+                                        const pct = bp.qualifies
+                                            ? 100
+                                            : Math.min(100, Math.max(8, Math.round((bp.currentQty / totalRequired) * 100)))
+                                        const freeCount = bp.freeQtyApplied ?? 0
+
+                                        return (
+                                            <div
+                                                key={`bxgy-${bp.ruleId}`}
+                                                className={`rounded-xl border px-3 py-2.5 ${bp.qualifies
+                                                    ? "border-emerald-200 bg-emerald-50/70"
+                                                    : "border-amber-200/80 bg-amber-50/60"
+                                                    }`}
+                                            >
+                                                <div className="flex items-start justify-between gap-2 text-xs font-medium text-slate-700 mb-1.5">
+                                                    <div className="flex items-start gap-2 min-w-0">
+                                                        <Sparkles className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${bp.qualifies ? "text-emerald-600" : "text-amber-600"}`} />
+                                                        {bp.qualifies ? (
+                                                            <span className="text-emerald-800 font-semibold leading-snug">
+                                                                {bp.ruleName}: {freeCount > 0 ? `${freeCount} free applied` : "Offer unlocked!"}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="leading-snug">
+                                                                Add <span className="font-bold text-slate-900">{bp.neededQty}</span> more to unlock <span className="font-semibold text-slate-900">{bp.ruleName}</span>
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    {!bp.qualifies && (
+                                                        <span className="text-[11px] font-bold text-amber-800 shrink-0 tabular-nums">
+                                                            {bp.currentQty}/{totalRequired}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="h-1.5 w-full bg-white/90 rounded-full overflow-hidden border border-black/5">
+                                                    <div
+                                                        className={`h-full transition-all duration-300 ${bp.qualifies ? "bg-emerald-500" : "bg-amber-500"}`}
+                                                        style={{ width: `${pct}%` }}
+                                                    />
+                                                </div>
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                            )}
                             {paidItems.map((item) => {
                                 const issue = cartStockIssue(item)
                                 const itemTotal = lineSubtotal(item)

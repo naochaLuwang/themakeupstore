@@ -11,6 +11,9 @@ import { clearDiscoveryHistory, readDiscoveryHistory, rememberSearch, rememberVi
 import { rememberBrowseOrigin, restoreBrowseScroll } from '@/lib/storefront-navigation'
 import { discoveryEvent } from '@/lib/storefront-events'
 import { MobileSearchBar, SearchLanding } from './mobile-search-screen'
+import { ShopMerchandising } from './shop-merchandising'
+import { ShopFilterSidebar } from './shop-filter-sidebar'
+import { ShopBackToTop } from './shop-back-to-top'
 
 const cache = new Map<string, { data: CatalogResult; expires: number }>()
 const clearFilters = (state: CatalogState): CatalogState => ({ ...state, categories: [], brands: [], price: '', inStock: false, onSale: false })
@@ -28,11 +31,12 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
   const [loading, setLoading] = useState(!initialResult && !cache.get(key)), [error, setError] = useState(''), [reload, setReload] = useState(0)
   const [filterOpen, setFilterOpen] = useState(false), [draft, setDraft] = useState(state), [brandSearch, setBrandSearch] = useState('')
   const [history, setHistory] = useState<ReturnType<typeof readDiscoveryHistory>>({ searches: [], products: [] })
-  const restore = useRef(true), root = useRef<HTMLDivElement>(null)
+  const restore = useRef(true), root = useRef<HTMLDivElement>(null), shopSentinel = useRef<HTMLDivElement>(null)
   const count = state.categories.length + state.brands.length + Number(!!state.price) + Number(state.inStock) + Number(state.onSale)
   const idle = search && text.trim().length < 2 && !count
   const pendingText = text.trim() !== state.q
   const collection = !search && presentation === 'collection'
+  const isShop = !search && presentation === 'shop'
   function navigate(next: CatalogState, replace = false) {
     try { sessionStorage.setItem('tms:scroll:' + location.pathname + location.search, String(document.getElementById('app-scroller')?.scrollTop || 0)) } catch { /* Optional scroll restoration. */ }
     const query = catalogParams(next, search).toString()
@@ -127,17 +131,66 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         <button type="submit" className="sr-only">Search</button>
       </div>
     </form></>}
-    <div className={search ? "border-b border-gray-100 bg-white px-4 py-1" : collection ? "bg-white px-4 pb-3 pt-4" : "sticky top-16 z-30 border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-sm md:top-24"}>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" aria-live="polite" className={search ? "text-[13px] font-medium text-gray-500" : "text-xs font-semibold text-slate-500"}>{error ? 'Results unavailable' : loading || pendingText ? 'Loading products…' : idle ? '' : `${result?.total || 0} ${search ? 'results' : 'products'}`}</p>
+    {isShop && (
+      <>
+        <ShopMerchandising
+          title={title}
+          state={state}
+          categories={result?.facets.categories || []}
+          brands={result?.facets.brands || []}
+          filterCount={count}
+          onNavigate={(next) => navigate(next)}
+        />
+        <div ref={shopSentinel} aria-hidden="true" className="h-px w-full pointer-events-none" />
+      </>
+    )}
+    <div className={isShop ? "max-w-7xl mx-auto px-4 lg:px-6 pt-5 pb-12 lg:flex lg:items-start lg:gap-10" : undefined}>
+      {isShop && (
+        <ShopFilterSidebar
+          state={state}
+          brands={result?.facets.brands || []}
+          categories={result?.facets.categories || []}
+          filterCount={count}
+          onNavigate={(next) => navigate(next)}
+          onClearAll={() => navigate(clearFilters(state))}
+        />
+      )}
+      <div className={isShop ? "flex-1 min-w-0" : undefined}>
+    <div className={search ? "border-b border-gray-100 bg-white px-4 py-1" : collection ? "bg-white px-4 pb-3 pt-4" : isShop ? "sticky top-16 z-30 -mx-4 px-4 py-2.5 bg-white/95 backdrop-blur-sm border-b border-neutral-200 md:top-24 lg:mx-0 lg:px-0" : "sticky top-16 z-30 border-b border-slate-200 bg-white/80 px-4 py-3 backdrop-blur-sm md:top-24"}>
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        {isShop ? (
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <p role="status" aria-live="polite" className="text-xs font-medium text-neutral-500 shrink-0 pr-1 tabular-nums">
+              {error ? 'Results unavailable' : loading || pendingText ? 'Loading products…' : `${result?.total || 0} products`}
+            </p>
+            <button
+              type="button"
+              aria-pressed={state.inStock}
+              onClick={() => navigate({ ...state, inStock: !state.inStock })}
+              className={`lg:hidden min-h-8 shrink-0 rounded-full border px-3 text-[11px] font-medium transition-colors ${state.inStock ? 'border-[#fc2779] text-[#fc2779]' : 'border-neutral-200 text-neutral-600'}`}
+            >
+              In stock
+            </button>
+            <button
+              type="button"
+              aria-pressed={state.onSale}
+              onClick={() => navigate({ ...state, onSale: !state.onSale })}
+              className={`lg:hidden min-h-8 shrink-0 rounded-full border px-3 text-[11px] font-medium transition-colors ${state.onSale ? 'border-[#fc2779] text-[#fc2779]' : 'border-neutral-200 text-neutral-600'}`}
+            >
+              On sale
+            </button>
+          </div>
+        ) : (
+          <p role="status" aria-live="polite" className={search ? "text-[13px] font-medium text-gray-500" : "text-xs font-semibold text-slate-500"}>{error ? 'Results unavailable' : loading || pendingText ? 'Loading products…' : idle ? '' : `${result?.total || 0} ${search ? 'results' : 'products'}`}</p>
+        )}
         {collection && <div className="flex items-center gap-2"><button type="button" aria-pressed={state.inStock} onClick={() => navigate({ ...state, inStock: !state.inStock })} className={`flex min-h-10 items-center gap-2 rounded-full border px-3 text-[10px] font-semibold ${state.inStock ? 'border-rose-400/25 bg-rose-50 text-rose-500' : 'border-slate-200 bg-slate-50 text-slate-500'}`}><span aria-hidden="true" className={`h-3.5 w-3.5 rounded-sm border ${state.inStock ? 'border-rose-500 bg-rose-500' : 'border-slate-300'}`} />In Stock Only</button><button type="button" aria-pressed={state.onSale} onClick={() => navigate({ ...state, onSale: !state.onSale })} className={`flex min-h-10 items-center gap-2 rounded-full border px-3 text-[10px] font-semibold ${state.onSale ? 'border-rose-400/25 bg-rose-50 text-rose-500' : 'border-slate-200 bg-slate-50 text-slate-500'}`}><span aria-hidden="true" className={`h-3.5 w-3.5 rounded-sm border ${state.onSale ? 'border-rose-500 bg-rose-500' : 'border-slate-300'}`} />On Sale</button></div>}
         <div className={collection ? "fixed bottom-0 left-0 right-0 z-[410] flex items-center border-t border-slate-100 bg-white pb-[env(safe-area-inset-bottom)]" : "flex items-center gap-2"}>
           <label className="sr-only" htmlFor="catalog-sort">Sort products</label>
-          <select id="catalog-sort" value={state.sort} onChange={event => navigate({ ...state, sort: event.target.value as CatalogState['sort'] })} className={collection ? "order-2 min-h-14 w-1/2 border-0 border-l border-slate-100 bg-white px-6 text-xs font-semibold text-slate-800" : search ? "min-h-11 max-w-40 border-0 bg-white px-1 text-[13px] text-gray-600" : "min-h-11 max-w-44 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700"}>
+          <select id="catalog-sort" value={state.sort} onChange={event => navigate({ ...state, sort: event.target.value as CatalogState['sort'] })} className={collection ? "order-2 min-h-14 w-1/2 border-0 border-l border-slate-100 bg-white px-6 text-xs font-semibold text-slate-800" : search ? "min-h-11 max-w-40 border-0 bg-white px-1 text-[13px] text-gray-600" : isShop ? "min-h-9 max-w-44 rounded-full border border-neutral-200 bg-white px-3 text-xs font-semibold text-slate-900" : "min-h-11 max-w-44 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700"}>
             {CATALOG_SORTS.filter(option => search || option.value !== 'relevance').map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
           <Dialog.Root open={filterOpen} onOpenChange={open => { if (open) { setDraft(state); setBrandSearch('') }; setFilterOpen(open) }}>
-            <Dialog.Trigger className={collection ? "order-1 flex min-h-14 w-1/2 items-center justify-center gap-2 text-xs font-semibold text-slate-800 hover:bg-slate-50" : search ? "flex min-h-11 items-center gap-1.5 px-1 text-[13px] font-medium text-gray-600" : "flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700"}><SlidersHorizontal className="h-4 w-4" />Filters{count ? ` (${count})` : ''}</Dialog.Trigger>
+            <Dialog.Trigger className={collection ? "order-1 flex min-h-14 w-1/2 items-center justify-center gap-2 text-xs font-semibold text-slate-800 hover:bg-slate-50" : search ? "flex min-h-11 items-center gap-1.5 px-1 text-[13px] font-medium text-gray-600" : isShop ? "lg:hidden flex min-h-9 items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 text-xs font-semibold text-slate-900 hover:border-[#fc2779]" : "flex min-h-11 items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm font-semibold text-slate-700"}><SlidersHorizontal className="h-3.5 w-3.5" />Filters{count ? ` (${count})` : ''}</Dialog.Trigger>
             <Dialog.Portal>
               <Dialog.Overlay className="fixed inset-0 z-[600] bg-black/40" />
               <Dialog.Content className="fixed bottom-0 left-0 right-0 z-[610] flex max-h-[85dvh] flex-col rounded-t-[2rem] bg-white shadow-xl sm:left-auto sm:top-0 sm:w-[420px] sm:max-h-none sm:rounded-none">
@@ -177,7 +230,7 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         <SearchLanding history={history} categories={result?.facets.categories || []} onClear={() => clearDiscoveryHistory('searches')} onSearch={term => { setText(term); rememberSearch(term); navigate({ ...state, q: term }) }} />
       </>       : (loading || pendingText) && !result ? <div role="status" className="flex items-center justify-center gap-2 px-4 py-16 text-slate-600"><Loader2 className="h-5 w-5 animate-spin" />Loading products…</div>
       : result?.total === 0 ? <div className="px-4 py-12"><div className="text-center"><h2 className="text-lg font-semibold">No matches found</h2><p className="mt-2 text-sm text-slate-600">Try a product name, brand or shade, or remove a filter.</p>{count > 0 && <button className="mt-4 min-h-11 rounded-xl border border-slate-200 px-4 text-sm font-semibold" onClick={() => navigate(clearFilters(state))}>Clear filters</button>}</div>{(result.fallbackProducts?.length || 0) > 0 && <div className="mx-auto mt-10 max-w-6xl"><h3 className="mb-4 text-sm font-bold uppercase tracking-wider text-slate-500">Popular in store right now</h3><div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">{result.fallbackProducts!.map(product => <ProductCard key={product.id} product={product} catalogSales={result.sales} userTier={result.userTier} />)}</div></div>}</div>
-      : <div className={search || collection ? "w-full py-0" : presentation === 'editorial' ? "py-4" : "container mx-auto px-4 py-8"} onClickCapture={event => {
+      : <div className={search || collection ? "w-full py-0" : isShop ? "pt-6" : presentation === 'editorial' ? "py-4" : "container mx-auto px-4 py-8"} onClickCapture={event => {
         const anchor = (event.target as HTMLElement).closest('a[href^="/products/"]')
         if (!anchor) return
         const product = result?.products.find(p => '/products/' + p.id === anchor.getAttribute('href'))
@@ -185,7 +238,10 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         if (state.q) rememberSearch(state.q)
         if (product) { rememberViewedProduct(product); discoveryEvent('product', { query: state.q, product_id: product.id }) }
       }}>
-        <div className={`grid grid-cols-2 ${presentation === 'fun-size' ? 'gap-0' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection ? 'gap-0' : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : presentation === 'fun-size' ? '' : 'gap-4 md:gap-8'}`}>{result?.products.map((product, index) => <ProductCard key={product.id} product={product} priority={index < 4} catalogSales={result.sales} userTier={result.userTier ?? contextUserTier} />)}</div>
+        <div className={`grid grid-cols-2 ${presentation === 'fun-size' ? 'gap-0' : isShop ? 'md:grid-cols-3 xl:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-8' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection || isShop ? (isShop ? '' : 'gap-0') : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : presentation === 'fun-size' ? '' : 'gap-4 md:gap-8'}`}>{result?.products.map((product, index) => <ProductCard key={product.id} product={product} priority={index < 4} catalogSales={result.sales} userTier={result.userTier ?? contextUserTier} />)}</div>
       </div>}
+      </div>
+    </div>
+    {isShop && <ShopBackToTop sentinelRef={shopSentinel} />}
   </section>
 }

@@ -56,9 +56,6 @@ async function renderProfile() {
       />
     )
   })
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(350)
-  })
 }
 
 it('opens an animated accessible sign-out dialog, stays signed in on cancel, and signs out on confirmation', async () => {
@@ -85,4 +82,17 @@ it('opens an animated accessible sign-out dialog, stays signed in on cancel, and
   expect(mocks.signOut).toHaveBeenCalledOnce()
   expect(mocks.push).toHaveBeenCalledWith('/login')
   expect(mocks.refresh).toHaveBeenCalledOnce()
+})
+
+it('shows an inline error inside the sign-out dialog when signOut fails', async () => {
+  mocks.signOut.mockResolvedValueOnce({ error: new Error('Network error') })
+  await renderProfile()
+  const trigger = [...container.querySelectorAll('button')].find(b => b.textContent?.includes('Sign Out'))!
+  await act(async () => trigger.click())
+
+  const confirmDialog = document.body.querySelector('[role="dialog"][data-state="open"]')!
+  const confirmBtn = [...confirmDialog.querySelectorAll('button')].find(b => b.textContent?.trim() === 'Sign Out')!
+  await act(async () => { confirmBtn.click(); await Promise.resolve() })
+
+  expect(document.body.textContent).toContain('Could not sign out. Please try again.')
 })
