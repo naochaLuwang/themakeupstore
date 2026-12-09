@@ -23,12 +23,19 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
   const state = readCatalogState(new URLSearchParams(params.toString()), search)
   const stateJson = JSON.stringify(state), scopeJson = JSON.stringify(scope)
   const serverIdle = isIdleSearchState(state, search)
-  const key = (serverIdle ? 'idle' : contextUserTier || 'anon') + ':' + pathname + '?' + catalogParams(state, search) + ':' + scopeJson
+  const routeKey = pathname + '?' + catalogParams(state, search) + ':' + scopeJson
+  const effectiveTier = contextUserTier ?? initialResult?.userTier ?? null
+  const key = (serverIdle ? 'idle' : effectiveTier || 'anon') + ':' + routeKey
   const [text, setText] = useState(state.q)
   // The server result belongs to the key it arrived with; later key changes must not reuse it.
   const seed = useRef({ key, result: initialResult })
-  const backgroundRefresh = useRef(false), touched = useRef(0)
-  const [result, setResult] = useState<CatalogResult | null>(() => cache.get(key)?.data || initialResult || null)
+  const backgroundRefresh = useRef(false), touched = useRef(0), lastRouteRef = useRef(routeKey), hydratedTierRef = useRef(effectiveTier)
+  const [result, setResult] = useState<CatalogResult | null>(() => {
+    const hit = cache.get(key)
+    return (hit && hit.expires > Date.now() ? hit.data : null) || initialResult || null
+  })
+  const resultRef = useRef<CatalogResult | null>(result)
+  resultRef.current = result
   const [loading, setLoading] = useState(!initialResult && !cache.get(key)), [error, setError] = useState(''), [reload, setReload] = useState(0)
   const [filterOpen, setFilterOpen] = useState(false), [draft, setDraft] = useState(state), [brandSearch, setBrandSearch] = useState('')
   const [history, setHistory] = useState<ReturnType<typeof readDiscoveryHistory>>({ searches: [], products: [] })
@@ -73,9 +80,17 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
     const currentState = JSON.parse(stateJson) as CatalogState
     const currentScope = JSON.parse(scopeJson) as CatalogScope
     const background = backgroundRefresh.current
+    backgroundRefresh.current = false
+    const sameRoute = lastRouteRef.current === routeKey
+    lastRouteRef.current = routeKey
+    const tierChanged = hydratedTierRef.current !== effectiveTier
+    hydratedTierRef.current = effectiveTier
     if (seed.current.result !== initialResult) seed.current = { key, result: initialResult }
     const restorePosition = () => {
-      if (restore.current) requestAnimationFrame(() => { if (current) restoreBrowseScroll(pathname + location.search) })
+      if (restore.current && !background) {
+        restore.current = false
+        requestAnimationFrame(() => { if (current) restoreBrowseScroll(pathname + location.search) })
+      }
     }
     const seeded = seed.current.key === key && seed.current.result
     const cached = cache.get(key) || (seeded ? { data: seed.current.result!, expires: Math.min(seed.current.result!.validUntil, Date.now() + 30_000) } : undefined)
@@ -85,11 +100,12 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
       setResult(cached.data); setLoading(false); restorePosition()
       timer = setTimeout(() => { backgroundRefresh.current = true; setReload(n => n + 1) }, Math.max(1000, cached.expires - Date.now()))
     } else {
-      // Stale results stay on screen during a silent refresh; the spinner only replaces a missing result.
-      if (cached) { setResult(cached.data); setLoading(false) } else { setResult(null); setLoading(true) }
-      void load()
+      // Stale results or tier-hydration switches keep visible products on screen during silent refresh.
+      const keepVisible = (background && cached?.data) || (sameRoute && tierChanged ? resultRef.current : null)
+      if (keepVisible) { setResult(keepVisible); setLoading(false) } else { setResult(null); setLoading(true) }
+      void load(Boolean(keepVisible))
     }
-    async function load() {
+    async function load(silent = background) {
       try {
         const requestParams = catalogParams(currentState, search)
         requestParams.set('mode', search ? 'search' : 'browse')
@@ -104,17 +120,17 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         cache.set(key, { data, expires: Math.min(Date.now() + 30_000, data.validUntil) })
         touched.current = Date.now()
         setResult(data); setLoading(false); restorePosition()
-        if (!background) discoveryEvent('results', { query: currentState.q, total: data.total })
+        if (!silent) discoveryEvent('results', { query: currentState.q, total: data.total })
         timer = setTimeout(() => { backgroundRefresh.current = true; setReload(n => n + 1) }, Math.max(1000, data.validUntil - Date.now()))
       } catch {
         if (!current || controller.signal.aborted) return
         // A failed silent refresh keeps the visible results and retries later.
-        if (background && cached) { setLoading(false); timer = setTimeout(() => { backgroundRefresh.current = true; setReload(n => n + 1) }, 30_000); return }
+        if ((silent && (cached || resultRef.current))) { setLoading(false); timer = setTimeout(() => { backgroundRefresh.current = true; setReload(n => n + 1) }, 30_000); return }
         setResult(null); setLoading(false); setError('Products could not be loaded. Check your connection and retry.')
       }
     }
     return () => { current = false; controller.abort(); if (timer) clearTimeout(timer) }
-  }, [key, stateJson, scopeJson, search, pathname, reload, initialResult])
+  }, [key, effectiveTier, routeKey, stateJson, scopeJson, search, pathname, reload, initialResult])
   const updateFilter = (name: 'brands' | 'categories', value: string) => setDraft(previous => ({ ...previous,
     [name]: previous[name].includes(value) ? previous[name].filter(v => v !== value) : [...previous[name], value] }))
   function submit() {

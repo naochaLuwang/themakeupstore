@@ -159,3 +159,18 @@ it('hides AI Chat from search by default and opens it when feature flag is enabl
   await act(async () => (emptyAiBtn as HTMLButtonElement).click())
   expect(mocks.openBeautyAdvisor).toHaveBeenLastCalledWith('retinoid serum')
 })
+it('preserves scroll position during background refreshes on collection pages like /exclusive/[slug]', async () => {
+  window.history.replaceState(null, '', '/exclusive/cosrx')
+  sessionStorage.setItem('tms:scroll:/exclusive/cosrx', '120')
+  const seededResult = {
+    ...data(),
+    validUntil: Date.now() + 60_000,
+    userTier: null,
+  } as unknown as Parameters<typeof CatalogBrowser>[0]['initialResult']
+  await act(async () => root.render(<CatalogBrowser title="COSRX" presentation="collection" scope={{ category: 'cosrx' }} initialResult={seededResult} />))
+  await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+
+  host.scrollTop = 940
+  await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
+  expect(host.scrollTop).toBe(940)
+})

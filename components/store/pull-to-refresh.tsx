@@ -5,8 +5,25 @@ import { useRouter } from "next/navigation"
 import { RefreshCw } from "lucide-react"
 import { hapticLight } from "@/lib/haptics"
 
-const THRESHOLD = 68
+const DEADZONE = 28
+const THRESHOLD = 76
 const MAX_PULL = 104
+
+function getRootScrollTop(): number {
+  if (typeof document === "undefined") return 0
+  const scroller = document.getElementById("app-scroller")
+  return scroller ? scroller.scrollTop : window.scrollY
+}
+
+function hasScrolledAncestor(target: HTMLElement): boolean {
+  let node: HTMLElement | null = target
+  while (node && node !== document.body && node !== document.documentElement) {
+    if (node.id === "app-scroller") return node.scrollTop > 0
+    if (node.scrollTop > 0) return true
+    node = node.parentElement
+  }
+  return getRootScrollTop() > 0
+}
 
 export function PullToRefresh() {
   const router = useRouter()
@@ -18,10 +35,15 @@ export function PullToRefresh() {
 
   useEffect(() => {
     const canStartPull = (target: EventTarget | null) => {
-      if (refreshing || window.scrollY > 2) return false
+      if (refreshing) return false
+      if (typeof window.matchMedia === "function" && window.matchMedia("(min-width: 768px)").matches) {
+        return false
+      }
+      if (getRootScrollTop() > 0) return false
       const el = target instanceof HTMLElement ? target : null
       if (!el) return false
       if (el.closest('[role="dialog"], input, textarea, select, [data-no-ptr]')) return false
+      if (hasScrolledAncestor(el)) return false
       return true
     }
 
@@ -38,18 +60,26 @@ export function PullToRefresh() {
 
     const onTouchMove = (e: TouchEvent) => {
       if (!startRef.current || e.touches.length !== 1 || refreshing) return
+      if (getRootScrollTop() > 0) {
+        startRef.current = null
+        pullingRef.current = false
+        setPullDistance(0)
+        return
+      }
+
       const dx = e.touches[0].clientX - startRef.current.x
       const dy = e.touches[0].clientY - startRef.current.y
 
       if (!pullingRef.current) {
-        if (dy <= 6 || Math.abs(dx) * 1.3 > dy || window.scrollY > 2) {
-          if (Math.abs(dx) > 12 || dy < -6) startRef.current = null
+        if (dy < 0 || Math.abs(dx) > Math.max(12, dy * 0.7)) {
+          startRef.current = null
           return
         }
+        if (dy <= DEADZONE) return
         pullingRef.current = true
       }
 
-      const damped = Math.min(MAX_PULL, Math.round(dy * 0.45))
+      const damped = Math.min(MAX_PULL, Math.round((dy - DEADZONE) * 0.42))
       if (damped > 0) {
         setPullDistance(damped)
         if (damped >= THRESHOLD && !crossedThresholdRef.current) {
@@ -58,6 +88,8 @@ export function PullToRefresh() {
         } else if (damped < THRESHOLD && crossedThresholdRef.current) {
           crossedThresholdRef.current = false
         }
+      } else {
+        setPullDistance(0)
       }
     }
 
