@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { createClient } from "@/utils/supabase/client"
+import { saveAdminLegalSetting } from "@/app/actions/admin-ops"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
@@ -14,7 +14,6 @@ interface LegalFormProps {
 }
 
 export function LegalForm({ settingKey, title, initialContent }: LegalFormProps) {
-    const supabase = createClient()
     const [loading, setLoading] = useState(false)
     const [content, setContent] = useState(initialContent)
 
@@ -22,16 +21,10 @@ export function LegalForm({ settingKey, title, initialContent }: LegalFormProps)
         e.preventDefault()
         setLoading(true)
 
-        const { error } = await supabase
-            .from("site_settings")
-            .upsert({
-                key: settingKey,
-                content: content,
-                updated_at: new Date().toISOString()
-            }, { onConflict: 'key' })
+        const res = await saveAdminLegalSetting(settingKey, content)
 
-        if (error) {
-            toast.error(`Failed to update ${title}`)
+        if (!res.ok) {
+            toast.error(res.error || `Failed to update ${title}`)
         } else {
             toast.success(`${title} updated successfully`)
         }

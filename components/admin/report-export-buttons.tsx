@@ -4,54 +4,70 @@ import { FileSpreadsheet, FileText } from "lucide-react"
 import * as XLSX from "xlsx"
 import jsPDF from "jspdf"
 import autoTable from "jspdf-autotable"
+import { formatIstShortDate, safeSpreadsheetCell, toIstDateStr } from "@/lib/admin-reports"
 
-export function ReportExportButtons({ data, type = "velocity" }: { data: any[], type?: "velocity" | "revenue" }) {
+interface ExportReportRow {
+    created_at?: string
+    profiles?: { full_name?: string | null } | Array<{ full_name?: string | null }> | null
+    status?: string | null
+    payment_status?: string | null
+    total?: number | null
+    name?: string
+    currentStock?: number
+    unitsSold?: number
+}
+
+export function ReportExportButtons({ data, type = "velocity" }: { data: ExportReportRow[], type?: "velocity" | "revenue" }) {
 
     const exportExcel = () => {
         const reportData = type === "revenue"
             ? data.map(o => {
                 const profile = Array.isArray(o.profiles) ? o.profiles[0] : o.profiles;
                 return {
-                    "Date": new Date(o.created_at).toLocaleDateString(),
-                    "Customer": profile?.full_name || "Guest User",
-                    "Order Status": o.status,
-                    "Payment Status": o.payment_status, // Add this
+                    "Date (IST)": formatIstShortDate(o.created_at || ""),
+                    "Customer": safeSpreadsheetCell(profile?.full_name || "Guest User"),
+                    "Order Status": safeSpreadsheetCell(o.status),
+                    "Payment Status": safeSpreadsheetCell(o.payment_status),
                     "Total Amount": Number(o.total || 0)
                 }
             })
             : data.map(item => ({
-                "Product": item.name,
-                "Current Stock": item.currentStock,
-                "Units Sold": item.unitsSold,
-                "Status": item.unitsSold > item.currentStock ? "Refill" : "Stable"
+                "Product": safeSpreadsheetCell(item.name),
+                "Current Stock": Number(item.currentStock ?? 0),
+                "Units Sold": Number(item.unitsSold ?? 0),
+                "Status": (item.unitsSold ?? 0) > (item.currentStock ?? 0) ? "Refill" : "Stable"
             }));
 
         const worksheet = XLSX.utils.json_to_sheet(reportData);
         const workbook = XLSX.utils.book_new();
         XLSX.utils.book_append_sheet(workbook, worksheet, "Report Data");
-        XLSX.writeFile(workbook, `${type}-audit-${new Date().toISOString().split('T')[0]}.xlsx`);
+        XLSX.writeFile(workbook, `${type}-audit-${toIstDateStr(Date.now())}.xlsx`);
     }
 
     const exportPDF = () => {
         const doc = new jsPDF();
         doc.setFontSize(14);
-        doc.text(`${type.toUpperCase()} AUDIT`, 14, 15);
+        doc.text(`${type.toUpperCase()} AUDIT (IST)`, 14, 15);
 
         const headers = type === "revenue"
-            ? [['Date', 'Customer', 'Status', 'Total']]
+            ? [['Date (IST)', 'Customer', 'Status', 'Total']]
             : [['Product', 'Stock', 'Sold', 'Status']];
 
         const body = type === "revenue"
             ? data.map(o => {
                 const profile = Array.isArray(o.profiles) ? o.profiles[0] : o.profiles;
                 return [
-                    new Date(o.created_at).toLocaleDateString(),
+                    formatIstShortDate(o.created_at || ""),
                     profile?.full_name || "Guest",
-                    o.status,
-                    `Rs. ${o.total}`
+                    o.status || "",
+                    `Rs. ${Number(o.total || 0)}`
                 ]
             })
-            : data.map(i => [i.name, i.currentStock, i.unitsSold, i.unitsSold > i.currentStock ? "Refill" : "Stable"]);
+            : data.map(i => {
+                const stock = Number(i.currentStock ?? 0);
+                const sold = Number(i.unitsSold ?? 0);
+                return [i.name || "", stock, sold, sold > stock ? "Refill" : "Stable"];
+            });
 
         autoTable(doc, {
             startY: 25,

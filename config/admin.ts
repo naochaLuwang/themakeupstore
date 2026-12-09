@@ -36,6 +36,7 @@ import {
     LayoutGrid,
     Calculator,
     HelpCircle,
+    Smartphone,
 } from "lucide-react"
 import type { SidebarGroup, SidebarItem } from "@/lib/admin-sidebar-utils"
 
@@ -83,6 +84,7 @@ const navGroups: SidebarGroup[] = [
         label: "Promotions & App",
         items: [
             { title: "Promos", href: "/admin/promos", icon: Tag, quickCreateHref: "/admin/promos/new", quickCreateLabel: "New Promo", keywords: ["coupon", "welcome", "discount"] },
+            { title: "Welcome & Devices", href: "/admin/welcome-promos", icon: Smartphone, keywords: ["personal", "device", "app signup", "referral", "abuse"] },
             { title: "Flash Sales", href: "/admin/flash-sales", icon: Clock, quickCreateHref: "/admin/flash-sales/new", quickCreateLabel: "New Flash Sale", keywords: ["early access", "deals"] },
             { title: "Buy X Get Y", href: "/admin/bxgy", icon: Percent, keywords: ["bogo", "offer"] },
             { title: "Free Gifts", href: "/admin/free-gifts", icon: Gift },

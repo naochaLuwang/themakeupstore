@@ -1,9 +1,12 @@
-import { createClient } from "@/utils/supabase/server"
+import { requireAdmin } from "@/lib/admin"
+import { readCatalogPages } from "@/lib/catalog-pages"
+import { formatIstShortDate } from "@/lib/admin-reports"
 import { Plus, Edit3, Ticket, Search, UserCheck, Sparkles, TrendingUp, Tag } from "lucide-react"
 import { PromoStatusToggle, DeletePromoButton } from "@/components/admin/PromoControls"
 import Link from "next/link"
 
 type PromoScope = "campaigns" | "personal" | "all"
+const PROMO_PAGE_SIZE = 50
 
 function promoLifecycle(promo: {
     is_active: boolean
@@ -23,19 +26,21 @@ function promoLifecycle(promo: {
 export default async function AdminPromosPage({
     searchParams,
 }: {
-    searchParams: Promise<{ scope?: string; q?: string }>
+    searchParams: Promise<{ scope?: string; q?: string; page?: string }>
 }) {
     const params = await searchParams
     const scope: PromoScope = params.scope === "personal" || params.scope === "all" ? params.scope : "campaigns"
     const q = (params.q || "").trim().slice(0, 80)
+    const rawPage = Math.floor(Number(params.page || 1))
+    const page = Number.isFinite(rawPage) && rawPage >= 1 ? rawPage : 1
 
-    const supabase = await createClient()
+    const { supabase } = await requireAdmin()
 
     let promosQuery = supabase
         .from("promo_codes")
-        .select("id, code, apply_to, discount_type, discount_value, min_order_amount, used_count, usage_limit, starts_at, expires_at, is_active, assigned_user_id")
+        .select("id, code, apply_to, discount_type, discount_value, min_order_amount, used_count, usage_limit, starts_at, expires_at, is_active, assigned_user_id", { count: "exact" })
         .order("created_at", { ascending: false })
-        .limit(500)
+        .order("id", { ascending: false })
 
     if (scope === "campaigns") {
         promosQuery = promosQuery.is("assigned_user_id", null)
@@ -46,25 +51,36 @@ export default async function AdminPromosPage({
         promosQuery = promosQuery.ilike("code", `%${q}%`)
     }
 
-    const [promosRes, campaignCountRes, personalCountRes, promoOrdersRes] = await Promise.all([
-        promosQuery,
+    const from = (page - 1) * PROMO_PAGE_SIZE
+    const to = from + PROMO_PAGE_SIZE - 1
+
+    const [promosRes, campaignCountRes, personalCountRes, promoOrders] = await Promise.all([
+        promosQuery.range(from, to),
         supabase.from("promo_codes").select("id", { count: "exact", head: true }).is("assigned_user_id", null),
         supabase.from("promo_codes").select("id", { count: "exact", head: true }).not("assigned_user_id", "is", null),
-        supabase
-            .from("orders")
-            .select("promo_code, promo_discount_amount, total")
-            .not("promo_code", "is", null)
-            .neq("status", "cancelled"),
+        readCatalogPages<{ promo_code: string | null; promo_discount_amount: number | null; total: number | null }>(
+            (rangeFrom, rangeTo) =>
+                supabase
+                    .from("orders")
+                    .select("promo_code, promo_discount_amount, total")
+                    .not("promo_code", "is", null)
+                    .neq("status", "cancelled")
+                    .order("id", { ascending: true })
+                    .range(rangeFrom, rangeTo),
+            1000
+        ),
     ])
 
     const promos = promosRes.data || []
+    const scopedTotalCount = promosRes.count ?? promos.length
+    const totalPages = Math.max(1, Math.ceil(scopedTotalCount / PROMO_PAGE_SIZE))
     const campaignCount = campaignCountRes.count ?? 0
     const personalCount = personalCountRes.count ?? 0
 
     const statsByCode = new Map<string, { orders: number; discount: number; revenue: number }>()
     let totalPromoRevenue = 0
     let totalPromoOrders = 0
-    for (const order of promoOrdersRes.data || []) {
+    for (const order of promoOrders) {
         const code = String(order.promo_code || "").toUpperCase()
         if (!code) continue
         const existing = statsByCode.get(code) || { orders: 0, discount: 0, revenue: 0 }
@@ -78,10 +94,11 @@ export default async function AdminPromosPage({
         totalPromoRevenue += total
     }
 
-    const scopeHref = (nextScope: PromoScope) => {
+    const scopeHref = (nextScope: PromoScope, nextPage = 1) => {
         const sp = new URLSearchParams()
         if (nextScope !== "campaigns") sp.set("scope", nextScope)
         if (q) sp.set("q", q)
+        if (nextPage > 1) sp.set("page", String(nextPage))
         const qs = sp.toString()
         return qs ? `/admin/promos?${qs}` : "/admin/promos"
     }
@@ -93,9 +110,14 @@ export default async function AdminPromosPage({
                     <h1 className="text-slate-900 text-2xl font-black tracking-tight">Promo Management</h1>
                     <p className="text-sm text-slate-500">Campaign coupons, personal welcome codes, and conversion impact.</p>
                 </div>
-                <Link href="/admin/promos/new" className="rounded-xl h-11 px-5 bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 inline-flex items-center gap-2 shrink-0">
-                    <Plus className="w-4 h-4 stroke-[1.5]" /> New Rule
-                </Link>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Link href="/admin/welcome-promos" className="rounded-xl h-11 px-4 border border-slate-200 bg-white text-slate-700 text-sm font-semibold hover:bg-slate-50 inline-flex items-center gap-2">
+                        <UserCheck className="w-4 h-4 text-pink-500 stroke-[1.5]" /> Welcome &amp; Devices
+                    </Link>
+                    <Link href="/admin/promos/new" className="rounded-xl h-11 px-5 bg-slate-900 text-white text-sm font-semibold hover:bg-slate-800 inline-flex items-center gap-2">
+                        <Plus className="w-4 h-4 stroke-[1.5]" /> New Rule
+                    </Link>
+                </div>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -173,6 +195,17 @@ export default async function AdminPromosPage({
                 </form>
             </div>
 
+            {scope === "personal" && (
+                <div className="rounded-2xl border border-pink-100 bg-pink-50/60 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-xs text-slate-700">
+                        Want full IST date filters, device IDs, OS/model info, and duplicate-device blocks?
+                    </p>
+                    <Link href="/admin/welcome-promos" className="text-xs font-bold text-[#fc2779] hover:underline">
+                        Open Welcome &amp; Device Tracker →
+                    </Link>
+                </div>
+            )}
+
             <div className="rounded-2xl border bg-white overflow-x-auto shadow-sm min-w-0 max-w-full">
                 <table className="w-full">
                     <thead className="bg-slate-50/50">
@@ -219,8 +252,8 @@ export default async function AdminPromosPage({
                                         <td className="py-4 px-6 space-y-1 text-sm tabular-nums">
                                             <div className="text-slate-600">{promo.used_count} / {promo.usage_limit || "∞"} used</div>
                                             <div className="text-slate-500 text-xs">
-                                                {promo.starts_at ? new Date(promo.starts_at).toLocaleDateString("en-IN") : "Active now"}
-                                                {promo.expires_at ? ` — ${new Date(promo.expires_at).toLocaleDateString("en-IN")}` : ""}
+                                                {promo.starts_at ? formatIstShortDate(promo.starts_at) : "Active now"}
+                                                {promo.expires_at ? ` — ${formatIstShortDate(promo.expires_at)}` : ""}
                                             </div>
                                         </td>
                                         <td className="py-4 px-6 tabular-nums">
@@ -259,6 +292,33 @@ export default async function AdminPromosPage({
                         )}
                     </tbody>
                 </table>
+                {totalPages > 1 && (
+                    <div className="border-t border-slate-100 px-6 py-3 flex items-center justify-between text-xs text-slate-600">
+                        <span className="tabular-nums">
+                            Page {page} of {totalPages} ({scopedTotalCount} total)
+                        </span>
+                        <div className="flex items-center gap-2">
+                            {page > 1 ? (
+                                <Link href={scopeHref(scope, page - 1)} className="rounded-lg h-9 px-3 border border-slate-200 bg-white font-semibold inline-flex items-center hover:bg-slate-50">
+                                    Previous
+                                </Link>
+                            ) : (
+                                <span className="rounded-lg h-9 px-3 border border-slate-100 bg-slate-50 text-slate-400 font-semibold inline-flex items-center">
+                                    Previous
+                                </span>
+                            )}
+                            {page < totalPages ? (
+                                <Link href={scopeHref(scope, page + 1)} className="rounded-lg h-9 px-3 border border-slate-200 bg-white font-semibold inline-flex items-center hover:bg-slate-50">
+                                    Next
+                                </Link>
+                            ) : (
+                                <span className="rounded-lg h-9 px-3 border border-slate-100 bg-slate-50 text-slate-400 font-semibold inline-flex items-center">
+                                    Next
+                                </span>
+                            )}
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     )

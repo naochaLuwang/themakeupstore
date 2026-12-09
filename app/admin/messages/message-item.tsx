@@ -1,31 +1,35 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { createClient } from "@/utils/supabase/client"
+import { useState } from "react"
+import { setAdminMessageStatus } from "@/app/actions/admin-ops"
+import { formatIstShortDate } from "@/lib/admin-reports"
 import { Clock, User as UserIcon, CheckCircle2, Circle, Reply } from "lucide-react"
 import { toast } from "sonner"
 
-export function MessageItem({ msg }: { msg: any }) {
-    const supabase = createClient()
+export interface AdminMessageRecord {
+    id: string
+    name: string
+    email: string
+    subject: string
+    message: string
+    status: string
+    created_at: string
+}
+
+export function MessageItem({ msg }: { msg: AdminMessageRecord }) {
     const [status, setStatus] = useState(msg.status)
     const [loading, setLoading] = useState(false)
-    const [mounted, setMounted] = useState(false)
-
-    useEffect(() => {
-        setMounted(true)
-    }, [])
 
     const toggleStatus = async () => {
         setLoading(true)
         const newStatus = status === 'unread' ? 'read' : 'unread'
-        const { error } = await supabase
-            .from('contact_messages')
-            .update({ status: newStatus })
-            .eq('id', msg.id)
+        const res = await setAdminMessageStatus(msg.id, newStatus)
 
-        if (!error) {
+        if (res.ok) {
             setStatus(newStatus)
             toast.success(`Message marked as ${newStatus}`)
+        } else {
+            toast.error(res.error || "Could not update message status")
         }
         setLoading(false)
     }
@@ -54,7 +58,7 @@ export function MessageItem({ msg }: { msg: any }) {
                 <div className="flex items-center gap-3">
                     <div className="flex items-center gap-2 text-xs font-semibold text-slate-400 mr-2">
                         <Clock className="w-4 h-4 stroke-[1.5]" />
-                        {mounted ? new Date(msg.created_at).toLocaleDateString() : '---'}
+                        {formatIstShortDate(msg.created_at)}
                     </div>
 
                     {/* NEW QUICK REPLY BUTTON */}

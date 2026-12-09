@@ -1,3 +1,4 @@
+import Link from "next/link"
 import { getGrowthAdminReport } from "@/app/actions/growth-rewards"
 import { StoreQrPoster } from "@/components/admin/store-qr-poster"
 import { GrowthSettingsForm } from "./settings-form"
@@ -8,11 +9,19 @@ export default async function AdminGrowthPage() {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-1 print:hidden">
-        <h1 className="text-2xl font-black tracking-tight text-slate-900">Invite &amp; App QR</h1>
-        <p className="text-sm text-slate-500">
-          Manage Invite &amp; Earn referrals and print your counter QR poster for ₹{settings.welcome_discount_amount} off app signups
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4 print:hidden">
+        <div className="space-y-1">
+          <h1 className="text-2xl font-black tracking-tight text-slate-900">Invite &amp; App QR</h1>
+          <p className="text-sm text-slate-500">
+            Manage Invite &amp; Earn referrals and print your counter QR poster for ₹{settings.welcome_discount_amount} off app signups
+          </p>
+        </div>
+        <Link
+          href="/admin/welcome-promos"
+          className="rounded-xl h-10 px-4 border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 inline-flex items-center"
+        >
+          Welcome &amp; Device Tracker →
+        </Link>
       </div>
 
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4 print:hidden">

@@ -37,20 +37,45 @@ export function GrowthClaimSync({ userId }: { userId: string | null }) {
     async function syncGrowth() {
       const isNativeApp = Capacitor.isNativePlatform()
       let deviceId: string | null = null
+      let devicePlatform: string | null = isNativeApp ? Capacitor.getPlatform() : "web"
+      let deviceModel: string | null = null
+      let deviceOs: string | null = null
+
       if (isNativeApp) {
         try {
           const { Device } = await import("@capacitor/device")
-          const info = await Device.getId()
-          deviceId = info?.identifier || null
+          const [idRes, infoRes] = await Promise.all([
+            Device.getId().catch(() => null),
+            Device.getInfo().catch(() => null),
+          ])
+          deviceId = idRes?.identifier || null
+          if (infoRes?.platform === "ios" || infoRes?.platform === "android") {
+            devicePlatform = infoRes.platform
+          }
+          const mfg = (infoRes?.manufacturer || "").trim()
+          const model = (infoRes?.model || "").trim()
+          deviceModel = mfg && model && !model.toLowerCase().startsWith(mfg.toLowerCase())
+            ? `${mfg} ${model}`
+            : model || mfg || null
+          deviceOs = [infoRes?.operatingSystem, infoRes?.osVersion].filter(Boolean).join(" ") || null
         } catch {
           deviceId = null
         }
+      } else if (typeof navigator !== "undefined") {
+        const ua = navigator.userAgent || ""
+        if (/iPhone|iPad|iPod/i.test(ua)) deviceOs = "iOS Web"
+        else if (/Android/i.test(ua)) deviceOs = "Android Web"
+        else if (/Mac OS X|Macintosh/i.test(ua)) deviceOs = "macOS Web"
+        else if (/Windows/i.test(ua)) deviceOs = "Windows Web"
       }
 
       const res = await claimGrowthWelcomeAndReferral({
         referralCode: pendingReferral,
         isNativeApp,
         deviceId,
+        devicePlatform,
+        deviceModel,
+        deviceOs,
       })
 
       if (cancelled || !res.ok) return

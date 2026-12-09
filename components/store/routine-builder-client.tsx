@@ -205,11 +205,10 @@ export function RoutineBuilderClient({
                         setSkinType(item)
                         resetSwaps()
                       }}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                        active
-                          ? "bg-slate-950 text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${active
+                        ? "bg-slate-950 text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        }`}
                     >
                       {item}
                     </button>
@@ -233,11 +232,10 @@ export function RoutineBuilderClient({
                         setConcern(item)
                         resetSwaps()
                       }}
-                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                        active
-                          ? "bg-[#fc2779] text-white"
-                          : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                      }`}
+                      className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors ${active
+                        ? "bg-[#fc2779] text-white"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        }`}
                     >
                       {item}
                     </button>
@@ -261,11 +259,10 @@ export function RoutineBuilderClient({
                         setBudget(tier.id)
                         resetSwaps()
                       }}
-                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${
-                        active
-                          ? "border-[#fc2779] bg-pink-50/80 text-slate-950"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
-                      }`}
+                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${active
+                        ? "border-[#fc2779] bg-pink-50/80 text-slate-950"
+                        : "border-slate-200 bg-white text-slate-700 hover:border-slate-300"
+                        }`}
                     >
                       <span className="block text-xs font-bold">{tier.label}</span>
                       <span className="block text-[10px] text-slate-500">{tier.sublabel}</span>

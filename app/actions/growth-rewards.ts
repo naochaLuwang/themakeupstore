@@ -41,6 +41,9 @@ export async function claimGrowthWelcomeAndReferral(input: {
   referralCode?: string | null
   isNativeApp?: boolean
   deviceId?: string | null
+  devicePlatform?: string | null
+  deviceModel?: string | null
+  deviceOs?: string | null
 }) {
   const auth = await createClient()
   const { data: { user } } = await auth.auth.getUser()
@@ -89,14 +92,51 @@ export async function claimGrowthWelcomeAndReferral(input: {
 
   if (source && !existingVoucherRes.data && eligibleNew && settings.welcome_discount_amount > 0) {
     const cleanDeviceId = (input.deviceId || "").trim().slice(0, 128) || null
+    const rawPlatform = (input.devicePlatform || "").trim().toLowerCase()
+    const cleanPlatform =
+      rawPlatform === "android" || rawPlatform === "ios" || rawPlatform === "web"
+        ? rawPlatform
+        : input.isNativeApp
+        ? null
+        : "web"
+    const cleanModel = (input.deviceModel || "").trim().slice(0, 100) || null
+    const cleanOs = (input.deviceOs || "").trim().slice(0, 64) || null
+
     let deviceAlreadyUsed = false
     if (cleanDeviceId) {
       const { data: deviceVoucher } = await db
         .from("welcome_vouchers")
-        .select("id")
+        .select("id, user_id")
         .eq("device_id", cleanDeviceId)
         .maybeSingle()
-      if (deviceVoucher) deviceAlreadyUsed = true
+      if (deviceVoucher && deviceVoucher.user_id !== user.id) {
+        deviceAlreadyUsed = true
+        try {
+          const sinceIso = new Date(Date.now() - 86_400_000).toISOString()
+          const { count: recentAttemptCount } = await db
+            .from("welcome_device_attempts")
+            .select("id", { count: "exact", head: true })
+            .eq("user_id", user.id)
+            .eq("device_id", cleanDeviceId)
+            .gte("created_at", sinceIso)
+
+          if ((recentAttemptCount ?? 0) === 0) {
+            await db.from("welcome_device_attempts").insert({
+              user_id: user.id,
+              device_id: cleanDeviceId,
+              device_platform: cleanPlatform,
+              device_model: cleanModel,
+              device_os: cleanOs,
+              source,
+              existing_voucher_id: deviceVoucher.id,
+              existing_user_id: deviceVoucher.user_id,
+              outcome: "blocked_duplicate_device",
+            })
+          }
+        } catch {
+          // Optional audit table if migration has not run yet
+        }
+      }
     }
 
     if (!deviceAlreadyUsed) {
@@ -130,13 +170,23 @@ export async function claimGrowthWelcomeAndReferral(input: {
         .single()
 
       if (!promoErr && promo) {
-        const { error: voucherErr } = await db.from("welcome_vouchers").insert({
+        const baseVoucher = {
           user_id: user.id,
           promo_code_id: promo.id,
           code: promo.code,
           source,
           device_id: cleanDeviceId,
+        }
+        let { error: voucherErr } = await db.from("welcome_vouchers").insert({
+          ...baseVoucher,
+          device_platform: cleanPlatform,
+          device_model: cleanModel,
+          device_os: cleanOs,
         })
+        if (voucherErr && /device_platform|device_model|device_os/i.test(voucherErr.message || "")) {
+          const fallback = await db.from("welcome_vouchers").insert(baseVoucher)
+          voucherErr = fallback.error
+        }
 
         if (voucherErr) {
           await db.from("promo_codes").delete().eq("id", promo.id)

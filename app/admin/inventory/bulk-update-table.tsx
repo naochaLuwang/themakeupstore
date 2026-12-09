@@ -2,25 +2,32 @@
 
 import * as React from "react"
 import { useState } from "react"
-import { createClient } from "@/utils/supabase/client"
+import { bulkUpdateVariantStock } from "@/app/actions/admin-ops"
 import { useRouter } from "next/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { toast } from "sonner"
 import { Save, RotateCcw } from "lucide-react"
 
-export function BulkUpdateTable({ inventory }: { inventory: any[] }) {
+export interface BulkInventoryRow {
+    id: string
+    stock: number
+    sku?: string | null
+    title?: string | null
+    products?: { name?: string | null } | null
+}
+
+export function BulkUpdateTable({ inventory }: { inventory: BulkInventoryRow[] }) {
     const [pendingChanges, setPendingChanges] = useState<{ [key: string]: number }>({})
     const [isSaving, setIsSaving] = useState(false)
     const [saveProgress, setSaveProgress] = useState({ current: 0, total: 0 })
-    const supabase = createClient()
     const router = useRouter()
 
     const hasChanges = Object.keys(pendingChanges).length > 0
 
     const handleInputChange = (id: string, value: string) => {
-        const numValue = parseInt(value)
-        if (isNaN(numValue)) return
+        const numValue = parseInt(value, 10)
+        if (isNaN(numValue) || numValue < 0) return
 
         setPendingChanges(prev => ({
             ...prev,
@@ -32,25 +39,18 @@ export function BulkUpdateTable({ inventory }: { inventory: any[] }) {
 
     const saveChanges = async () => {
         setIsSaving(true)
-        const entries = Object.entries(pendingChanges)
+        const entries = Object.entries(pendingChanges).map(([id, stock]) => ({ id, stock }))
         setSaveProgress({ current: 0, total: entries.length })
         try {
-            for (let i = 0; i < entries.length; i++) {
-                const [id, stock] = entries[i]
-                setSaveProgress({ current: i + 1, total: entries.length })
-
-                const { error } = await supabase
-                    .from('product_variants')
-                    .upsert({ id, stock })
-
-                if (error) throw error
-            }
+            const res = await bulkUpdateVariantStock(entries)
+            if (!res.ok) throw new Error(res.error || "Failed to update inventory")
+            setSaveProgress({ current: entries.length, total: entries.length })
 
             toast.success(`Updated ${entries.length} items successfully`)
             setPendingChanges({})
             router.refresh()
-        } catch (error: any) {
-            toast.error(error.message)
+        } catch (error: unknown) {
+            toast.error(error instanceof Error ? error.message : "Failed to update inventory")
         } finally {
             setIsSaving(false)
         }

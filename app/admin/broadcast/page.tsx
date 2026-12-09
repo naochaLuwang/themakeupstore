@@ -12,7 +12,7 @@ import {
     Plus,
     History,
 } from "lucide-react"
-import { createClient } from "@/utils/supabase/client"
+import { getAdminPushDevices, deleteAdminPushDevice } from "@/app/actions/admin-ops"
 import { toast } from "sonner"
 import type { BroadcastHistorySummary } from "@/lib/broadcast-segments"
 
@@ -26,7 +26,6 @@ interface DeviceRow {
 }
 
 export default function AdminBroadcastOverviewPage() {
-    const supabase = createClient()
     const [stats, setStats] = useState({ devices: 0, users: 0 })
     const [devices, setDevices] = useState<DeviceRow[]>([])
     const [platformFilter, setPlatformFilter] = useState<string>("all")
@@ -38,25 +37,13 @@ export default function AdminBroadcastOverviewPage() {
 
     const fetchNetworkStats = async () => {
         try {
-            const { data, error } = await supabase
-                .from("push_subscriptions")
-                .select("id, user_id, fcm_token, platform, created_at")
-            if (error) throw error
-
-            if (data) {
-                const rows = data as DeviceRow[]
-                const ids = [...new Set(rows.map((d) => d.user_id).filter(Boolean))]
-                const { data: profiles, error: profileError } = ids.length
-                    ? await supabase.from("profiles").select("id, full_name").in("id", ids)
-                    : { data: [], error: null }
-                if (profileError) throw profileError
-                const names = new Map(((profiles || []) as Array<{ id: string; full_name: string | null }>).map((p) => [p.id, p]))
-                setStats({
-                    devices: rows.length,
-                    users: ids.length,
-                })
-                setDevices(rows.map((d) => ({ ...d, profiles: names.get(d.user_id) })))
-            }
+            const rows = await getAdminPushDevices()
+            const ids = new Set(rows.map((d) => d.user_id).filter(Boolean))
+            setStats({
+                devices: rows.length,
+                users: ids.size,
+            })
+            setDevices(rows)
         } catch (err) {
             console.error("Admin push devices fetch failed:", err)
         }
@@ -315,9 +302,9 @@ export default function AdminBroadcastOverviewPage() {
                                             <td className="py-3 px-6 text-right tabular-nums">
                                                 <button
                                                     onClick={async () => {
-                                                        const { error } = await supabase.from("push_subscriptions").delete().eq("id", d.id)
-                                                        if (!error) { toast.success("Device removed"); fetchNetworkStats() }
-                                                        else toast.error("Failed to remove device")
+                                                        const res = await deleteAdminPushDevice(d.id)
+                                                        if (res.ok) { toast.success("Device removed"); fetchNetworkStats() }
+                                                        else toast.error(res.error || "Failed to remove device")
                                                     }}
                                                     className="rounded-lg h-8 w-8 border border-slate-200 hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition-colors text-slate-500 flex items-center justify-center ml-auto"
                                                     title="Remove this device token"

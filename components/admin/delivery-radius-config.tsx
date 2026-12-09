@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { createClient } from "@/utils/supabase/client"
+import { getDeliveryRadiusConfig, saveDeliveryRadiusConfig } from "@/app/actions/admin-ops"
 import { MapContainer, TileLayer, Marker, Circle, useMapEvents } from "react-leaflet"
 import L from "leaflet"
 import { Button } from "@/components/ui/button"
@@ -70,21 +70,19 @@ function DraggableMarker({ position, onMove }: {
 
 export default function DeliveryRadiusConfig() {
     useEffect(() => { import("leaflet/dist/leaflet.css") }, [])
-    const supabase = createClient()
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
     const [config, setConfig] = useState<RadiusConfig>(defaults)
 
     useEffect(() => {
         async function load() {
-            const { data } = await supabase
-                .from("site_settings").select("content").eq("key", "delivery_radius_config").single()
-            if (data?.content) {
-                try {
-                    const parsed = JSON.parse(data.content)
+            try {
+                const content = await getDeliveryRadiusConfig()
+                if (content) {
+                    const parsed = JSON.parse(content)
                     setConfig({ ...defaults, ...parsed })
-                } catch { /* ignore */ }
-            }
+                }
+            } catch { /* ignore */ }
             setLoading(false)
         }
         load()
@@ -92,17 +90,9 @@ export default function DeliveryRadiusConfig() {
 
     async function handleSave() {
         setSaving(true)
-        const payload = {
-            key: "delivery_radius_config",
-            content: JSON.stringify(config),
-        }
-        const { data: existing } = await supabase
-            .from("site_settings").select("id").eq("key", "delivery_radius_config").maybeSingle()
-        const { error } = existing
-            ? await supabase.from("site_settings").update({ content: payload.content }).eq("key", "delivery_radius_config")
-            : await supabase.from("site_settings").insert([{ key: payload.key, content: payload.content }])
+        const res = await saveDeliveryRadiusConfig(JSON.stringify(config))
         setSaving(false)
-        if (error) return toast.error(error.message)
+        if (!res.ok) return toast.error(res.error || "Failed to save delivery radius settings")
         toast.success("Delivery radius settings saved")
     }
 
