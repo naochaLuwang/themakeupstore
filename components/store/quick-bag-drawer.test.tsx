@@ -244,4 +244,24 @@ describe('QuickBagDrawer', () => {
     expect(offerBox.textContent).toContain('Unlocked Free Gift: Silk Makeup Pouch')
     expect(offerBox.textContent).toContain('Buy 2 Get 1 Free: 1 free applied')
   })
+
+  it('shows store pickup countdown when bag has items and routine builder CTA when empty', async () => {
+    await act(async () => {
+      root.render(<QuickBagDrawer />)
+    })
+    await act(async () => {
+      useCart.getState().openDrawer()
+    })
+
+    const dialog = container.querySelector('[role="dialog"]')!
+    expect(dialog.querySelector('[data-dispatch-cutoff="pickup"]')).toBeTruthy()
+
+    await act(async () => {
+      useCart.getState().clearCart()
+    })
+
+    const routineLink = dialog.querySelector('a[href="/routine-builder"]')
+    expect(routineLink).toBeTruthy()
+    expect(routineLink?.textContent).toContain('3-Step Routine')
+  })
 })

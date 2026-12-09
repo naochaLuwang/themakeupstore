@@ -11,6 +11,8 @@ const mocks=vi.hoisted(()=>({
   getUser:vi.fn(),
   wishlistLookup:vi.fn(),
   wishlistInsert:vi.fn(),
+  getLatestReorderSummary:vi.fn(),
+  getReorderCartItems:vi.fn(),
 }))
 vi.mock('next/link',()=>({default:({href,children,...props}:{href:string;children:ReactNode})=><a href={href} {...props}>{children}</a>}))
 vi.mock('next/navigation',()=>({useRouter:()=>({push:mocks.push})}))
@@ -25,6 +27,10 @@ vi.mock('@/hooks/use-recently-viewed',()=>{
   return {useRecentlyViewed:(selector:(value:typeof state)=>unknown)=>selector(state)}
 })
 vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn()}))
+vi.mock('@/app/actions/reorder',()=>({
+  getLatestReorderSummary:mocks.getLatestReorderSummary,
+  getReorderCartItems:mocks.getReorderCartItems,
+}))
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:vi.fn(),info:vi.fn()}}))
 vi.mock('@/utils/supabase/client',()=>({createClient:()=>({
   auth:{
@@ -49,6 +55,9 @@ beforeEach(()=>{
   mocks.getUser.mockReset();mocks.getUser.mockResolvedValue({data:{user:{id:'u1'}}})
   mocks.wishlistLookup.mockReset();mocks.wishlistLookup.mockResolvedValue({data:null,error:null})
   mocks.wishlistInsert.mockReset();mocks.wishlistInsert.mockResolvedValue({error:null})
+  mocks.getLatestReorderSummary.mockReset();mocks.getLatestReorderSummary.mockResolvedValue(null)
+  mocks.getReorderCartItems.mockReset();mocks.getReorderCartItems.mockResolvedValue({ok:true,items:[],skippedNames:[]})
+  window.history.replaceState({}, '', '/cart')
   useCart.getState().clearCart();useCart.setState({offerCatalog:null,items:[{...item}],offerStatus:'idle',offerError:'',offerVerifiedUntil:0})
   container=document.createElement('div');document.body.append(container);root=createRoot(container)
 })
@@ -185,4 +194,44 @@ it('lets shoppers save an item for later directly from the bag row',async()=>{
   await act(async()=>{saveButton.click();await Promise.resolve()})
   expect(mocks.wishlistInsert).toHaveBeenCalledWith({user_id:'u1',product_id:'p'})
   expect(useCart.getState().items).toHaveLength(0)
+})
+it('renders empty-cart quick refill and loads shared ?bag= items into the cart',async()=>{
+  useCart.setState({items:[],offerCatalog:null,offerStatus:'idle',offerError:'',offerVerifiedUntil:0})
+  mocks.getLatestReorderSummary.mockResolvedValueOnce({
+    orderId:'o1',
+    code:'MUS-ORD1',
+    itemCount:1,
+    previewName:'Snail Essence',
+    createdAt:'2026-12-01T10:00:00Z',
+  })
+  mocks.getReorderCartItems.mockResolvedValueOnce({
+    ok:true,
+    items:[{...item,id:'v-old',variantId:'v-old',productId:'p-old',name:'Snail Essence',quantity:1,regularPrice:1000}],
+    skippedNames:[],
+  })
+  window.history.replaceState({},'','/cart?bag=11111111-1111-4111-8111-111111111111:1')
+  const emptySnapshot=catalog()
+  const emptyQuote={...evaluatePromotionSnapshot([],emptySnapshot),previewCatalog:emptySnapshot}
+  mocks.fetch.mockImplementation(async (url: unknown) => {
+    if (String(url).includes('/api/cart/shared')) {
+      return response({
+        ok:true,
+        skippedCount:0,
+        items:[{...item,id:'11111111-1111-4111-8111-111111111111',variantId:'11111111-1111-4111-8111-111111111111',name:'Shared Serum',quantity:1,regularPrice:1000}],
+      })
+    }
+    return response({ success: true, quote: emptyQuote })
+  })
+  await render()
+  await settle()
+  expect(container.textContent).toContain('Shared Serum')
+  expect(container.textContent).toContain('Quick Refill · MUS-ORD1')
+
+  const buyAgain=[...container.querySelectorAll('button')].find(b=>b.textContent?.includes('Buy Again'))!
+  await act(async()=>{buyAgain.click();await Promise.resolve()})
+  expect(useCart.getState().items.some((i)=>i.name==='Snail Essence')).toBe(true)
+
+  const addShared=[...container.querySelectorAll('button')].find(b=>b.textContent?.includes('Add All to Bag'))!
+  await act(async()=>{addShared.click();await Promise.resolve()})
+  expect(useCart.getState().items.some((i)=>i.name==='Shared Serum')).toBe(true)
 })

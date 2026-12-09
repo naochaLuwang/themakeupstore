@@ -21,6 +21,7 @@ import { cartStockIssue } from "@/lib/cart-stock"
 import { toggleGuestWishlist } from "@/lib/guest-wishlist"
 import { invalidateWishlistBatchCache } from "@/lib/product-card-batch"
 import { hapticLight } from "@/lib/haptics"
+import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -245,6 +246,7 @@ export function QuickBagDrawer() {
                                 style={{ width: `${freeShippingProgress}%` }}
                             />
                         </div>
+                        <DispatchCutoffNotice variant="pickup" className="mt-2.5" />
                     </div>
                 )}
 
@@ -258,13 +260,22 @@ export function QuickBagDrawer() {
                             <p className="text-xs text-slate-500 max-w-[240px] mx-auto">
                                 Explore skincare, shades, and new arrivals to fill your bag.
                             </p>
-                            <Link
-                                href="/shop"
-                                onClick={closeDrawer}
-                                className="inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors"
-                            >
-                                Shop Catalog
-                            </Link>
+                            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                <Link
+                                    href="/shop"
+                                    onClick={closeDrawer}
+                                    className="inline-flex items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition-colors"
+                                >
+                                    Shop Catalog
+                                </Link>
+                                <Link
+                                    href="/routine-builder"
+                                    onClick={closeDrawer}
+                                    className="inline-flex items-center justify-center rounded-xl border border-pink-200 bg-pink-50 px-4 py-2 text-xs font-semibold text-[#fc2779] hover:bg-pink-100/70 transition-colors"
+                                >
+                                    3-Step Routine
+                                </Link>
+                            </div>
                         </div>
                     ) : (
                         <>

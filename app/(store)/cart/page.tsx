@@ -1,7 +1,7 @@
 "use client"
 
 import { useCart, type CartItem } from "@/components/store/use-cart"
-import { Minus, Plus, ShoppingBag, X, Gift, Tag, Loader2, Trash2, Heart } from "lucide-react"
+import { Minus, Plus, ShoppingBag, X, Gift, Tag, Loader2, Trash2, Heart, Share2, RotateCw, Sparkles, Check } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
@@ -27,7 +27,12 @@ import type { CatalogProduct } from "@/lib/storefront-catalog"
 import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { pickShippingGapCandidates, pickTopUpMinis, topUpShelfSubtitle } from "@/lib/cart-topups"
 import { Capacitor } from "@capacitor/core"
+import { Share } from "@capacitor/share"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
+import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
+import { encodeSharedBagParam, parseSharedBagParam } from "@/lib/shared-bag"
+import type { LiveCartItemPayload } from "@/lib/live-cart-item"
+import type { LatestReorderSummary } from "@/app/actions/reorder"
 
 const OfferProductsPanel = dynamic(() => import("@/components/store/offer-products-panel"), { ssr: false })
 
@@ -51,6 +56,13 @@ export default function CartPage() {
     const [welcomePromo, setWelcomePromo] = useState<any | null>(null)
     const [allPromos, setAllPromos] = useState<any[]>([])
     const [showCouponDrawer, setShowCouponDrawer] = useState(false)
+    const [latestOrder, setLatestOrder] = useState<LatestReorderSummary | null>(null)
+    const [reorderingLast, setReorderingLast] = useState(false)
+    const [sharedBagItems, setSharedBagItems] = useState<LiveCartItemPayload[]>([])
+    const [sharedBagSkipped, setSharedBagSkipped] = useState(0)
+    const [loadingSharedBag, setLoadingSharedBag] = useState(false)
+    const [sharedBagDismissed, setSharedBagDismissed] = useState(false)
+    const [copiedBagLink, setCopiedBagLink] = useState(false)
     const supabase = createClient()
     const viewedItems = useRecentlyViewed((s) => s.items)
     const recentlyViewed = outOfStockLast(viewedItems)
@@ -86,6 +98,43 @@ export default function CartPage() {
             .catch(() => { })
         return () => { cancelled = true }
     }, [])
+
+    useEffect(() => {
+        if (typeof window === "undefined") return
+        const params = new URLSearchParams(window.location.search)
+        const bagRaw = params.get("bag")
+        const entries = parseSharedBagParam(bagRaw)
+        if (entries.length === 0) return
+
+        let cancelled = false
+        setLoadingSharedBag(true)
+        fetch(`/api/cart/shared?bag=${encodeURIComponent(bagRaw || "")}`)
+            .then((r) => r.json())
+            .then((data) => {
+                if (cancelled) return
+                if (data?.ok && Array.isArray(data.items) && data.items.length > 0) {
+                    setSharedBagItems(data.items)
+                    setSharedBagSkipped(Number(data.skippedCount || 0))
+                }
+            })
+            .catch(() => { })
+            .finally(() => {
+                if (!cancelled) setLoadingSharedBag(false)
+            })
+        return () => { cancelled = true }
+    }, [])
+
+    useEffect(() => {
+        if (items.length > 0) return
+        let cancelled = false
+        import("@/app/actions/reorder")
+            .then((mod) => (typeof mod.getLatestReorderSummary === "function" ? mod.getLatestReorderSummary() : null))
+            .then((summary) => {
+                if (!cancelled && summary) setLatestOrder(summary)
+            })
+            .catch(() => { })
+        return () => { cancelled = true }
+    }, [items.length])
 
     useEffect(() => {
         if (!mounted || isNativeApp || !appliedPromo || allPromos.length === 0) return
@@ -241,6 +290,112 @@ export default function CartPage() {
             stock: Number(v.stock || 0),
         })
         setCartNotice({ type: "success", text: `Added ${p.name} to bag` })
+    }
+
+    const paidCartItems = useMemo(
+        () => items.filter((i: CartItem) => !i.is_gift && !i.is_bxgy_free),
+        [items]
+    )
+
+    const handleShareBag = async () => {
+        const param = encodeSharedBagParam(
+            paidCartItems.map((i: CartItem) => ({ variantId: String(i.variantId || i.id), quantity: Number(i.quantity || 1) }))
+        )
+        if (!param || typeof window === "undefined") return
+        const url = `${window.location.origin}/cart?bag=${encodeURIComponent(param)}`
+        try {
+            if (isNativeApp) {
+                await Share.share({
+                    title: "My Bag at The Makeup Store",
+                    text: "Check out these picks from The Makeup Store Wangkhei",
+                    url,
+                    dialogTitle: "Share Bag",
+                })
+                return
+            }
+            if (typeof navigator !== "undefined" && navigator.share) {
+                await navigator.share({
+                    title: "My Bag at The Makeup Store",
+                    text: "Check out these picks from The Makeup Store Wangkhei",
+                    url,
+                })
+                return
+            }
+            if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(url)
+                setCopiedBagLink(true)
+                toast.success("Bag link copied! Live prices & stock apply when opened.")
+                setTimeout(() => setCopiedBagLink(false), 2500)
+                return
+            }
+        } catch {
+            // Fall through silently if native/browser share cancelled
+        }
+        toast.info("Copy this link from your address bar to share your bag.")
+    }
+
+    const pushLiveItemsToBag = (liveItems: LiveCartItemPayload[]) => {
+        const store = useCart.getState()
+        for (const item of liveItems) {
+            for (let i = 0; i < item.quantity; i++) {
+                store.addItem({
+                    id: item.id,
+                    productId: item.productId,
+                    variantId: item.variantId,
+                    name: item.name,
+                    variantTitle: item.variantTitle,
+                    price: item.price,
+                    mrp: item.mrp,
+                    originalPrice: item.originalPrice,
+                    image: item.image,
+                    quantity: 1,
+                    stock: item.stock,
+                    brand: item.brand,
+                    categoryId: item.categoryId,
+                    categoryIds: item.categoryIds,
+                })
+            }
+        }
+    }
+
+    const handleAddSharedBag = () => {
+        if (sharedBagItems.length === 0) return
+        pushLiveItemsToBag(sharedBagItems)
+        setSharedBagDismissed(true)
+        setSharedBagItems([])
+        toast.success(`Added ${sharedBagItems.length} item${sharedBagItems.length === 1 ? "" : "s"} to your bag`)
+        if (typeof window !== "undefined") {
+            const url = new URL(window.location.href)
+            url.searchParams.delete("bag")
+            window.history.replaceState({}, "", url.pathname + url.search)
+        }
+    }
+
+    const handleQuickReorderLatest = async () => {
+        if (!latestOrder || reorderingLast) return
+        setReorderingLast(true)
+        try {
+            const mod = await import("@/app/actions/reorder")
+            const res = await mod.getReorderCartItems(latestOrder.orderId)
+            if (!res.ok) {
+                toast.error(res.error || "Could not reorder past items")
+                return
+            }
+            if (res.items.length === 0) {
+                toast.info("None of those items are currently in stock")
+                return
+            }
+            pushLiveItemsToBag(res.items)
+            toast.success(
+                res.skippedNames.length > 0
+                    ? `Added ${res.items.length} items (${res.skippedNames.length} sold out)`
+                    : `Added ${res.items.length} item${res.items.length === 1 ? "" : "s"} from ${latestOrder.code}`
+            )
+        } catch {
+            toast.error("Could not load previous order")
+        } finally {
+            setReorderingLast(false)
+        }
     }
     const discountMap = useMemo(() => {
         const map: Record<string, { amount: number; freeQty: number }> = {}
@@ -403,10 +558,60 @@ export default function CartPage() {
                             {totalQty} item{totalQty !== 1 ? "s" : ""}
                         </p>
                     </div>
-                    <Link href="/shop" className="text-sm text-slate-400 hover:text-slate-900 transition-colors border-b border-slate-200 hover:border-slate-900 pb-0.5">
-                        Continue Shopping &rarr;
-                    </Link>
+                    <div className="flex items-center gap-4">
+                        {paidCartItems.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={handleShareBag}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition-colors"
+                            >
+                                {copiedBagLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+                                {copiedBagLink ? "Link Copied" : "Share Bag"}
+                            </button>
+                        )}
+                        <Link href="/shop" className="text-sm text-slate-400 hover:text-slate-900 transition-colors border-b border-slate-200 hover:border-slate-900 pb-0.5">
+                            Continue Shopping &rarr;
+                        </Link>
+                    </div>
                 </div>
+
+                {/* Live Store Pickup Countdown */}
+                <DispatchCutoffNotice variant="pickup" className="mb-4" />
+
+                {/* Shared Bag Preview */}
+                {!sharedBagDismissed && (loadingSharedBag || sharedBagItems.length > 0) && (
+                    <div className="mb-4 rounded-xl border border-pink-200 bg-pink-50/60 p-4 flex flex-wrap items-center justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold uppercase tracking-wider text-[#fc2779]">
+                                {loadingSharedBag ? "Loading Shared Bag..." : `Shared Bag Ready (${sharedBagItems.length} in stock)`}
+                            </p>
+                            {!loadingSharedBag && (
+                                <p className="text-xs text-slate-600 mt-1">
+                                    {sharedBagItems.map((i) => `${i.name}${i.quantity > 1 ? ` ×${i.quantity}` : ""}`).join(", ")}
+                                    {sharedBagSkipped > 0 ? ` · ${sharedBagSkipped} unavailable skipped` : ""}
+                                </p>
+                            )}
+                        </div>
+                        {!loadingSharedBag && (
+                            <div className="flex items-center gap-2">
+                                <button
+                                    type="button"
+                                    onClick={handleAddSharedBag}
+                                    className="rounded-lg bg-[#fc2779] px-4 py-2 text-xs font-bold text-white hover:bg-[#e51f6a] transition-colors"
+                                >
+                                    Add All to Bag
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setSharedBagDismissed(true)}
+                                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                                >
+                                    Dismiss
+                                </button>
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* Free shipping bar */}
                 {freeShippingRemaining > 0 && (
@@ -803,12 +1008,74 @@ export default function CartPage() {
                             </div>
                             <h2 className="text-2xl font-light text-slate-900 mb-2">Your cart is empty</h2>
                             <p className="text-sm text-slate-400 mb-8">Looks like you haven&apos;t added anything yet.</p>
-                            <Link
-                                href="/shop"
-                                className="inline-flex h-11 px-7 bg-slate-900 text-white text-xs font-semibold uppercase tracking-wider rounded-lg items-center justify-center hover:bg-slate-800 transition-colors"
-                            >
-                                Start Shopping
-                            </Link>
+
+                            {!sharedBagDismissed && (loadingSharedBag || sharedBagItems.length > 0) && (
+                                <div className="mb-6 rounded-xl border border-pink-200 bg-pink-50/70 p-4 text-left">
+                                    <p className="text-xs font-bold uppercase tracking-wider text-[#fc2779]">
+                                        {loadingSharedBag ? "Loading Shared Bag..." : `Shared Bag (${sharedBagItems.length} item${sharedBagItems.length === 1 ? "" : "s"} in stock)`}
+                                    </p>
+                                    {!loadingSharedBag && (
+                                        <>
+                                            <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                                                {sharedBagItems.map((i) => `${i.name}${i.quantity > 1 ? ` ×${i.quantity}` : ""}`).join(", ")}
+                                            </p>
+                                            <div className="mt-3 flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleAddSharedBag}
+                                                    className="rounded-lg bg-[#fc2779] px-4 py-2 text-xs font-bold text-white hover:bg-[#e51f6a] transition-colors"
+                                                >
+                                                    Add All to My Bag
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setSharedBagDismissed(true)}
+                                                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600"
+                                                >
+                                                    Dismiss
+                                                </button>
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            )}
+
+                            {latestOrder && (
+                                <div className="mb-6 rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-left flex items-center justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Quick Refill · {latestOrder.code}</p>
+                                        <p className="text-sm font-semibold text-slate-900 truncate mt-0.5">
+                                            {latestOrder.previewName}
+                                            {latestOrder.itemCount > 1 ? ` + ${latestOrder.itemCount - 1} more` : ""}
+                                        </p>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={handleQuickReorderLatest}
+                                        disabled={reorderingLast}
+                                        className="shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-pink-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-pink-700 disabled:opacity-50"
+                                    >
+                                        {reorderingLast ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCw className="w-3.5 h-3.5" />}
+                                        Buy Again
+                                    </button>
+                                </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-center gap-3">
+                                <Link
+                                    href="/shop"
+                                    className="inline-flex h-11 px-7 bg-slate-900 text-white text-xs font-semibold uppercase tracking-wider rounded-lg items-center justify-center hover:bg-slate-800 transition-colors"
+                                >
+                                    Start Shopping
+                                </Link>
+                                <Link
+                                    href="/routine-builder"
+                                    className="inline-flex h-11 px-6 border border-pink-200 bg-pink-50 text-[#fc2779] text-xs font-semibold uppercase tracking-wider rounded-lg items-center justify-center gap-1.5 hover:bg-pink-100/70 transition-colors"
+                                >
+                                    <Sparkles className="w-3.5 h-3.5" />
+                                    3-Step Routine
+                                </Link>
+                            </div>
                         </div>
                         {recentlyViewed.length > 0 && (
                             <div className="mt-20">
@@ -830,12 +1097,71 @@ export default function CartPage() {
                         </div>
                         <h2 className="text-xl font-bold text-gray-900 text-center">Your cart is feeling lonely!</h2>
                         <p className="text-sm text-gray-400 text-center mt-2 max-w-xs">Discover our bestsellers and fill it up.</p>
-                        <Link
-                            href="/shop"
-                            className="mt-8 h-12 px-10 bg-pink-600 text-white text-xs font-black uppercase tracking-widest rounded-full flex items-center justify-center hover:bg-pink-700 transition-colors"
-                        >
-                            SHOP NOW →
-                        </Link>
+                        {!sharedBagDismissed && (loadingSharedBag || sharedBagItems.length > 0) && (
+                            <div className="mt-5 w-full max-w-sm rounded-2xl border border-pink-200 bg-pink-50/80 p-4 text-left">
+                                <p className="text-xs font-bold uppercase tracking-wider text-[#fc2779]">
+                                    {loadingSharedBag ? "Loading Shared Bag..." : `Shared Bag (${sharedBagItems.length} in stock)`}
+                                </p>
+                                {!loadingSharedBag && (
+                                    <>
+                                        <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                                            {sharedBagItems.map((i) => `${i.name}${i.quantity > 1 ? ` ×${i.quantity}` : ""}`).join(", ")}
+                                        </p>
+                                        <div className="mt-3 flex items-center gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={handleAddSharedBag}
+                                                className="flex-1 rounded-xl bg-[#fc2779] py-2 text-xs font-bold text-white"
+                                            >
+                                                Add All to Bag
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setSharedBagDismissed(true)}
+                                                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600"
+                                            >
+                                                Dismiss
+                                            </button>
+                                        </div>
+                                    </>
+                                )}
+                            </div>
+                        )}
+                        {latestOrder && (
+                            <div className="mt-5 w-full max-w-sm rounded-2xl border border-slate-200 bg-slate-50 p-3.5 text-left flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Quick Refill · {latestOrder.code}</p>
+                                    <p className="text-xs font-semibold text-slate-900 truncate mt-0.5">
+                                        {latestOrder.previewName}
+                                        {latestOrder.itemCount > 1 ? ` + ${latestOrder.itemCount - 1} more` : ""}
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleQuickReorderLatest}
+                                    disabled={reorderingLast}
+                                    className="shrink-0 inline-flex items-center gap-1 rounded-full bg-pink-600 px-3.5 py-2 text-[11px] font-bold text-white disabled:opacity-50"
+                                >
+                                    {reorderingLast ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCw className="w-3 h-3" />}
+                                    Buy Again
+                                </button>
+                            </div>
+                        )}
+                        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                            <Link
+                                href="/shop"
+                                className="h-12 px-8 bg-pink-600 text-white text-xs font-black uppercase tracking-widest rounded-full flex items-center justify-center hover:bg-pink-700 transition-colors"
+                            >
+                                SHOP NOW →
+                            </Link>
+                            <Link
+                                href="/routine-builder"
+                                className="h-12 px-6 border border-pink-200 bg-pink-50 text-[#fc2779] text-xs font-bold uppercase tracking-wider rounded-full flex items-center justify-center gap-1.5"
+                            >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                Routine Builder
+                            </Link>
+                        </div>
                     </div>
                     {recentlyViewed.length > 0 && (
                         <div className="px-5 pb-10">
@@ -872,10 +1198,55 @@ export default function CartPage() {
                     <h1 className="text-xl font-semibold text-gray-900">
                         Bag Items ({totalQty})
                     </h1>
-                    {freeShippingRemaining > 0 && (
-                        <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-2.5 py-1 rounded-full">
-                            Free store pickup at checkout
-                        </span>
+                    <div className="flex items-center gap-2">
+                        {paidCartItems.length > 0 && (
+                            <button
+                                type="button"
+                                onClick={handleShareBag}
+                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                            >
+                                {copiedBagLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Share2 className="w-3 h-3" />}
+                                {copiedBagLink ? "Copied" : "Share"}
+                            </button>
+                        )}
+                        {freeShippingRemaining > 0 && (
+                            <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-2.5 py-1 rounded-full">
+                                Free store pickup at checkout
+                            </span>
+                        )}
+                    </div>
+                </div>
+                <div className="px-5 mb-3 space-y-2">
+                    <DispatchCutoffNotice variant="pickup" />
+                    {!sharedBagDismissed && (loadingSharedBag || sharedBagItems.length > 0) && (
+                        <div className="rounded-xl border border-pink-200 bg-pink-50/70 p-3.5">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#fc2779]">
+                                {loadingSharedBag ? "Loading Shared Bag..." : `Shared Bag (${sharedBagItems.length} in stock)`}
+                            </p>
+                            {!loadingSharedBag && (
+                                <>
+                                    <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                                        {sharedBagItems.map((i) => `${i.name}${i.quantity > 1 ? ` ×${i.quantity}` : ""}`).join(", ")}
+                                    </p>
+                                    <div className="mt-2.5 flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={handleAddSharedBag}
+                                            className="flex-1 rounded-lg bg-[#fc2779] py-1.5 text-xs font-bold text-white"
+                                        >
+                                            Add All to Bag
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => setSharedBagDismissed(true)}
+                                            className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600"
+                                        >
+                                            Dismiss
+                                        </button>
+                                    </div>
+                                </>
+                            )}
+                        </div>
                     )}
                 </div>
                 {/* Gift progress banners - mobile */}

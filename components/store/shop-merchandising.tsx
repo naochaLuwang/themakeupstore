@@ -1,5 +1,7 @@
 "use client"
 
+import Link from "next/link"
+import { Sparkles, Store } from "lucide-react"
 import { browseCategoryFacets, type CatalogCategory, type CatalogState } from "@/lib/storefront-catalog"
 
 interface ShopMerchandisingProps {
@@ -36,9 +38,24 @@ export function ShopMerchandising({
     return (
         <header className="bg-white border-b border-neutral-200">
             <div className="max-w-7xl mx-auto px-4 lg:px-6 pt-6 sm:pt-8">
-                <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-slate-950 leading-[1.1]">
-                    {title}
-                </h1>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-slate-950 leading-[1.1]">
+                        {title}
+                    </h1>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50/80 px-3 py-1 text-[11px] font-semibold text-emerald-800">
+                            <Store className="w-3.5 h-3.5 shrink-0" />
+                            2-Hr Wangkhei Pickup
+                        </span>
+                        <Link
+                            href="/routine-builder"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-pink-200 bg-pink-50 px-3.5 py-1 text-[11px] font-bold text-[#fc2779] hover:bg-pink-100/70 transition-colors"
+                        >
+                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                            3-Step Routine Builder
+                        </Link>
+                    </div>
+                </div>
 
                 {railCategories.length > 0 && (
                     <nav

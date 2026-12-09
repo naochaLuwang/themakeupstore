@@ -2,25 +2,101 @@
 
 import { createClient } from "@/utils/supabase/server"
 import { createAdminClient } from "@/utils/supabase/admin"
-import { variantFlashPricing, type FlashSaleRow } from "@/lib/flash-sale-helper"
+import type { FlashSaleRow } from "@/lib/flash-sale-helper"
 import { readCurrentSessionUserTier } from "@/lib/loyalty-tier-server"
+import {
+    buildLiveCartItemPayload,
+    type LiveCartItemPayload,
+    type LiveCartSourceProduct,
+    type LiveCartSourceVariant,
+} from "@/lib/live-cart-item"
 
-export interface ReorderCartPayload {
-    id: string
-    productId: string
-    variantId: string
-    name: string
-    variantTitle: string
-    price: number
-    regularPrice: number
-    mrp: number
-    originalPrice: number
-    image: string
-    quantity: number
-    stock: number
-    brand: string
-    categoryId: string
-    categoryIds: string[]
+export type ReorderCartPayload = LiveCartItemPayload
+
+export interface LatestReorderSummary {
+    orderId: string
+    code: string
+    itemCount: number
+    previewName: string
+    createdAt: string
+}
+
+export async function getLatestReorderSummary(): Promise<LatestReorderSummary | null> {
+    const auth = await createClient()
+    const {
+        data: { user },
+    } = await auth.auth.getUser()
+
+    if (!user) return null
+
+    const db = await createAdminClient()
+    const { data: orders } = await db
+        .from("orders")
+        .select(
+            "id, created_at, status, order_items(product_id, product_variant_id, product_name, quantity, is_gift)"
+        )
+        .eq("user_id", user.id)
+        .neq("status", "cancelled")
+        .order("created_at", { ascending: false })
+        .limit(5)
+
+    if (!orders || orders.length === 0) return null
+
+    const productIds = new Set<string>()
+    for (const order of orders) {
+        const lines = (order.order_items || []) as Array<{
+            product_id: string | null
+            is_gift?: boolean | null
+        }>
+        for (const line of lines) {
+            if (!line.is_gift && line.product_id) productIds.add(line.product_id)
+        }
+    }
+
+    if (productIds.size === 0) return null
+
+    const { data: products } = await db
+        .from("products")
+        .select("id, name, status, product_variants(id, stock)")
+        .in("id", Array.from(productIds))
+        .eq("status", "active")
+
+    const activeProducts = new Map((products || []).map((p) => [p.id, p]))
+
+    for (const order of orders) {
+        const lines = ((order.order_items || []) as Array<{
+            product_id: string | null
+            product_variant_id: string | null
+            product_name: string | null
+            is_gift?: boolean | null
+        }>).filter((i) => !i.is_gift && i.product_id)
+
+        const availableNames: string[] = []
+        for (const line of lines) {
+            const prod = activeProducts.get(line.product_id!)
+            if (!prod) continue
+            const variants = Array.isArray(prod.product_variants) ? prod.product_variants : []
+            const hasStock =
+                (line.product_variant_id &&
+                    variants.some((v) => v.id === line.product_variant_id && Number(v.stock ?? 0) > 0)) ||
+                variants.some((v) => Number(v.stock ?? 0) > 0)
+            if (hasStock) {
+                availableNames.push(prod.name || line.product_name || "Item")
+            }
+        }
+
+        if (availableNames.length > 0) {
+            return {
+                orderId: order.id,
+                code: `MUS-${String(order.id).toUpperCase()}`,
+                itemCount: availableNames.length,
+                previewName: availableNames[0],
+                createdAt: order.created_at,
+            }
+        }
+    }
+
+    return null
 }
 
 export async function getReorderCartItems(orderId: string): Promise<
@@ -81,7 +157,9 @@ export async function getReorderCartItems(orderId: string): Promise<
     const skippedNames: string[] = []
 
     for (const line of rawItems) {
-        const prod = productMap.get(line.product_id!)
+        const prod = productMap.get(line.product_id!) as LiveCartSourceProduct & {
+            product_variants?: LiveCartSourceVariant[] | null
+        } | undefined
         if (!prod) {
             skippedNames.push(line.product_name || "Unavailable item")
             continue
@@ -92,39 +170,24 @@ export async function getReorderCartItems(orderId: string): Promise<
             (line.product_variant_id && variants.find((v) => v.id === line.product_variant_id)) ||
             variants.find((v) => Number(v.stock ?? 0) > 0)
 
-        if (!matchedVariant || Number(matchedVariant.stock ?? 0) <= 0) {
+        const payload = matchedVariant
+            ? buildLiveCartItemPayload(
+                  prod,
+                  matchedVariant,
+                  Number(line.quantity || 1),
+                  sales,
+                  flashNow,
+                  userTier,
+                  line.variant_title || "Standard"
+              )
+            : null
+
+        if (!payload) {
             skippedNames.push(prod.name)
             continue
         }
 
-        const vp = variantFlashPricing(matchedVariant, prod, sales, flashNow, userTier)
-        const catIds = [
-            ...(prod.category_id ? [prod.category_id] : []),
-            ...((prod.product_categories || []) as Array<{ category_id: string }>)
-                .map((pc) => pc.category_id)
-                .filter(Boolean),
-        ]
-
-        const desiredQty = Math.max(1, Number(line.quantity || 1))
-        const availableQty = Math.min(desiredQty, Number(matchedVariant.stock))
-
-        ready.push({
-            id: matchedVariant.id,
-            productId: prod.id,
-            variantId: matchedVariant.id,
-            name: prod.name,
-            variantTitle: matchedVariant.title || line.variant_title || "Standard",
-            price: vp.salePrice,
-            regularPrice: vp.regularPrice,
-            mrp: vp.mrp,
-            originalPrice: vp.mrp,
-            image: matchedVariant.image_url || prod.thumbnail_url || "/placeholder.png",
-            quantity: availableQty,
-            stock: Number(matchedVariant.stock),
-            brand: prod.brand || "",
-            categoryId: prod.category_id || "",
-            categoryIds: catIds,
-        })
+        ready.push(payload)
     }
 
     return { ok: true, items: ready, skippedNames }
