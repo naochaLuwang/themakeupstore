@@ -46,6 +46,9 @@ export async function updateSession(request: NextRequest) {
         path === '/new-arrivals' ||
         path === '/contact' ||
         path === '/cart' ||
+        path.startsWith('/welcome') ||
+        path.startsWith('/invite/') ||
+        path === '/routine-builder' ||
         path.startsWith('/legal/') ||
         path.startsWith('/concern/') ||
         path.startsWith('/search') ||
@@ -53,6 +56,7 @@ export async function updateSession(request: NextRequest) {
         path.startsWith('/labels') ||
         path.startsWith('/api/labels-verify') ||
         path === '/api/cart/quote' ||
+        path === '/api/cart/shared' ||
         path === '/api/webhooks/razorpay' ||
         path.startsWith('/wholesale/register');
 
