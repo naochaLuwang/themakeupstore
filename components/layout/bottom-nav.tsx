@@ -8,12 +8,11 @@ import {
     User,
     Award,
     LayoutGrid,
-    Coins,
 } from "lucide-react"
 import { motion } from "framer-motion"
 import { hapticLight } from "@/lib/haptics"
 
-const TAB_ROUTES = ["/", "/brands", "/categories", "/rewards", "/profile"] as const
+const TAB_ROUTES = ["/", "/brands", "/categories", "/profile"] as const
 
 export function BottomNav() {
     const pathname = usePathname()
@@ -39,7 +38,6 @@ export function BottomNav() {
         { name: 'Home', href: '/', icon: Home },
         { name: 'Brands', href: '/brands', icon: Award },
         { name: 'Categories', href: '/categories', icon: LayoutGrid },
-        { name: 'Rewards', href: '/rewards', icon: Coins },
         { name: 'Account', href: '/profile', icon: User },
     ]
 

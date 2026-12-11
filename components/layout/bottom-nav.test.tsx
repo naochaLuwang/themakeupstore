@@ -55,7 +55,6 @@ describe('BottomNav app behavior', () => {
 
     expect(mocks.prefetch).toHaveBeenCalledWith('/brands')
     expect(mocks.prefetch).toHaveBeenCalledWith('/categories')
-    expect(mocks.prefetch).toHaveBeenCalledWith('/rewards')
     expect(mocks.prefetch).toHaveBeenCalledWith('/profile')
 
     const homeLink = container.querySelector('a[href="/"]') as HTMLAnchorElement
