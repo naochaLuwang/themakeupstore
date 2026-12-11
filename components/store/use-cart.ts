@@ -426,7 +426,8 @@ export const useCart = create<CartStore>()(
                 }
 
                 discount=Math.min(discount,eligibleSubtotal,appliedPromo.max_discount_amount==null?Infinity:Number(appliedPromo.max_discount_amount));
-                return roundMoney(discount);
+                // Percentage coupons always give a whole rupee amount.
+                return appliedPromo.discount_type === 'percentage' ? Math.round(discount) : roundMoney(discount);
             },
 
             getFinalTotal: () => {

@@ -341,7 +341,6 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     allowedCategoryIds: promo.promo_code_categories?.map((c: any) => String(c.category_id)),
                 })
                 setShowPromoPicker(false)
-                setCheckoutNotice({ type: "success", text: `Coupon ${promo.code} applied` })
             } else {
                 setPromoNotice({ type: "error", text: result.message || "Cannot apply this coupon" })
             }

@@ -31,8 +31,11 @@ export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems
     promoEligibleVariantIds=eligible.map(i=>i.variantId)
     const eligibleTotal = eligible.reduce((sum, item) => sum + item.price * item.quantity, 0)
     if (!eligible.length || eligibleTotal < Number(promo.min_order_amount || 0)) throw new Error('Promo code is no longer applicable')
-    promoDiscount = promo.discount_type === 'percentage' ? roundMoney(eligibleTotal * monetaryAmount(promo.discount_value) / 100) : monetaryAmount(promo.discount_value)
-    promoDiscount = roundMoney(Math.min(promoDiscount, eligibleTotal, promo.max_discount_amount == null ? Infinity : Number(promo.max_discount_amount)))
+    const promoCap = Math.min(eligibleTotal, promo.max_discount_amount == null ? Infinity : Number(promo.max_discount_amount))
+    // Percentage coupons always give a whole rupee amount.
+    promoDiscount = promo.discount_type === 'percentage'
+      ? Math.round(Math.min(eligibleTotal * monetaryAmount(promo.discount_value) / 100, promoCap))
+      : roundMoney(Math.min(monetaryAmount(promo.discount_value), promoCap))
     promoId = promo.id
     couponDefinition = promo as CouponDefinition
   }

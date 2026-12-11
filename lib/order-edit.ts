@@ -300,15 +300,15 @@ export function priceOrderEdit(
       const amount = roundMoney(matching.reduce((n, i) => n + i.price * i.quantity, 0))
       if (matching.length && amount >= Number(coupon.min_order_amount || 0)) {
         eligible = matching.map((i) => i.variantId)
-        promoDiscount = roundMoney(
-          Math.min(
-            amount,
-            coupon.max_discount_amount ?? Infinity,
-            coupon.discount_type === 'percentage'
-              ? (amount * Number(coupon.discount_value)) / 100
-              : Number(coupon.discount_value)
-          )
+        const couponAmount = Math.min(
+          amount,
+          coupon.max_discount_amount ?? Infinity,
+          coupon.discount_type === 'percentage'
+            ? (amount * Number(coupon.discount_value)) / 100
+            : Number(coupon.discount_value)
         )
+        // Percentage coupons always give a whole rupee amount.
+        promoDiscount = coupon.discount_type === 'percentage' ? Math.round(couponAmount) : roundMoney(couponAmount)
       } else warnings.push('The coupon was removed because the revised items no longer qualify.')
     }
   } else if (order.promo_code)
