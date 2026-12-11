@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { ProfileContent } from "./profile-content"
 import { getMyGiftCards } from "@/app/actions/gift-cards"
 import { getLoyaltyData } from "@/app/actions/loyalty"
+import { getMyStockAlerts } from "@/app/actions/stock-alerts"
 import type { BeautyProfileData } from "@/lib/beauty-profile"
 
 export default async function ProfileData() {
@@ -22,14 +23,20 @@ export default async function ProfileData() {
   }
   if (!user) redirect("/login")
 
-  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any
+  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, recentNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any, stockAlerts: any[] = []
   try {
-    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData] = await Promise.all([
+    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, recentNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData, stockAlerts] = await Promise.all([
       supabase.from("profiles").select("full_name, created_at, is_admin").eq("id", user.id).single(),
       supabase.from("orders").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("wishlist").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("user_addresses").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("user_notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_read", false),
+      supabase
+        .from("user_notifications")
+        .select("id, title, body, type, link_url, image_url, is_read, created_at")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(10),
       supabase.from("orders").select("total").eq("user_id", user.id).neq("status", "cancelled"),
       supabase.from("orders").select(`
         id, created_at, status, total, payment_status, delivered_at,
@@ -37,6 +44,7 @@ export default async function ProfileData() {
       `).eq("user_id", user.id).order("created_at", { ascending: false }).limit(3),
       getMyGiftCards(),
       getLoyaltyData(),
+      getMyStockAlerts().catch(() => []),
     ])
   } catch {
     profileRes = { data: null }
@@ -44,10 +52,12 @@ export default async function ProfileData() {
     wishlistRes = { count: 0 }
     addressesRes = { count: 0 }
     unreadNotificationsRes = { count: 0 }
+    recentNotificationsRes = { data: [] }
     totalSpentRes = { data: [] }
     recentOrdersRes = { data: [] }
     giftCards = []
     loyaltyData = null
+    stockAlerts = []
   }
 
   const orders = recentOrdersRes.data || []
@@ -98,6 +108,8 @@ export default async function ProfileData() {
       wishlistCount={wishlistCount}
       addressesCount={addressesCount}
       unreadNotificationsCount={unreadNotificationsCount}
+      recentNotifications={recentNotificationsRes?.data || []}
+      stockAlerts={stockAlerts}
       totalSpent={totalSpent}
       recentOrders={orders}
       thumbMap={thumbMap}

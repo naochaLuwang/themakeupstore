@@ -179,3 +179,15 @@ it('preserves the applied filter scope in history pagination and offers a real d
     expect(container.querySelector('tbody a')).toHaveAttribute('href', `/admin/purchase/${purchaseDetail.id}`)
     expect(container).toHaveTextContent('52 matching purchases')
 })
+it('prefills initial items passed from demand queue with latest cost and allows saving a draft', async () => {
+    mocks.save.mockResolvedValueOnce({ ok: true, purchase: purchaseDetail })
+    await act(async () =>
+        root.render(<PurchaseClient initialSuppliers={[purchaseSupplier]} initialItems={[purchaseProduct]} />)
+    )
+    expect(container.querySelector('[aria-label="Quantity LIP-ROSE"]')).toHaveValue(1)
+    expect(container.querySelector('[aria-label="Unit cost LIP-ROSE"]')).toHaveValue(125)
+    await change('Supplier', purchaseSupplier.id)
+    await click('Save draft')
+    expect(mocks.save).toHaveBeenCalledOnce()
+    expect(mocks.push).toHaveBeenCalledWith(`/admin/purchase/${purchaseDetail.id}`)
+})

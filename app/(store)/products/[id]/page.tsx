@@ -118,6 +118,7 @@ export default async function ProductPage({
     const resolvedSearchParams = searchParams ? await searchParams : {}
     const initialVariantId = typeof resolvedSearchParams?.variant === "string" ? resolvedSearchParams.variant : null
     const supabase = await createClient()
+    const authUserPromise = supabase.auth.getUser().catch(() => ({ data: { user: null } }))
 
     const [
         productRes,
@@ -127,6 +128,7 @@ export default async function ProductPage({
         initialUserTier,
         initialQuestions,
         beautyProfile,
+        orderedVariantIds,
     ] = await Promise.all([
         getCachedProductDetail(id),
         cachedPromotionDefinitions().catch(() => ({ bxgyRules: [], giftRules: [] })),
@@ -136,7 +138,7 @@ export default async function ProductPage({
         getProductQuestions(id).catch(() => []),
         (async (): Promise<BeautyProfileData | null> => {
             try {
-                const { data: { user } } = await supabase.auth.getUser()
+                const { data: { user } } = await authUserPromise
                 if (!user) return null
                 const { data: prof } = await supabase
                     .from("profiles")
@@ -151,6 +153,30 @@ export default async function ProductPage({
                 }
             } catch {
                 return null
+            }
+        })(),
+        (async (): Promise<string[]> => {
+            try {
+                const { data: { user } } = await authUserPromise
+                if (!user) return []
+                const { data: pastItems } = await supabase
+                    .from("order_items")
+                    .select("product_variant_id, orders!inner(user_id, status)")
+                    .eq("product_id", id)
+                    .eq("is_gift", false)
+                    .eq("orders.user_id", user.id)
+                    .neq("orders.status", "cancelled")
+                    .not("product_variant_id", "is", null)
+                    .limit(50)
+                return [
+                    ...new Set(
+                        (pastItems || [])
+                            .map((row: { product_variant_id: string | null }) => row.product_variant_id)
+                            .filter((vid): vid is string => Boolean(vid))
+                    ),
+                ]
+            } catch {
+                return []
             }
         })(),
     ])
@@ -339,6 +365,7 @@ export default async function ProductPage({
                 initialPairCandidates={filteredPairCandidates}
                 allCategories={allCategories}
                 initialVariantId={initialVariantId}
+                orderedVariantIds={orderedVariantIds}
             />
         </>
     )

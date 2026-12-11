@@ -1,7 +1,7 @@
 "use client"
 
 import { useCart, type CartItem } from "@/components/store/use-cart"
-import { Minus, Plus, ShoppingBag, X, Gift, Tag, Loader2, Trash2, Heart, Share2, RotateCw, Sparkles, Check } from "lucide-react"
+import { Minus, Plus, ShoppingBag, X, Gift, Tag, Loader2, Trash2, Heart, Share2, RotateCw, Sparkles, Check, MessageCircle } from "lucide-react"
 import Link from "next/link"
 import Image from "next/image"
 import { useRouter } from "next/navigation"
@@ -28,7 +28,7 @@ import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { pickShippingGapCandidates, pickTopUpMinis, topUpShelfSubtitle } from "@/lib/cart-topups"
 import { Capacitor } from "@capacitor/core"
 import { Share } from "@capacitor/share"
-import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
+import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo, isPersonalWelcomePromo } from "@/lib/app-coupon"
 import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { encodeSharedBagParam, parseSharedBagParam } from "@/lib/shared-bag"
 import type { LiveCartItemPayload } from "@/lib/live-cart-item"
@@ -86,7 +86,7 @@ export default function CartPage() {
             .then((promos) => {
                 if (cancelled || !Array.isArray(promos)) return
                 setAllPromos(promos)
-                const personal = promos.find((p: any) => Boolean(p?.assigned_user_id)) || null
+                const personal = promos.find(isPersonalWelcomePromo) || null
                 setWelcomePromo(personal)
             })
             .catch(() => { })
@@ -297,10 +297,26 @@ export default function CartPage() {
         [items]
     )
 
+    const sharedBagParam = useMemo(
+        () =>
+            encodeSharedBagParam(
+                paidCartItems.map((i: CartItem) => ({
+                    variantId: String(i.variantId || i.id),
+                    quantity: Number(i.quantity || 1),
+                }))
+            ),
+        [paidCartItems]
+    )
+
+    const whatsappShareHref = useMemo(() => {
+        if (!sharedBagParam) return null
+        const origin = typeof window !== "undefined" ? window.location.origin : "https://themakeupstorewangkhei.com"
+        const url = `${origin}/cart?bag=${encodeURIComponent(sharedBagParam)}`
+        return `https://wa.me/?text=${encodeURIComponent(`Check out my beauty picks from The Makeup Store Wangkhei: ${url}`)}`
+    }, [sharedBagParam])
+
     const handleShareBag = async () => {
-        const param = encodeSharedBagParam(
-            paidCartItems.map((i: CartItem) => ({ variantId: String(i.variantId || i.id), quantity: Number(i.quantity || 1) }))
-        )
+        const param = sharedBagParam
         if (!param || typeof window === "undefined") return
         const url = `${window.location.origin}/cart?bag=${encodeURIComponent(param)}`
         try {
@@ -558,18 +574,32 @@ export default function CartPage() {
                             {totalQty} item{totalQty !== 1 ? "s" : ""}
                         </p>
                     </div>
-                    <div className="flex items-center gap-4">
+                    <div className="flex items-center gap-2.5">
                         {paidCartItems.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleShareBag}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition-colors"
-                            >
-                                {copiedBagLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-                                {copiedBagLink ? "Link Copied" : "Share Bag"}
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                                <button
+                                    type="button"
+                                    onClick={handleShareBag}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 transition-colors"
+                                >
+                                    {copiedBagLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+                                    {copiedBagLink ? "Link Copied" : "Share Bag"}
+                                </button>
+                                {whatsappShareHref && (
+                                    <a
+                                        href={whatsappShareHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        aria-label="Send bag on WhatsApp"
+                                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 transition-colors"
+                                    >
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                        WhatsApp
+                                    </a>
+                                )}
+                            </div>
                         )}
-                        <Link href="/shop" className="text-sm text-slate-400 hover:text-slate-900 transition-colors border-b border-slate-200 hover:border-slate-900 pb-0.5">
+                        <Link href="/shop" className="text-sm text-slate-400 hover:text-slate-900 transition-colors border-b border-slate-200 hover:border-slate-900 pb-0.5 ml-1.5">
                             Continue Shopping &rarr;
                         </Link>
                     </div>
@@ -1198,18 +1228,32 @@ export default function CartPage() {
                     <h1 className="text-xl font-semibold text-gray-900">
                         Bag Items ({totalQty})
                     </h1>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                         {paidCartItems.length > 0 && (
-                            <button
-                                type="button"
-                                onClick={handleShareBag}
-                                className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
-                            >
-                                {copiedBagLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Share2 className="w-3 h-3" />}
-                                {copiedBagLink ? "Copied" : "Share"}
-                            </button>
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={handleShareBag}
+                                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700"
+                                >
+                                    {copiedBagLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Share2 className="w-3 h-3" />}
+                                    {copiedBagLink ? "Copied" : "Share"}
+                                </button>
+                                {whatsappShareHref && (
+                                    <a
+                                        href={whatsappShareHref}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        aria-label="Send bag on WhatsApp"
+                                        className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700"
+                                    >
+                                        <MessageCircle className="w-3 h-3" />
+                                        WhatsApp
+                                    </a>
+                                )}
+                            </>
                         )}
-                        {freeShippingRemaining > 0 && (
+                        {freeShippingRemaining > 0 && !whatsappShareHref && (
                             <span className="text-[11px] font-semibold text-pink-600 bg-pink-50 px-2.5 py-1 rounded-full">
                                 Free store pickup at checkout
                             </span>

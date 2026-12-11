@@ -34,7 +34,7 @@ import {
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { Capacitor } from "@capacitor/core"
-import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
+import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo, isPersonalWelcomePromo } from "@/lib/app-coupon"
 
 interface CheckoutClientProps {
     profile: any
@@ -661,7 +661,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         if (isAppOnlyWelcomePromo(p) && !isNativeApp) return true
         try { return !checkPromoEligibility(p, items).isEligible } catch { return true }
     })
-    const personalWelcomePromo = allPromos.find((p: any) => Boolean(p?.assigned_user_id))
+    const personalWelcomePromo = allPromos.find(isPersonalWelcomePromo)
 
     return (
         <div className="min-h-screen bg-gray-50/80 pb-[calc(6.5rem+env(safe-area-inset-bottom))]">

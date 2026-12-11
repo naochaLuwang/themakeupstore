@@ -7,7 +7,7 @@ import { toast } from "sonner"
 import {
     Search, Package, Square, CheckSquare, Bell, BellOff,
     Download, ExternalLink, Clock, TrendingUp,
-    ChevronDown, ChevronRight, Loader2, Zap,
+    ChevronDown, ChevronRight, Loader2, Zap, ClipboardPlus,
 } from "lucide-react"
 import Link from "next/link"
 
@@ -258,14 +258,23 @@ export default function DemandPageClient({
                         Export
                     </button>
                     {selectedIds.size > 0 && (
-                        <button
-                            onClick={handleBatchNotify}
-                            disabled={isBatchNotifying}
-                            className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold tracking-normal flex items-center gap-2 hover:bg-slate-800 transition-colors disabled:opacity-50"
-                        >
-                            {isBatchNotifying ? <Loader2 className="w-4 h-4 animate-spin stroke-[1.5]" /> : <Zap className="w-4 h-4 stroke-[1.5]" />}
-                            Notify {selectedIds.size}
-                        </button>
+                        <>
+                            <Link
+                                href={`/admin/purchase?variants=${encodeURIComponent([...selectedIds].join(","))}`}
+                                className="h-9 px-4 rounded-lg border border-slate-200 bg-white text-slate-800 text-xs font-semibold tracking-normal flex items-center gap-1.5 hover:border-slate-300 transition-colors"
+                            >
+                                <ClipboardPlus className="w-4 h-4 stroke-[1.5]" />
+                                Draft PO ({selectedIds.size})
+                            </Link>
+                            <button
+                                onClick={handleBatchNotify}
+                                disabled={isBatchNotifying}
+                                className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold tracking-normal flex items-center gap-2 hover:bg-slate-800 transition-colors disabled:opacity-50"
+                            >
+                                {isBatchNotifying ? <Loader2 className="w-4 h-4 animate-spin stroke-[1.5]" /> : <Zap className="w-4 h-4 stroke-[1.5]" />}
+                                Notify {selectedIds.size}
+                            </button>
+                        </>
                     )}
                 </div>
 
@@ -339,6 +348,14 @@ export default function DemandPageClient({
                                                 <p className="text-xs text-slate-500">stock</p>
                                             </div>
                                             <div className="flex items-center gap-1.5">
+                                                <Link
+                                                    href={`/admin/purchase?variants=${encodeURIComponent(group.variantId)}`}
+                                                    className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 hover:border-slate-300 transition-colors"
+                                                    title="Draft Purchase Order"
+                                                    aria-label={`Draft purchase order for ${group.productName}`}
+                                                >
+                                                    <ClipboardPlus className="w-4 h-4 stroke-[1.5]" />
+                                                </Link>
                                                 <Link
                                                     href={`/admin/inventory?search=${encodeURIComponent(group.productName)}`}
                                                     className="w-8 h-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-700 hover:border-slate-300 transition-colors"

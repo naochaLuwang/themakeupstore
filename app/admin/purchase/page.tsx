@@ -1,11 +1,26 @@
-import { searchPurchaseSuppliers } from '@/app/actions/purchases'
+import { getPurchaseProductsByVariantIds, searchPurchaseSuppliers } from '@/app/actions/purchases'
 import Link from 'next/link'
 import PurchaseClient from './purchase-client'
 
-export default async function PurchasePage() {
+export default async function PurchasePage({
+    searchParams,
+}: {
+    searchParams?: Promise<{ variants?: string; variant?: string }>
+}) {
+    const resolved = searchParams ? await searchParams : {}
+    const rawVariants = [resolved?.variants, resolved?.variant].filter(Boolean).join(',')
+    const requestedIds = rawVariants
+        .split(',')
+        .map((id) => id.trim())
+        .filter(Boolean)
+
     let suppliers
+    let initialItems: Awaited<ReturnType<typeof getPurchaseProductsByVariantIds>> = []
     try {
-        suppliers = await searchPurchaseSuppliers()
+        ;[suppliers, initialItems] = await Promise.all([
+            searchPurchaseSuppliers(),
+            requestedIds.length > 0 ? getPurchaseProductsByVariantIds(requestedIds) : Promise.resolve([]),
+        ])
     } catch {
         return (
             <div className="space-y-6">
@@ -19,5 +34,5 @@ export default async function PurchasePage() {
             </div>
         )
     }
-    return <PurchaseClient initialSuppliers={suppliers} />
+    return <PurchaseClient initialSuppliers={suppliers} initialItems={initialItems} />
 }

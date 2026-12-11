@@ -2,6 +2,7 @@
 
 import { requireAdmin } from '@/lib/admin'
 import { createAdminClient } from '@/utils/supabase/admin'
+import { encodeSharedBagParam } from '@/lib/shared-bag'
 import {
     customerDateRange, directoryPage,
     type DirectoryParams, type CustomerDirectory, type CustomerOrder, type RecoveryDirectory,
@@ -52,7 +53,36 @@ export async function getCartRecoveryDirectory(params: { page?: string; status?:
         console.error('[Cart recovery] Read failed', { code: error.code })
         throw new Error('Unable to load abandoned carts. Please try again.')
     }
-    return data as RecoveryDirectory
+    const directory = data as RecoveryDirectory
+    if (directory?.carts?.length) {
+        try {
+            const admin = await createAdminClient()
+            const cartIds = directory.carts.map(cart => cart.id)
+            const { data: rows } = await admin
+                .from('cart_items')
+                .select('cart_id, product_variant_id, quantity')
+                .in('cart_id', cartIds)
+                .not('product_variant_id', 'is', null)
+            if (rows?.length) {
+                const byCart = new Map<string, Array<{ variantId: string; quantity: number }>>()
+                for (const row of rows as Array<{ cart_id: string; product_variant_id: string | null; quantity: number }>) {
+                    if (!row.product_variant_id) continue
+                    const list = byCart.get(row.cart_id) || []
+                    list.push({ variantId: row.product_variant_id, quantity: Number(row.quantity) || 1 })
+                    byCart.set(row.cart_id, list)
+                }
+                for (const cart of directory.carts) {
+                    const entries = byCart.get(cart.id)
+                    if (!entries?.length) continue
+                    const encoded = encodeSharedBagParam(entries)
+                    if (encoded) cart.recovery_bag = encoded
+                }
+            }
+        } catch {
+            // Leave recovery_bag unset if secondary item lookup fails
+        }
+    }
+    return directory
 }
 
 export async function getCustomer360Insights(id: string) {

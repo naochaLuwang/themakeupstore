@@ -19,11 +19,11 @@ export default async function AdminLayout({
 
     const { data: profile } = await supabase
         .from("profiles")
-        .select("full_name, is_admin, user_type")
+        .select("full_name, is_admin, user_type, deleted_at")
         .eq("id", user.id)
         .single()
 
-    const isAdmin = profile?.is_admin || profile?.user_type === 'admin';
+    const isAdmin = (profile?.is_admin || profile?.user_type === 'admin') && !profile?.deleted_at;
     if (!isAdmin) {
         redirect("/")
     }

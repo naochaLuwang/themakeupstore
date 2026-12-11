@@ -233,6 +233,13 @@ it('surfaces a one-tap welcome offer banner in checkout for personal promo codes
   expect(container.textContent).toContain('Welcome Gift · Save ₹200 (WELCOME7K9P2M)')
   expect(container.textContent).toContain('Unlocked! Tap Apply to save instantly.')
 })
+it('does not label wheel coupons as Welcome Gift when a real personal welcome offer exists',async()=>{
+  const wheelPromo={id:'wheel',code:'SPINABC1234567',apply_to:'all',discount_type:'fixed',discount_value:50,min_order_amount:999,assigned_user_id:'customer',welcome_source:'wheel',is_active:true}
+  const welcomePromo={id:'welcome',code:'WELCOME7K9P2M',apply_to:'all',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'customer',welcome_source:'referral',is_active:true}
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} allPromos={[wheelPromo,welcomePromo]}/>))
+  expect(container.textContent).not.toContain('Welcome Gift · Save ₹50 (SPINABC1234567)')
+  expect(container.textContent).toContain('Welcome Gift · Save ₹200 (WELCOME7K9P2M)')
+})
 it('blocks applying app_signup welcome vouchers on the website and unlocks them inside the native mobile app',async()=>{
   const appPromo={id:'wp2',code:'APPWELCOME200',apply_to:'all',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'customer',welcome_source:'app_signup',is_active:true}
   const spy=vi.spyOn(Capacitor,'isNativePlatform').mockReturnValue(false)

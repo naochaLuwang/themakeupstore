@@ -3,6 +3,8 @@ import { readCatalogPages } from "@/lib/catalog-pages"
 import { formatIstShortDate } from "@/lib/admin-reports"
 import { Plus, Edit3, Ticket, Search, UserCheck, Sparkles, TrendingUp, Tag } from "lucide-react"
 import { PromoStatusToggle, DeletePromoButton } from "@/components/admin/PromoControls"
+import { loadAdminOfferOverlaps } from "@/lib/admin-offer-overlaps-server"
+import { OfferOverlapBanner } from "@/components/admin/offer-overlap-banner"
 import Link from "next/link"
 
 type PromoScope = "campaigns" | "personal" | "all"
@@ -54,7 +56,7 @@ export default async function AdminPromosPage({
     const from = (page - 1) * PROMO_PAGE_SIZE
     const to = from + PROMO_PAGE_SIZE - 1
 
-    const [promosRes, campaignCountRes, personalCountRes, promoOrders] = await Promise.all([
+    const [promosRes, campaignCountRes, personalCountRes, promoOrders, offerOverlaps] = await Promise.all([
         promosQuery.range(from, to),
         supabase.from("promo_codes").select("id", { count: "exact", head: true }).is("assigned_user_id", null),
         supabase.from("promo_codes").select("id", { count: "exact", head: true }).not("assigned_user_id", "is", null),
@@ -69,6 +71,7 @@ export default async function AdminPromosPage({
                     .range(rangeFrom, rangeTo),
             1000
         ),
+        loadAdminOfferOverlaps(supabase).catch(() => []),
     ])
 
     const promos = promosRes.data || []
@@ -119,6 +122,8 @@ export default async function AdminPromosPage({
                     </Link>
                 </div>
             </div>
+
+            <OfferOverlapBanner overlaps={offerOverlaps} focusKind="promo" />
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="rounded-2xl border bg-white p-5 shadow-sm">

@@ -75,7 +75,8 @@ function calculateDiscountPercentage(finalPrice: number, originalPrice: number):
     return Math.round(((originalPrice - finalPrice) / originalPrice) * 100)
 }
 
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [], initialVariantId = null }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null }) {
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [], initialVariantId = null, orderedVariantIds = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null; orderedVariantIds?: string[] }) {
+    const orderedVariantSet = useMemo(() => new Set(orderedVariantIds), [orderedVariantIds])
     const router = useRouter()
     const supabase = createClient()
     const { sales: liveFlashSales, loaded: flashLoaded, userTier: contextUserTier } = useFlashSales()
@@ -943,7 +944,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 {hasVariants && (
                     <div className="px-4 py-4 border-b border-gray-100">
                         <div className="flex items-center justify-between mb-3">
-                            <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="text-sm font-semibold text-gray-900 truncate">{selectedVariantData?.title || "Select Shade"}</span>
+                                {selectedVariantData?.id && orderedVariantSet.has(selectedVariantData.id) && (
+                                    <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                        Ordered before
+                                    </span>
+                                )}
+                            </div>
                             <div className="flex items-center gap-3">
                                 {product.product_variants.length > 1 && (
                                     <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
@@ -1443,7 +1451,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             {hasVariants && (
                                 <div>
                                     <div className="flex items-center justify-between mb-3">
-                                        <span className="text-sm font-semibold text-gray-900">{selectedVariantData?.title || "Select Shade"}</span>
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className="text-sm font-semibold text-gray-900 truncate">{selectedVariantData?.title || "Select Shade"}</span>
+                                            {selectedVariantData?.id && orderedVariantSet.has(selectedVariantData.id) && (
+                                                <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                                                    Ordered before
+                                                </span>
+                                            )}
+                                        </div>
                                         <div className="flex items-center gap-3">
                                             {(product?.product_variants?.length || 0) > 1 && (
                                                 <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
@@ -1827,6 +1842,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         {v.title && (
                                             <span className="text-[10px] font-medium text-gray-600 text-center leading-tight">{v.title}</span>
                                         )}
+                                        {orderedVariantSet.has(v.id) && (
+                                            <span className="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800">
+                                                Ordered before
+                                            </span>
+                                        )}
                                         <span className="text-[10px] font-bold text-gray-900">₹{Math.round(vp.salePrice)}</span>
                                     </button>
                                 )
@@ -1852,6 +1872,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     fallbackImage={product.thumbnail_url}
                     variants={product?.product_variants || []}
                     selectedVariantId={selectedVariant}
+                    skinTone={initialBeautyProfile?.skinTone ?? null}
+                    orderedVariantIds={orderedVariantIds}
                     getVariantPrice={getVariantPrice}
                     onSelectVariant={(variantId) => {
                         const v = (product?.product_variants || []).find((row: any) => row.id === variantId)

@@ -81,3 +81,35 @@ it('preserves the table status filter in pagination links', async () => {
     expect([...container.querySelectorAll('a')].map(link => link.getAttribute('href'))).toContain('/admin/abandoned-carts?status=pending&page=3')
     expect(container.querySelector('a[href="/admin/abandoned-carts?status=pending"]')).toBeInTheDocument()
 })
+
+it('copies shared recovery bag link and renders WhatsApp deep link when cart items and phone exist', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    const variantUuid = '11111111-1111-4111-8111-111111111111'
+    const withBag: RecoveryDirectory = {
+        ...directory,
+        carts: [
+            {
+                ...directory.carts[0],
+                full_name: 'Nadia Devi',
+                phone: '9876543210',
+                recovery_bag: `${variantUuid}:2`,
+            },
+        ],
+    }
+    await render(withBag)
+
+    const copyBtn = [...container.querySelectorAll('button')].find(btn =>
+        btn.getAttribute('aria-label')?.includes('Copy recovery link for Nadia Devi')
+    )
+    expect(copyBtn).toBeTruthy()
+    await act(async () => {
+        copyBtn!.click()
+    })
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/cart?bag=${variantUuid}:2`)
+    expect(copyBtn!.textContent).toContain('Copied')
+
+    const waLink = container.querySelector('a[href^="https://wa.me/919876543210"]') as HTMLAnchorElement | null
+    expect(waLink).toBeTruthy()
+    expect(decodeURIComponent(waLink!.href)).toContain(`/cart?bag=${variantUuid}:2`)
+})

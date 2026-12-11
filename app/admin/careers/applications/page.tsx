@@ -31,13 +31,12 @@ const TYPE_LABELS: Record<string, string> = {
 }
 
 export default async function AdminJobApplicationsPage() {
-    const supabase = await createClient()
-
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) redirect('/login')
-
-    const { data: profile } = await supabase.from('profiles').select('is_admin, user_type').eq('id', user.id).single()
-    if (!profile?.is_admin && profile?.user_type !== 'admin') redirect('/')
+    let supabase
+    try {
+        ({ supabase } = await requireAdmin())
+    } catch {
+        redirect('/')
+    }
 
     const { data: allApps } = await supabase
         .from('job_applications')

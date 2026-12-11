@@ -4,8 +4,8 @@ import { useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { sendRecoveryEmails } from '@/app/actions/cart'
-import { directoryDateLabel, directoryHref, type RecoveryDirectory, type RecoveryResult } from '@/lib/admin-directory'
-import { Mail, Loader2, CheckCircle2, ShoppingBag, RefreshCw } from 'lucide-react'
+import { directoryDateLabel, directoryHref, recoveryWhatsAppUrl, type RecoveryDirectory, type RecoveryResult } from '@/lib/admin-directory'
+import { Mail, Loader2, CheckCircle2, ShoppingBag, RefreshCw, Copy, Check, MessageCircle } from 'lucide-react'
 
 export function AbandonedCartsClient({ directory, status }: { directory: RecoveryDirectory; status: string }) {
     const router = useRouter()
@@ -14,6 +14,7 @@ export function AbandonedCartsClient({ directory, status }: { directory: Recover
     const [refreshing, startRefresh] = useTransition()
     const [result, setResult] = useState<RecoveryResult | null>(null)
     const [error, setError] = useState('')
+    const [copiedCartId, setCopiedCartId] = useState<string | null>(null)
     const outcomes = new Map(result?.outcomes.map(outcome => [outcome.id, outcome]) || [])
     const pendingIds = directory.carts.filter(cart => !cart.abandoned_email_sent_at && cart.email &&
         !['sent', 'unconfirmed'].includes(outcomes.get(cart.id)?.status || '')).map(cart => cart.id)
@@ -84,7 +85,7 @@ export function AbandonedCartsClient({ directory, status }: { directory: Recover
             {directory.carts.length === 0 ? <div className="rounded-2xl border bg-white p-12 text-center shadow-sm"><ShoppingBag className="w-8 h-8 text-slate-300 mx-auto mb-3" /><p className="text-sm text-slate-500">No abandoned carts match this view.</p></div> : (
                 <div className="rounded-2xl border bg-white overflow-x-auto shadow-sm min-w-0 max-w-full">
                     <table className="w-full text-sm"><thead className="bg-slate-50"><tr>
-                        {['Customer', 'Items', 'Last active (IST)', 'Recovery email'].map(label => <th key={label} className="text-left py-4 px-6 text-xs font-semibold text-slate-500">{label}</th>)}
+                        {['Customer', 'Items', 'Last active (IST)', 'Recovery email', 'Bag link'].map(label => <th key={label} className="text-left py-4 px-6 text-xs font-semibold text-slate-500">{label}</th>)}
                     </tr></thead><tbody className="divide-y divide-slate-100">
                         {directory.carts.map(cart => {
                             const outcome = outcomes.get(cart.id)
@@ -99,6 +100,44 @@ export function AbandonedCartsClient({ directory, status }: { directory: Recover
                                         : outcome?.status === 'failed' ? <span className="text-xs text-red-600">{outcome.message || 'Sending failed. Try again.'}</span>
                                         : outcome?.status === 'skipped' ? <span className="text-xs text-slate-500">No longer eligible</span>
                                         : !cart.email ? <span className="text-xs text-amber-700">Email unavailable</span> : <span className="text-xs text-slate-500">Pending</span>}
+                                </td>
+                                <td className="py-4 px-6 whitespace-nowrap">
+                                    {cart.recovery_bag ? (() => {
+                                        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://themakeupstorewangkhei.com'
+                                        const bagUrl = `${origin}/cart?bag=${cart.recovery_bag}`
+                                        const waUrl = recoveryWhatsAppUrl(cart.phone, bagUrl, cart.full_name, cart.item_count)
+                                        const copied = copiedCartId === cart.id
+                                        return (
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    aria-label={`Copy recovery link for ${cart.full_name || 'customer'}`}
+                                                    onClick={() => {
+                                                        navigator.clipboard?.writeText(bagUrl)?.catch(() => {})
+                                                        setCopiedCartId(cart.id)
+                                                        window.setTimeout(() => setCopiedCartId(prev => (prev === cart.id ? null : prev)), 2000)
+                                                    }}
+                                                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300"
+                                                >
+                                                    {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5 text-slate-500" />}
+                                                    {copied ? 'Copied' : 'Copy link'}
+                                                </button>
+                                                {waUrl && (
+                                                    <a
+                                                        href={waUrl}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                                                    >
+                                                        <MessageCircle className="w-3.5 h-3.5" />
+                                                        WhatsApp
+                                                    </a>
+                                                )}
+                                            </div>
+                                        )
+                                    })() : (
+                                        <span className="text-xs text-slate-400">No items</span>
+                                    )}
                                 </td>
                             </tr>
                         })}

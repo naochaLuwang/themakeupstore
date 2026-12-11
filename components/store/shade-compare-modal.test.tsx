@@ -71,4 +71,28 @@ describe("ShadeCompareModal", () => {
         expect(onQuickAddVariant).toHaveBeenCalledWith(variants[0])
         expect(onClose).toHaveBeenCalled()
     })
+
+    it("highlights undertone match when saved skinTone is provided or selected", async () => {
+        await act(async () => {
+            root.render(
+                <ShadeCompareModal
+                    open={true}
+                    onClose={() => {}}
+                    productName="Skin Tint"
+                    variants={variants}
+                    selectedVariantId="v1"
+                    skinTone="Medium · Warm"
+                    orderedVariantIds={["v2"]}
+                    getVariantPrice={(v) => ({ salePrice: Number(v.price || 799), mrp: 899 })}
+                    onSelectVariant={() => {}}
+                    onQuickAddVariant={() => {}}
+                />
+            )
+        })
+
+        const dialog = container.querySelector('[role="dialog"]')!
+        expect(dialog.textContent).toContain("Matches your undertone")
+        expect(dialog.textContent).toContain("Medium · Warm")
+        expect(dialog.textContent).toContain("Ordered before")
+    })
 })

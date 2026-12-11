@@ -10,6 +10,23 @@ export type CustomerDirectory = {
 export type RecoveryCart = {
     id: string; user_id: string; full_name: string | null; phone: string | null;
     email: string | null; updated_at: string; abandoned_email_sent_at: string | null; item_count: number;
+    recovery_bag?: string;
+}
+
+export function recoveryWhatsAppUrl(
+    phone: string | null | undefined,
+    bagUrl: string,
+    customerName?: string | null,
+    itemCount?: number
+): string | null {
+    const digits = (phone || '').replace(/\D/g, '')
+    const local10 = digits.length === 12 && digits.startsWith('91') ? digits.slice(2) : digits
+    if (!/^[6-9]\d{9}$/.test(local10)) return null
+    const first = (customerName || '').trim().split(/\s+/)[0] || ''
+    const greeting = first ? `Hi ${first}! ` : 'Hi! '
+    const countLabel = itemCount && itemCount > 0 ? `${itemCount} beauty pick${itemCount === 1 ? '' : 's'}` : 'your beauty picks'
+    const text = `${greeting}You left ${countLabel} in your bag at The Makeup Store Wangkhei. Open your ready bag in 1 tap: ${bagUrl}`
+    return `https://wa.me/91${local10}?text=${encodeURIComponent(text)}`
 }
 export type RecoveryDirectory = {
     carts: RecoveryCart[]; stats: { pending: number; sent: number; recent: number; unreachable: number };

@@ -197,7 +197,7 @@ export function AdminRewardsClient({ stats, stuckPending }: { stats: any; stuckP
             )}
 
             {/* Operational Links */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 {[
                     { label: "Manage Reward Products", href: "/admin/rewards/products", icon: Package, desc: "Add, edit, or remove catalog items" },
                     { label: "Coupon Management", href: "/admin/rewards/coupons", icon: Ticket, desc: "View issued coupons and usage" },

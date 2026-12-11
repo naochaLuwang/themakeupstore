@@ -9,6 +9,7 @@ const mocks=vi.hoisted(()=>({
   fetch:vi.fn(),
   push:vi.fn(),
   getUser:vi.fn(),
+  getActivePromos:vi.fn(),
   wishlistLookup:vi.fn(),
   wishlistInsert:vi.fn(),
   getLatestReorderSummary:vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('@/hooks/use-recently-viewed',()=>{
   const state={items:[],clear:()=>{}}
   return {useRecentlyViewed:(selector:(value:typeof state)=>unknown)=>selector(state)}
 })
-vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn()}))
+vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn(),getActivePromos:mocks.getActivePromos}))
 vi.mock('@/app/actions/reorder',()=>({
   getLatestReorderSummary:mocks.getLatestReorderSummary,
   getReorderCartItems:mocks.getReorderCartItems,
@@ -53,6 +54,7 @@ beforeEach(()=>{
   vi.useFakeTimers();vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);vi.stubGlobal('fetch',mocks.fetch);mocks.fetch.mockReset()
   mocks.push.mockReset()
   mocks.getUser.mockReset();mocks.getUser.mockResolvedValue({data:{user:{id:'u1'}}})
+  mocks.getActivePromos.mockReset();mocks.getActivePromos.mockResolvedValue([])
   mocks.wishlistLookup.mockReset();mocks.wishlistLookup.mockResolvedValue({data:null,error:null})
   mocks.wishlistInsert.mockReset();mocks.wishlistInsert.mockResolvedValue({error:null})
   mocks.getLatestReorderSummary.mockReset();mocks.getLatestReorderSummary.mockResolvedValue(null)
@@ -234,4 +236,21 @@ it('renders empty-cart quick refill and loads shared ?bag= items into the cart',
   const addShared=[...container.querySelectorAll('button')].find(b=>b.textContent?.includes('Add All to Bag'))!
   await act(async()=>{addShared.click();await Promise.resolve()})
   expect(useCart.getState().items.some((i)=>i.name==='Shared Serum')).toBe(true)
+
+  const waShare=container.querySelector('a[href^="https://wa.me/?text="]') as HTMLAnchorElement | null
+  expect(waShare).toBeTruthy()
+  expect(decodeURIComponent(waShare!.href)).toContain('/cart?bag=')
+  window.history.replaceState({},'','/cart')
+})
+
+it('excludes wheel coupons from the Welcome Gift banner while preserving actual welcome offers',async()=>{
+  mocks.fetch.mockResolvedValue(response({success:true,quote:validQuote()}))
+  mocks.getActivePromos.mockResolvedValue([
+    {id:'wheel',code:'SPINABC1234567',discount_type:'fixed',discount_value:50,min_order_amount:999,assigned_user_id:'u1',welcome_source:'wheel',is_active:true},
+    {id:'welcome',code:'WELCOME7K9P2M',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'u1',welcome_source:'referral',is_active:true},
+  ])
+  await render()
+  await settle()
+  expect(container.textContent).not.toContain('Welcome Gift · ₹50 Off (SPINABC1234567)')
+  expect(container.textContent).toContain('Welcome Gift · ₹200 Off (WELCOME7K9P2M)')
 })

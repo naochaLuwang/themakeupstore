@@ -24,7 +24,13 @@ import {
 type Item = PurchaseProduct & { quantity: string; unit_cost: string }
 const field = 'h-10 rounded-lg border-slate-200 text-sm'
 
-export default function PurchaseClient({ initialSuppliers }: { initialSuppliers: Supplier[] }) {
+export default function PurchaseClient({
+    initialSuppliers,
+    initialItems = [],
+}: {
+    initialSuppliers: Supplier[]
+    initialItems?: PurchaseProduct[]
+}) {
     const router = useRouter()
     const [suppliers, setSuppliers] = useState(initialSuppliers)
     const [supplierQuery, setSupplierQuery] = useState('')
@@ -34,7 +40,13 @@ export default function PurchaseClient({ initialSuppliers }: { initialSuppliers:
     const [products, setProducts] = useState<PurchaseProduct[]>([])
     const [searching, setSearching] = useState(false)
     const [searchError, setSearchError] = useState('')
-    const [items, setItems] = useState<Item[]>([])
+    const [items, setItems] = useState<Item[]>(() =>
+        initialItems.map((product) => ({
+            ...product,
+            quantity: '1',
+            unit_cost: product.last_cost === null ? '' : String(product.last_cost),
+        }))
+    )
     const [reference, setReference] = useState('')
     const [expected, setExpected] = useState('')
     const [notes, setNotes] = useState('')

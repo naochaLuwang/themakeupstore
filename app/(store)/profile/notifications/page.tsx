@@ -1,6 +1,8 @@
 import { createClient } from "@/utils/supabase/server";
 import { NotificationSettings } from "@/components/profile/NotificationSettings";
 import { NotificationsInbox } from "@/components/store/notifications-inbox";
+import { WatchedStockAlerts } from "@/components/store/watched-stock-alerts";
+import { getMyStockAlerts } from "@/app/actions/stock-alerts";
 import { Bell, ShieldCheck, Mail, ArrowLeft, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { Breadcrumbs } from "@/components/store/breadcrumbs";
@@ -17,12 +19,15 @@ export default async function NotificationsPage() {
         );
     }
 
-    const { data: inboxRows } = await supabase
-        .from("user_notifications")
-        .select("id, title, body, type, link_url, image_url, is_read, created_at")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false })
-        .limit(40);
+    const [{ data: inboxRows }, stockAlerts] = await Promise.all([
+        supabase
+            .from("user_notifications")
+            .select("id, title, body, type, link_url, image_url, is_read, created_at")
+            .eq("user_id", user.id)
+            .order("created_at", { ascending: false })
+            .limit(40),
+        getMyStockAlerts().catch(() => []),
+    ]);
 
     return (
         <div className="min-h-screen bg-white pb-0 selection:bg-pink-100">
@@ -66,6 +71,7 @@ export default async function NotificationsPage() {
                     ]}
                 />
                 <NotificationsInbox initialNotifications={inboxRows || []} />
+                <WatchedStockAlerts initialAlerts={stockAlerts} />
                 {/* Real-time Push Section */}
                 <section className="bg-[#fffafa] rounded-[2rem] p-8 border border-pink-100/50 relative overflow-hidden group">
                     <div className="absolute top-0 right-0 p-4 opacity-10 group-hover:rotate-12 transition-transform">

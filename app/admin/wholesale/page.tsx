@@ -7,14 +7,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { requireAdmin } from "@/lib/admin"
 
 export default async function AdminWholesalePanel() {
-    const supabase = await createClient()
-
-    // 1. Auth Guard
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) redirect('/login')
-
-    const { data: profile } = await supabase.from('profiles').select('is_admin, user_type').eq('id', user.id).single()
-    if (!profile?.is_admin && profile?.user_type !== 'admin') redirect('/')
+    let supabase
+    try {
+        ({ supabase } = await requireAdmin())
+    } catch {
+        redirect('/')
+    }
 
     // 2. Fetch All Applications
     const { data: allApps } = await supabase

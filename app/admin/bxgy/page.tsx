@@ -1,14 +1,19 @@
 import { requireAdmin } from "@/lib/admin"
 import { Plus, Edit3, Zap } from "lucide-react"
 import { BXGYStatusToggle, DeleteBXGYButton } from "@/components/admin/PromoControls"
+import { loadAdminOfferOverlaps } from "@/lib/admin-offer-overlaps-server"
+import { OfferOverlapBanner } from "@/components/admin/offer-overlap-banner"
 import Link from "next/link"
 
 export default async function AdminBXGYPage() {
     const {supabase} = await requireAdmin()
-    const { data: rules } = await supabase
-        .from('buy_x_get_y')
-        .select('*')
-        .order('created_at', { ascending: false })
+    const [{ data: rules }, offerOverlaps] = await Promise.all([
+        supabase
+            .from('buy_x_get_y')
+            .select('*')
+            .order('created_at', { ascending: false }),
+        loadAdminOfferOverlaps(supabase).catch(() => []),
+    ])
 
     return (
         <div className="space-y-6">
@@ -21,6 +26,8 @@ export default async function AdminBXGYPage() {
                     <Plus className="w-4 h-4 stroke-[1.5]" /> New Rule
                 </Link>
             </div>
+
+            <OfferOverlapBanner overlaps={offerOverlaps} focusKind="bxgy" />
 
             <div className="rounded-2xl border bg-white overflow-x-auto shadow-sm min-w-0 max-w-full">
                 <table className="w-full">

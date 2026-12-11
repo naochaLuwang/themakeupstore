@@ -57,6 +57,9 @@ it('renders benefits for all three tiers and marks current, unlocked, and locked
   expect(host.textContent).not.toContain('How It Works')
 
   const fullText = host.textContent || ''
+  expect(fullText).toContain('120')
+  expect(fullText).toContain('Worth ₹120 off at checkout')
+  expect(fullText).toContain('240 coins')
   expect(fullText.indexOf('Transaction History')).toBeGreaterThan(-1)
   expect(fullText.indexOf('Transaction History')).toBeLessThan(fullText.indexOf('Your Tier'))
   expect(fullText.indexOf('Your Tier')).toBeLessThan(fullText.indexOf('Tier Benefits'))
@@ -81,6 +84,25 @@ it('renders benefits for all three tiers and marks current, unlocked, and locked
   expect(goldCard.textContent).toContain('Unlocks at ₹25,000')
   expect(goldCard.textContent).toContain('First early access to flash sales')
 
+  expect(host.querySelector('[data-invite-earn-card]')).toBeNull()
+})
+
+it('keeps the Glow Wheel hidden from rewards', async () => {
+  mocks.getLoyaltyData.mockResolvedValue({
+    points: { balance: 120, lifetime_earned: 240, tier: 'silver' },
+    totalSpend: 15000,
+    nextTier: { tier: 'gold', label: 'M Privé', minSpend: 25000 },
+    transactions: [],
+    adminTierOverride: null,
+  })
+
+  const ui = await RewardsPage()
+  await act(async () => root.render(ui))
+  expect(host.querySelector('[data-reward-wheel]')).toBeNull()
+  expect(host.querySelector('a[href="/rewards/wheel"]')).toBeNull()
+  const text = host.textContent || ''
+  expect(text.indexOf('Transaction History')).toBeLessThan(text.indexOf('Your Tier'))
+  expect(text.indexOf('Your Tier')).toBeLessThan(text.indexOf('Tier Benefits'))
   expect(host.querySelector('[data-invite-earn-card]')).toBeNull()
 })
 

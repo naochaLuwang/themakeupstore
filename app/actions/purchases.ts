@@ -46,6 +46,75 @@ export async function searchPurchaseProducts(search: string): Promise<PurchasePr
     return data as PurchaseProduct[]
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export async function getPurchaseProductsByVariantIds(variantIds: string[]): Promise<PurchaseProduct[]> {
+    const { supabase } = await requireAdmin()
+    const uniqueIds = [...new Set(variantIds.map((id) => id.trim()).filter((id) => UUID_REGEX.test(id)))].slice(0, 50)
+    if (uniqueIds.length === 0) return []
+
+    const [{ data: variants, error }, { data: costRows }] = await Promise.all([
+        supabase
+            .from('product_variants')
+            .select('id, product_id, title, sku, stock, price, products!inner(id, name, brand, status)')
+            .in('id', uniqueIds),
+        supabase
+            .from('purchase_order_items')
+            .select('variant_id, unit_cost, purchase_orders!inner(created_at, received_at)')
+            .in('variant_id', uniqueIds)
+            .gt('received_quantity', 0)
+            .gte('unit_cost', 0),
+    ])
+
+    if (error || !variants?.length) return []
+
+    const latestCost = new Map<string, { cost: number; ts: number }>()
+    for (const row of (costRows || []) as Array<{
+        variant_id: string
+        unit_cost: number | string
+        purchase_orders: { created_at?: string | null; received_at?: string | null } | { created_at?: string | null; received_at?: string | null }[] | null
+    }>) {
+        const po = Array.isArray(row.purchase_orders) ? row.purchase_orders[0] : row.purchase_orders
+        const ts = new Date(po?.received_at || po?.created_at || 0).getTime() || 0
+        const cost = Number(row.unit_cost)
+        if (!Number.isFinite(cost) || cost < 0) continue
+        const prev = latestCost.get(row.variant_id)
+        if (!prev || ts >= prev.ts) {
+            latestCost.set(row.variant_id, { cost, ts })
+        }
+    }
+
+    const byId = new Map<string, PurchaseProduct>()
+    for (const v of variants as Array<{
+        id: string
+        product_id: string
+        title: string | null
+        sku: string | null
+        stock: number | null
+        price: number | null
+        products:
+            | { id: string; name: string; brand: string | null; status: string }
+            | { id: string; name: string; brand: string | null; status: string }[]
+    }>) {
+        const p = Array.isArray(v.products) ? v.products[0] : v.products
+        if (!p) continue
+        byId.set(v.id, {
+            variant_id: v.id,
+            product_id: v.product_id,
+            name: p.name,
+            title: v.title,
+            sku: v.sku,
+            brand: p.brand,
+            stock: Number(v.stock ?? 0),
+            selling_price: Number(v.price ?? 0),
+            last_cost: latestCost.get(v.id)?.cost ?? null,
+            status: p.status,
+        })
+    }
+
+    return uniqueIds.map((id) => byId.get(id)).filter((item): item is PurchaseProduct => Boolean(item))
+}
+
 export async function searchPurchaseSuppliers(search = ''): Promise<Supplier[]> {
     const { supabase } = await requireAdmin()
     const q = search

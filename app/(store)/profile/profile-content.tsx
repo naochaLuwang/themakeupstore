@@ -1,11 +1,15 @@
 "use client"
 
 import * as React from "react"
-import { useState } from "react"
+import { useState, useTransition } from "react"
 import { createClient } from "@/utils/supabase/client"
 import { loyaltyTierLabel } from "@/lib/loyalty-tiers"
 import type { BeautyProfileData } from "@/lib/beauty-profile"
 import { BeautyProfileCard } from "@/components/store/beauty-profile-card"
+import { WatchedStockAlerts } from "@/components/store/watched-stock-alerts"
+import type { UserNotificationItem } from "@/components/store/notifications-inbox"
+import { markNotificationsRead } from "@/app/actions/notifications"
+import type { WatchedStockAlert } from "@/app/actions/stock-alerts"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { motion, useReducedMotion } from "framer-motion"
@@ -14,9 +18,8 @@ import {
     ShoppingBag, Heart, MapPin, Settings,
     LogOut, ShieldCheck, Bell,
     Package, ChevronRight, User,
-    MessageCircle, Info, FileText, RotateCcw,
-    Gift, Clock, History, Award, Coins, Star, TrendingUp,
-    X, Loader2, UserPlus,
+    Gift, Clock, History, Award, Star, TrendingUp, Crown,
+    X, Loader2, UserPlus, CheckCheck,
 } from "lucide-react"
 
 function formatPrice(amount: number) {
@@ -37,8 +40,121 @@ const statusCfg: Record<string, { label: string; color: string; bg: string }> = 
     cancelled: { label: "Cancelled", color: "text-red-600", bg: "bg-red-50" },
 }
 
+function ProfileRecentUpdates({
+    notifications,
+    unreadCount,
+    compact = false,
+}: {
+    notifications: UserNotificationItem[]
+    unreadCount: number
+    compact?: boolean
+}) {
+    const [items, setItems] = useState<UserNotificationItem[]>(notifications)
+    const [unread, setUnread] = useState<number>(unreadCount)
+    const [isPending, startTransition] = useTransition()
+
+    const handleMarkAllRead = () => {
+        if (unread === 0 || isPending) return
+        const prevItems = items
+        const prevUnread = unread
+        setItems((list) => list.map((item) => ({ ...item, is_read: true })))
+        setUnread(0)
+        startTransition(async () => {
+            const res = await markNotificationsRead()
+            if (!res.ok) {
+                setItems(prevItems)
+                setUnread(prevUnread)
+            }
+        })
+    }
+
+    return (
+        <section
+            aria-label="Recent updates"
+            className={
+                compact
+                    ? "rounded-xl border border-slate-100 bg-white shadow-sm overflow-hidden"
+                    : "rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden"
+            }
+        >
+            <div className={compact ? "flex items-center justify-between px-4 py-3 border-b border-slate-50" : "flex items-center justify-between px-6 py-4 border-b border-slate-100"}>
+                <div className="flex items-center gap-2.5 min-w-0">
+                    <Bell className={compact ? "w-3.5 h-3.5 text-[#fc2779] shrink-0" : "w-4 h-4 text-[#fc2779] shrink-0"} />
+                    <h2 className={compact ? "text-xs font-black tracking-tight text-slate-800" : "text-base font-black tracking-tight text-slate-900"}>
+                        Recent Updates
+                    </h2>
+                    {unread > 0 && (
+                        <span className="rounded-full bg-[#fc2779] px-1.5 py-0.5 text-[10px] font-bold text-white leading-none">
+                            {unread}
+                        </span>
+                    )}
+                </div>
+                {unread > 0 && (
+                    <button
+                        type="button"
+                        onClick={handleMarkAllRead}
+                        disabled={isPending}
+                        className={
+                            compact
+                                ? "inline-flex items-center gap-1 text-[10px] font-bold text-[#fc2779] hover:opacity-80 shrink-0 disabled:opacity-50"
+                                : "inline-flex items-center gap-1 text-xs font-bold text-[#fc2779] hover:opacity-80 shrink-0 disabled:opacity-50"
+                        }
+                    >
+                        <CheckCheck className={compact ? "w-3 h-3" : "w-3.5 h-3.5"} />
+                        Mark read
+                    </button>
+                )}
+            </div>
+            {items.length > 0 ? (
+                <div className={compact ? "divide-y divide-slate-50 max-h-64 overflow-y-auto" : "divide-y divide-slate-50 max-h-80 overflow-y-auto"}>
+                    {items.map((note) => {
+                        const dateLabel = new Date(note.created_at).toLocaleDateString("en-IN", {
+                            day: "numeric",
+                            month: "short",
+                        })
+                        const rowBody = (
+                            <div className="flex items-start gap-3">
+                                <span
+                                    className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
+                                        note.is_read ? "bg-slate-200" : "bg-[#fc2779]"
+                                    }`}
+                                />
+                                <div className="min-w-0 flex-1">
+                                    <div className="flex items-baseline justify-between gap-2">
+                                        <p className="text-xs font-bold text-slate-800 truncate">{note.title}</p>
+                                        <span className="text-[10px] text-slate-400 shrink-0">{dateLabel}</span>
+                                    </div>
+                                    <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5">{note.body}</p>
+                                </div>
+                            </div>
+                        )
+                        return note.link_url ? (
+                            <Link
+                                key={note.id}
+                                href={note.link_url}
+                                className={compact ? "block px-4 py-3 hover:bg-slate-50/70" : "block px-6 py-3.5 hover:bg-slate-50/70"}
+                            >
+                                {rowBody}
+                            </Link>
+                        ) : (
+                            <div key={note.id} className={compact ? "px-4 py-3" : "px-6 py-3.5"}>
+                                {rowBody}
+                            </div>
+                        )
+                    })}
+                </div>
+            ) : (
+                <div className={compact ? "px-4 py-6 text-center" : "px-6 py-10 text-center"}>
+                    <Bell className={compact ? "w-6 h-6 text-slate-200 mx-auto mb-1.5" : "w-8 h-8 text-slate-200 mx-auto mb-2"} />
+                    <p className="text-xs font-medium text-slate-400">You&apos;re all caught up</p>
+                </div>
+            )}
+        </section>
+    )
+}
+
 export function ProfileContent({
-    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, totalSpent, recentOrders, thumbMap, giftCards, loyaltyData, beautyProfile = null,
+    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, recentNotifications = [], stockAlerts = [], totalSpent, recentOrders, thumbMap, giftCards, loyaltyData, beautyProfile = null,
 }: {
     profile: any
     user: { email: string; id: string }
@@ -46,6 +162,8 @@ export function ProfileContent({
     wishlistCount: number
     addressesCount: number
     unreadNotificationsCount?: number
+    recentNotifications?: UserNotificationItem[]
+    stockAlerts?: WatchedStockAlert[]
     totalSpent: number
     recentOrders: any[]
     thumbMap: Record<string, string>
@@ -199,25 +317,12 @@ export function ProfileContent({
                                     <Settings className="w-4 h-4 text-slate-400" />
                                     <span className="text-sm font-semibold text-slate-700">Account Settings</span>
                                 </Link>
-                                <Link href="/contact" className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-slate-50 transition-colors">
-                                    <MessageCircle className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-semibold text-slate-700">Contact Us</span>
-                                </Link>
-                                <div className="my-2 border-t border-slate-100" />
-                                <Link href="/legal/return_policy" className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-slate-50 transition-colors">
-                                    <RotateCcw className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-semibold text-slate-700">Return Policy</span>
-                                </Link>
-                                <Link href="/legal/privacy_policy" className="flex items-center gap-3 px-4 py-2.5 rounded-xl hover:bg-slate-50 transition-colors">
-                                    <FileText className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-semibold text-slate-700">Privacy Policy</span>
-                                </Link>
                             </nav>
                         </aside>
 
                         {/* Main content */}
                         <main className="space-y-8 min-w-0">
-                            {/* Stats */}
+                            {/* 1. Stats Snapshot */}
                             <div className="grid grid-cols-2 lg:grid-cols-4 gap-6">
                                 <Link href="/profile/orders" className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm hover:border-[#fc2779]/30 transition-colors">
                                     <div className="w-10 h-10 rounded-xl bg-rose-50 flex items-center justify-center mb-3">
@@ -249,9 +354,7 @@ export function ProfileContent({
                                 </div>
                             </div>
 
-                            {/* Recent Orders */}
-                            <BeautyProfileCard initialProfile={beautyProfile} />
-
+                            {/* 2. Recent Orders (Primary action) */}
                             <section className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
                                 <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
                                     <div className="flex items-center gap-2.5">
@@ -309,8 +412,17 @@ export function ProfileContent({
                                 )}
                             </section>
 
-                            {/* Gift Cards + Coupons */}
-                            <div className="grid grid-cols-2 gap-6">
+                            {/* 3. Recent Updates & Restock Watchlist */}
+                            <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+                                <ProfileRecentUpdates notifications={recentNotifications} unreadCount={unreadNotificationsCount} />
+                                <WatchedStockAlerts initialAlerts={stockAlerts} />
+                            </div>
+
+                            {/* 4. Beauty Profile */}
+                            <BeautyProfileCard initialProfile={beautyProfile} />
+
+                            {/* 5. Gift Cards */}
+                            <div>
                                 {/* Gift Cards */}
                                 <section className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
                                     <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
@@ -382,126 +494,190 @@ export function ProfileContent({
                 </div>
             </div>
 
-            {/* ===== MOBILE LAYOUT (unchanged) ===== */}
+            {/* ===== MOBILE LAYOUT ===== */}
             <div className="lg:hidden">
-            <div className="max-w-lg mx-auto px-4 pt-12 pb-24">
+            <div className="max-w-lg mx-auto px-4 pt-6 pb-24">
                 <div className="space-y-4">
-                    {/* Profile Card */}
-                    <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-[#fc2779] flex items-center justify-center ring-2 ring-[#fc2779]/20 flex-shrink-0">
-                            <span className="font-daciana text-lg text-white leading-none mt-0.5">{initial}</span>
+                    {/* 1. Member Header */}
+                    <div className="flex items-center gap-3 px-0.5">
+                        <div className="w-12 h-12 rounded-full bg-[#fc2779] flex items-center justify-center ring-4 ring-[#fc2779]/15 flex-shrink-0 shadow-sm">
+                            <span className="font-daciana text-xl text-white leading-none mt-0.5">{initial}</span>
                         </div>
-                        <div className="min-w-0">
-                            <h1 className="text-base font-black tracking-tight text-slate-900 truncate">
+                        <div className="min-w-0 flex-1">
+                            <h1 className="text-lg font-black tracking-tight text-slate-900 truncate">
                                 {profile?.full_name || "Customer"}
                             </h1>
-                            <p className="text-[11px] text-slate-400 truncate">{user?.email || ""}</p>
+                            <p className="text-[11px] text-slate-500 truncate">{user?.email || ""}</p>
                         </div>
                         <Link
                             href="/profile/settings/edit"
-                            className="ml-auto w-8 h-8 rounded-full border border-slate-200 flex items-center justify-center flex-shrink-0 active:bg-slate-50 transition-colors"
+                            aria-label="Edit profile"
+                            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 shadow-xs active:bg-slate-50 shrink-0"
                         >
                             <User className="w-3.5 h-3.5 text-slate-400" />
+                            Edit
                         </Link>
                     </div>
 
-                    {/* Summary Row */}
-                    <div className="rounded-xl border border-slate-100 bg-white shadow-sm">
-                        <div className="flex divide-x divide-slate-100">
-                            <Link href="/profile/orders" className="flex-1 flex flex-col items-center py-3 gap-0.5 active:bg-slate-50 transition-colors">
-                                <p className="text-lg font-black tracking-tight text-slate-900">{ordersCount}</p>
+                    {/* 2. Highlighted M Beauty Rewards Pass */}
+                    {(() => {
+                        const coinBalance = Number(loyaltyData?.points?.balance ?? 0)
+                        const tierKey = loyaltyData?.points?.tier ?? "bronze"
+                        const tierName = loyaltyTierLabel(tierKey)
+                        const nextTier = loyaltyData?.nextTier
+                        const totalSpendNum = Number(loyaltyData?.totalSpend ?? totalSpent ?? 0)
+                        const progressPct = nextTier
+                            ? Math.min(100, Math.round((totalSpendNum / Math.max(1, nextTier.minSpend)) * 100))
+                            : 100
+                        const awayAmount = nextTier ? Math.max(0, nextTier.minSpend - totalSpendNum) : 0
+                        return (
+                            <section
+                                aria-label="M Beauty Rewards"
+                                className="relative overflow-hidden rounded-2xl border border-pink-400/25 bg-gradient-to-br from-[#1f1219] via-[#2d1423] to-[#41172f] p-5 text-white shadow-md shadow-pink-950/15"
+                            >
+                                <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-[#fc2779]/25 blur-2xl" />
+                                <div className="relative space-y-4">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2">
+                                            <div className="w-7 h-7 rounded-lg bg-white/10 flex items-center justify-center">
+                                                <Crown className="w-4 h-4 text-amber-300" />
+                                            </div>
+                                            <div>
+                                                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-pink-200/80">
+                                                    M Beauty Rewards
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <span className="rounded-full bg-white/15 border border-white/15 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-200">
+                                            {tierName}
+                                        </span>
+                                    </div>
+
+                                    <div className="flex items-end justify-between gap-3">
+                                        <div>
+                                            <div className="flex items-baseline gap-1.5">
+                                                <span className="text-3xl font-black tracking-tight tabular-nums text-white">
+                                                    {coinBalance.toLocaleString("en-IN")}
+                                                </span>
+                                                <span className="text-xs font-bold text-pink-200">M Coins</span>
+                                            </div>
+                                            <p className="text-[11px] text-white/75 mt-0.5">
+                                                {coinBalance > 0
+                                                    ? `Worth ₹${coinBalance.toLocaleString("en-IN")} off at checkout`
+                                                    : "Earn 1 M Coin per ₹100 · 1 Coin = ₹1 off"}
+                                            </p>
+                                        </div>
+                                        <Link
+                                            href="/rewards"
+                                            className="inline-flex items-center gap-1 rounded-full bg-[#fc2779] px-3.5 py-2 text-[11px] font-bold text-white shadow-sm active:scale-95 transition-transform shrink-0"
+                                        >
+                                            Rewards
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                        </Link>
+                                    </div>
+
+                                    <div className="space-y-1.5 pt-1">
+                                        <div className="flex items-center justify-between text-[10px] text-white/75">
+                                            <span>
+                                                {nextTier
+                                                    ? `Next tier: ${loyaltyTierLabel(nextTier.tier)}`
+                                                    : "Top tier benefits unlocked"}
+                                            </span>
+                                            <span className="font-semibold text-amber-200">
+                                                {nextTier
+                                                    ? `₹${awayAmount.toLocaleString("en-IN")} away`
+                                                    : `₹${totalSpendNum.toLocaleString("en-IN")} spent`}
+                                            </span>
+                                        </div>
+                                        <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden">
+                                            <div
+                                                className="h-full rounded-full bg-gradient-to-r from-[#fc2779] to-amber-300 transition-all"
+                                                style={{ width: `${progressPct}%` }}
+                                            />
+                                        </div>
+                                    </div>
+                                </div>
+                            </section>
+                        )
+                    })()}
+
+                    {/* 3. Summary Strip */}
+                    <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
+                        <div className="grid grid-cols-3 divide-x divide-slate-100">
+                            <Link href="/profile/orders" className="flex flex-col items-center py-3 gap-0.5 active:bg-slate-50 transition-colors">
+                                <p className="text-base font-black tracking-tight text-slate-900 tabular-nums">{ordersCount}</p>
                                 <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Orders</p>
                             </Link>
-                            <Link href="/profile/wishlist" className="flex-1 flex flex-col items-center py-3 gap-0.5 active:bg-slate-50 transition-colors">
-                                <p className="text-lg font-black tracking-tight text-slate-900">{wishlistCount}</p>
+                            <Link href="/profile/wishlist" className="flex flex-col items-center py-3 gap-0.5 active:bg-slate-50 transition-colors">
+                                <p className="text-base font-black tracking-tight text-slate-900 tabular-nums">{wishlistCount}</p>
                                 <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Wishlist</p>
                             </Link>
-                            <div className="flex-1 flex flex-col items-center py-3 gap-0.5">
-                                <p className="text-lg font-black tracking-tight text-slate-900">{formatPrice(totalSpent)}</p>
+                            <div className="flex flex-col items-center py-3 gap-0.5">
+                                <p className="text-base font-black tracking-tight text-slate-900 tabular-nums">{formatPrice(totalSpent)}</p>
                                 <p className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Spent</p>
                             </div>
                         </div>
                         {memberSince && (
-                            <div className="border-t border-slate-50 py-2 text-center">
-                                <p className="text-[8px] font-bold text-slate-300 uppercase tracking-widest">Member since {memberSince}</p>
+                            <div className="border-t border-slate-50 py-1.5 text-center bg-slate-50/40">
+                                <p className="text-[9px] font-semibold text-slate-400 uppercase tracking-widest">Member since {memberSince}</p>
                             </div>
                         )}
                     </div>
 
-                    {/* M Beauty Rewards */}
-                    {loyaltyData?.points && (
-                        <div className="rounded-xl border border-slate-100 bg-white shadow-sm overflow-hidden">
-                            <Link href="/rewards" className="flex items-center gap-3 px-4 py-3.5 active:bg-slate-50 transition-colors">
-                                <div className="w-10 h-10 rounded-full bg-amber-50 flex items-center justify-center flex-shrink-0">
-                                    <Award className="w-5 h-5 text-amber-500" />
-                                </div>
-                                <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2">
-                                        <p className="text-sm font-bold text-slate-800">M Beauty Rewards</p>
-                                        <span className={`text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-md ${
-                                            loyaltyData.points.tier === "gold" ? "bg-amber-50 text-amber-700"
-                                            : loyaltyData.points.tier === "silver" ? "bg-slate-100 text-slate-600"
-                                            : "bg-orange-50 text-orange-700"
-                                        }`}>
-                                            {loyaltyTierLabel(loyaltyData.points.tier)}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-3 mt-1">
-                                        <div className="flex items-center gap-1">
-                                            <Coins className="w-3 h-3 text-amber-500" />
-                                            <span className="text-xs font-black text-amber-600">{loyaltyData.points.balance}</span>
-                                            <span className="text-[9px] text-slate-400">coins</span>
-                                        </div>
-                                        <span className="text-[9px] text-slate-300">·</span>
-                                        <span className="text-[9px] text-slate-400">
-                                            ₹{loyaltyData.totalSpend.toLocaleString("en-IN")} spent
-                                        </span>
-                                    </div>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                            </Link>
-                            {loyaltyData.nextTier && (
-                                <div className="px-4 pb-3.5">
-                                    <div className="flex items-center justify-between mb-1">
-                                        <span className="text-[8px] font-bold text-slate-400 uppercase tracking-widest">
-                                            Next: {loyaltyTierLabel(loyaltyData.nextTier.tier)}
-                                        </span>
-                                        <span className="text-[8px] font-bold text-slate-400">
-                                            ₹{Math.max(0, loyaltyData.nextTier.minSpend - loyaltyData.totalSpend).toLocaleString("en-IN")} away
-                                        </span>
-                                    </div>
-                                    <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                                        <div
-                                            className="h-full rounded-full bg-amber-400 transition-all"
-                                            style={{
-                                                width: `${Math.min(100, (loyaltyData.totalSpend / loyaltyData.nextTier.minSpend) * 100)}%`,
-                                            }}
-                                        />
-                                    </div>
-                                </div>
-                            )}
-                        </div>
-                    )}
+                    {/* 4. Quick Action Pills (2x2 thumb-reach grid) */}
+                    <div className="grid grid-cols-2 gap-2.5">
+                        <Link
+                            href="/profile/orders"
+                            className="flex items-center gap-2.5 rounded-2xl border border-slate-100 bg-white px-3.5 py-3 shadow-sm active:scale-[0.99] transition-transform"
+                        >
+                            <div className="w-8 h-8 rounded-xl bg-rose-50 text-[#fc2779] flex items-center justify-center shrink-0">
+                                <Package className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-800 truncate">Track Orders</p>
+                                <p className="text-[10px] text-slate-400 truncate">{ordersCount} total</p>
+                            </div>
+                        </Link>
+                        <Link
+                            href="/profile/addresses"
+                            className="flex items-center gap-2.5 rounded-2xl border border-slate-100 bg-white px-3.5 py-3 shadow-sm active:scale-[0.99] transition-transform"
+                        >
+                            <div className="w-8 h-8 rounded-xl bg-slate-50 text-slate-600 flex items-center justify-center shrink-0">
+                                <MapPin className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-800 truncate">Addresses</p>
+                                <p className="text-[10px] text-slate-400 truncate">{addressesCount} saved</p>
+                            </div>
+                        </Link>
+                        <Link
+                            href="/profile/invite"
+                            className="flex items-center gap-2.5 rounded-2xl border border-pink-100 bg-pink-50/40 px-3.5 py-3 shadow-sm active:scale-[0.99] transition-transform"
+                        >
+                            <div className="w-8 h-8 rounded-xl bg-pink-100 text-[#fc2779] flex items-center justify-center shrink-0">
+                                <UserPlus className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-800 truncate">Invite &amp; Earn</p>
+                                <p className="text-[10px] font-semibold text-[#fc2779] truncate">+100 Coins</p>
+                            </div>
+                        </Link>
+                        <Link
+                            href="/gift-cards"
+                            className="flex items-center gap-2.5 rounded-2xl border border-slate-100 bg-white px-3.5 py-3 shadow-sm active:scale-[0.99] transition-transform"
+                        >
+                            <div className="w-8 h-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+                                <Gift className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-800 truncate">Gift Cards</p>
+                                <p className="text-[10px] text-slate-400 truncate">{giftCards.length > 0 ? `${giftCards.length} active` : "Send a gift"}</p>
+                            </div>
+                        </Link>
+                    </div>
 
-                    {/* Invite & Earn */}
-                    <BeautyProfileCard initialProfile={beautyProfile} variant="compact" />
-
-                    <Link
-                        href="/profile/invite"
-                        className="flex items-center gap-3 rounded-xl border border-pink-100 bg-white px-4 py-3.5 shadow-sm active:scale-[0.99] transition-transform"
-                    >
-                        <div className="w-10 h-10 rounded-full bg-pink-50 flex items-center justify-center flex-shrink-0">
-                            <UserPlus className="w-4 h-4 text-[#fc2779]" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold text-slate-800">Invite &amp; Earn</p>
-                            <p className="text-[10px] text-slate-500 mt-0.5">Give ₹200 off, earn 100 M Coins</p>
-                        </div>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                    </Link>
-
-                    {/* Recent Orders */}
-                    <div className="rounded-xl border border-slate-100 bg-white shadow-sm overflow-hidden">
+                    {/* 5. Recent Orders */}
+                    <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
                         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-50">
                             <div className="flex items-center gap-2">
                                 <Package className="w-3.5 h-3.5 text-slate-400" />
@@ -560,37 +736,15 @@ export function ProfileContent({
                         )}
                     </div>
 
-                    {/* Preview Cards */}
-                    <Link href="/profile/wishlist"
-                        className="flex items-center gap-3 rounded-xl border border-slate-100 bg-white p-4 shadow-sm active:scale-[0.99] transition-transform"
-                    >
-                        <div className="w-8 h-8 rounded-lg bg-slate-50 flex items-center justify-center flex-shrink-0">
-                            <Heart className="w-4 h-4 text-slate-400" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold text-slate-800">Wishlist</p>
-                            <p className="text-[10px] text-slate-400 mt-0.5">Items you have saved</p>
-                        </div>
-                        <span className="text-xs font-black text-[#fc2779]">{wishlistCount}</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                    </Link>
+                    {/* 6. Live Updates & Restock Alerts */}
+                    <ProfileRecentUpdates notifications={recentNotifications} unreadCount={unreadNotificationsCount} compact />
+                    <WatchedStockAlerts initialAlerts={stockAlerts} variant="compact" />
 
-                    <Link href="/profile/addresses"
-                        className="flex items-center gap-3 rounded-xl border border-slate-100 bg-white p-4 shadow-sm active:scale-[0.99] transition-transform"
-                    >
-                        <div className="w-8 h-8 rounded-lg bg-slate-50 flex items-center justify-center flex-shrink-0">
-                            <MapPin className="w-4 h-4 text-slate-400" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                            <p className="text-sm font-bold text-slate-800">Saved Addresses</p>
-                            <p className="text-[10px] text-slate-400 mt-0.5">Manage your delivery addresses</p>
-                        </div>
-                        <span className="text-xs font-black text-[#fc2779]">{addressesCount}</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                    </Link>
+                    {/* 7. Beauty Profile */}
+                    <BeautyProfileCard initialProfile={beautyProfile} variant="compact" />
 
-                    {/* Gift Cards */}
-                    <div className="rounded-xl border border-slate-100 bg-white shadow-sm overflow-hidden">
+                    {/* 8. Gift Cards Wallet */}
+                    <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
                         <div className="flex items-center justify-between px-4 py-3 border-b border-slate-50">
                             <div className="flex items-center gap-2">
                                 <Gift className="w-3.5 h-3.5 text-slate-400" />
@@ -607,6 +761,11 @@ export function ProfileContent({
                                 </Link>
                             </div>
                         </div>
+                        {giftCards.length === 0 ? (
+                            <div className="px-4 py-5 text-center">
+                                <p className="text-xs text-slate-400">No gift cards yet</p>
+                            </div>
+                        ) : (
                             <div className="divide-y divide-slate-50">
                                 {giftCards.map((gc: any) => {
                                     const redemptions = gc.gift_card_redemptions || []
@@ -703,12 +862,13 @@ export function ProfileContent({
                                     )
                                 })}
                             </div>
+                        )}
                         </div>
 
-                    {/* Settings & Support */}
-                    <div className="rounded-xl border border-slate-100 bg-white shadow-sm overflow-hidden">
+                    {/* Preferences */}
+                    <div className="rounded-2xl border border-slate-100 bg-white shadow-sm overflow-hidden">
                         <div className="px-4 py-3 border-b border-slate-50">
-                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em]">Settings & Support</p>
+                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em]">Preferences</p>
                         </div>
                         <div className="divide-y divide-slate-50">
                             <Link href="/profile/notifications"
@@ -716,7 +876,7 @@ export function ProfileContent({
                             >
                                 <div className="flex items-center gap-3">
                                     <Bell className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-medium text-slate-700">Notifications</span>
+                                    <span className="text-sm font-medium text-slate-700">Notification Settings</span>
                                 </div>
                                 <div className="flex items-center gap-2">
                                     {unreadNotificationsCount > 0 && (
@@ -733,42 +893,6 @@ export function ProfileContent({
                                 <div className="flex items-center gap-3">
                                     <Settings className="w-4 h-4 text-slate-400" />
                                     <span className="text-sm font-medium text-slate-700">Account Settings</span>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                            </Link>
-                            <Link href="/contact"
-                                className="flex items-center justify-between px-4 py-3 active:bg-slate-50 transition-colors"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <MessageCircle className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-medium text-slate-700">Contact Us</span>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                            </Link>
-                            <Link href="/about-us"
-                                className="flex items-center justify-between px-4 py-3 active:bg-slate-50 transition-colors"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <Info className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-medium text-slate-700">About Us</span>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                            </Link>
-                            <Link href="/legal/return_policy"
-                                className="flex items-center justify-between px-4 py-3 active:bg-slate-50 transition-colors"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <RotateCcw className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-medium text-slate-700">Return Policy</span>
-                                </div>
-                                <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                            </Link>
-                            <Link href="/legal/privacy_policy"
-                                className="flex items-center justify-between px-4 py-3 active:bg-slate-50 transition-colors"
-                            >
-                                <div className="flex items-center gap-3">
-                                    <FileText className="w-4 h-4 text-slate-400" />
-                                    <span className="text-sm font-medium text-slate-700">Privacy Policy</span>
                                 </div>
                                 <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
                             </Link>
