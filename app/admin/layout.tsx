@@ -49,13 +49,15 @@ export default async function AdminLayout({
     }
 
     return (
-        <SidebarProvider className="min-w-0 bg-slate-50">
-            <AdminSidebar counts={sidebarCounts} />
-            <SidebarInset className="min-w-0 bg-slate-50">
+        <SidebarProvider className="min-w-0 bg-slate-50 print:bg-white">
+            <div className="print:hidden">
+                <AdminSidebar counts={sidebarCounts} />
+            </div>
+            <SidebarInset className="min-w-0 bg-slate-50 print:bg-white">
                 {/* Header Bar */}
                 <header
                     style={{ paddingTop: "var(--safe-area-inset-top, env(safe-area-inset-top, 0px))" }}
-                    className="sticky top-0 z-20 shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur-sm"
+                    className="sticky top-0 z-20 shrink-0 border-b border-slate-200 bg-white/95 backdrop-blur-sm print:hidden"
                 >
                     <div className="flex h-14 sm:h-16 items-center gap-3 px-4 sm:px-6">
                         <SidebarTrigger

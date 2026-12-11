@@ -61,7 +61,9 @@ export function evaluatePromotionSnapshot(rawItems: PricedItem[], snapshot: Prom
     return gift ? [{...p,giftProductName:gift.name,giftProductImage:gift.image,qualifies:freeItems.some(g => g.ruleId === p.ruleId)}] : []
   })
   const promotions: PromotionUse[] = [...bxgy.promotions,...freeItems.map(g => ({id:g.ruleId,kind:'gift' as const}))]
-  return { items, subtotal:roundMoney(items.reduce((sum,i)=>sum+lineSubtotal(i),0)), bxgyDiscount:bxgy.discount,
+  return { items, subtotal:roundMoney(items.reduce((sum,i)=>sum+lineSubtotal(i),0)),
+    mrpTotal:roundMoney(items.reduce((sum,i)=>sum+Number(i.mrp||0)*i.quantity,0)),
+    bxgyDiscount:bxgy.discount,
     qualifyingSubtotal:roundMoney(items.reduce((sum,i)=>sum+i.price*i.quantity,0)), bxgyAllocations:bxgy.allocations,
     discounts:bxgy.discounts, freeItems, promotions, giftProgress, bxgyProgress:bxgy.progress,
     hasAutomaticOffer:promotions.length>0, expiresAt:snapshot.expiresAt }

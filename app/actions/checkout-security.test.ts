@@ -76,3 +76,48 @@ it('returns the previously committed order on a retry without repricing, paying 
   expect(mocks.rpc).not.toHaveBeenCalled()
   expect(mocks.push).not.toHaveBeenCalled()
 })
+it('blocks home delivery COD when MRP exceeds 19999 even after heavy discounts, while allowing pickup and exact 19999 MRP', async () => {
+  const highMrpDeliveryQuote = {
+    ...quote,
+    items: [{ productId: key, variantId: key, name: 'Luxury Palette', variantTitle: '', price: 4000, mrp: 20000, quantity: 1 }],
+    subtotal: 4000,
+    mrpTotal: 20000,
+    bxgyDiscount: 0,
+    shippingPrice: 0,
+    fulfillmentType: 'delivery' as const,
+    total: 4000,
+  }
+  const deliveryShipping = { ...shipping, quoteFingerprint: quoteFingerprint(highMrpDeliveryQuote as unknown as Parameters<typeof quoteFingerprint>[0], { shippingMethodId: key, pincode: '795001' }) }
+  mocks.quote.mockResolvedValueOnce(highMrpDeliveryQuote)
+  const blocked = await placeOrder(address, [{ variantId: key, quantity: 1, price: 4000 }], deliveryShipping, undefined, undefined, undefined, undefined, undefined, undefined, key)
+  expect(blocked).toMatchObject({ success: false })
+  expect(blocked.message).toContain('19,999')
+  expect(mocks.rpc).not.toHaveBeenCalled()
+
+  const highMrpPickupQuote = {
+    ...highMrpDeliveryQuote,
+    fulfillmentType: 'pickup' as const,
+    shippingLabel: 'Wangkhei Store Pickup',
+  }
+  const pickupShipping = {
+    ...shipping,
+    order_type: 'pickup' as const,
+    shipping_method_id: null,
+    quoteFingerprint: quoteFingerprint(highMrpPickupQuote as unknown as Parameters<typeof quoteFingerprint>[0], { shippingMethodId: '', pincode: '795005', fulfillmentType: 'pickup' }),
+  }
+  mocks.quote.mockResolvedValueOnce(highMrpPickupQuote)
+  const pickupAllowed = await placeOrder({ full_name: 'Test Customer', phone: '9876543210' }, [{ variantId: key, quantity: 1, price: 4000 }], pickupShipping, undefined, undefined, undefined, undefined, undefined, undefined, '00000000-0000-4000-8000-000000000002')
+  expect(pickupAllowed).toMatchObject({ success: true, orderId: 'committed-order' })
+
+  const exactCapDeliveryQuote = {
+    ...highMrpDeliveryQuote,
+    items: [{ productId: key, variantId: key, name: 'Cap Palette', variantTitle: '', price: 19999, mrp: 19999, quantity: 1 }],
+    subtotal: 19999,
+    mrpTotal: 19999,
+    total: 19999,
+  }
+  const capShipping = { ...shipping, quoteFingerprint: quoteFingerprint(exactCapDeliveryQuote as unknown as Parameters<typeof quoteFingerprint>[0], { shippingMethodId: key, pincode: '795001' }) }
+  mocks.quote.mockResolvedValueOnce(exactCapDeliveryQuote)
+  const capAllowed = await placeOrder(address, [{ variantId: key, quantity: 1, price: 19999 }], capShipping, undefined, undefined, undefined, undefined, undefined, undefined, '00000000-0000-4000-8000-000000000003')
+  expect(capAllowed).toMatchObject({ success: true, orderId: 'committed-order' })
+})

@@ -17,13 +17,24 @@ export default async function WelcomeQrPage() {
   ])
 
   let welcomeCode: string | null = null
+  let welcomeExpiresAt: string | null = null
+  let welcomeRedeemed = false
+
   if (user) {
     const { data: voucher } = await adminDb
       .from("welcome_vouchers")
-      .select("code")
+      .select("code, promo_codes(expires_at, used_count)")
       .eq("user_id", user.id)
       .maybeSingle()
-    welcomeCode = voucher?.code || null
+
+    if (voucher) {
+      welcomeCode = voucher.code || null
+      const promoMeta = Array.isArray(voucher.promo_codes)
+        ? voucher.promo_codes[0] || null
+        : (voucher.promo_codes as { expires_at?: string | null; used_count?: number | null } | null)
+      welcomeExpiresAt = promoMeta?.expires_at || null
+      welcomeRedeemed = Number(promoMeta?.used_count || 0) >= 1
+    }
   }
 
   return (
@@ -32,6 +43,8 @@ export default async function WelcomeQrPage() {
       minOrderAmount={Number(settingsRow?.welcome_min_order ?? DEFAULT_GROWTH_SETTINGS.welcome_min_order)}
       isSignedIn={!!user}
       welcomeCode={welcomeCode}
+      welcomeExpiresAt={welcomeExpiresAt}
+      welcomeRedeemed={welcomeRedeemed}
     />
   )
 }

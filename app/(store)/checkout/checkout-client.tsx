@@ -25,7 +25,12 @@ import { AddressForm } from "@/components/store/address-form"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
-import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
+import {
+    COD_MAX_MRP_LIMIT,
+    COD_MRP_LIMIT_MESSAGE,
+    FREE_SHIPPING_THRESHOLD,
+    isCodDisabledByMrp,
+} from "@/lib/cart-constants"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { Capacitor } from "@capacitor/core"
@@ -225,6 +230,25 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const giftCardDiscount = giftCard ? Math.min(Number(giftCard.remaining_balance), total) : 0
     const coinDiscount = useCoins && coinBalance > 0 ? Math.min(coinBalance, Math.floor(Math.max(0, total - giftCardDiscount))) : 0
     const adjustedTotal = Math.max(0, roundMoney(total - giftCardDiscount - coinDiscount))
+    const cartMrpTotal = useMemo(
+        () =>
+            roundMoney(
+                items
+                    .filter((item) => !item.is_gift && !item.is_bxgy_free)
+                    .reduce(
+                        (sum, item) =>
+                            sum + Number(item.mrp || item.originalPrice || item.price || 0) * Number(item.quantity || 1),
+                        0
+                    )
+            ),
+        [items]
+    )
+    const codDisabled = isCodDisabledByMrp({
+        mrpTotal: cartMrpTotal,
+        fulfillmentType,
+        payableTotal: adjustedTotal,
+    })
+    const effectivePaymentMethod = codDisabled ? "razorpay" : paymentMethod
     const hasPaidItems = items.some(item => !item.is_gift && !item.is_bxgy_free)
     const hasStockProblems = items.some(item => !!cartStockIssue(item))
     const checkoutBlocked = !hasPaidItems || hasStockProblems || checkingOffers || !!offerError || reviewRequired
@@ -498,7 +522,12 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             const fingerprint = JSON.stringify(commonOrderArgs)
             if (checkoutAttempt.current?.fingerprint !== fingerprint) checkoutAttempt.current = { fingerprint, key: crypto.randomUUID() }
             const checkoutKey = checkoutAttempt.current.key
-            if (paymentMethod === "cod" || adjustedTotal === 0) {
+            const quoteCodDisabled = isCodDisabledByMrp({
+                mrpTotal: typeof quote.mrpTotal === "number" ? quote.mrpTotal : cartMrpTotal,
+                fulfillmentType,
+                payableTotal: quote.total,
+            })
+            if (!quoteCodDisabled && (effectivePaymentMethod === "cod" || quote.total === 0)) {
                 try {
                     const res = await placeOrder(...commonOrderArgs, undefined, checkoutKey)
                     if (res.success) {
@@ -513,6 +542,12 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                 } finally {
                     setLoading(false)
                 }
+                return
+            }
+            if (quoteCodDisabled && effectivePaymentMethod === "cod") {
+                setPaymentMethod("razorpay")
+                setCheckoutNotice({ type: "info", text: COD_MRP_LIMIT_MESSAGE })
+                setLoading(false)
                 return
             }
 
@@ -945,12 +980,12 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                         {/* Pay Online — first / default */}
                         <button
                             disabled={loading} onClick={() => setPaymentMethod("razorpay")}
-                            className={`w-full flex items-center gap-4 px-4 py-4 transition-colors ${paymentMethod === "razorpay" ? "bg-pink-50/50" : ""
-                                } ${paymentMethod === "cod" ? "border-b border-gray-100" : ""}`}
+                            className={`w-full flex items-center gap-4 px-4 py-4 transition-colors ${effectivePaymentMethod === "razorpay" ? "bg-pink-50/50" : ""
+                                } ${effectivePaymentMethod === "cod" ? "border-b border-gray-100" : ""}`}
                         >
-                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === "razorpay" ? "border-pink-500" : "border-gray-300"
+                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${effectivePaymentMethod === "razorpay" ? "border-pink-500" : "border-gray-300"
                                 }`}>
-                                {paymentMethod === "razorpay" && (
+                                {effectivePaymentMethod === "razorpay" && (
                                     <div className="w-2.5 h-2.5 rounded-full bg-pink-500" />
                                 )}
                             </div>
@@ -963,7 +998,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                     <p className="text-[11px] text-gray-400">Credit / Debit card, UPI, Net Banking, Wallet</p>
                                 </div>
                             </div>
-                            {paymentMethod === "razorpay" && (
+                            {effectivePaymentMethod === "razorpay" && (
                                 <div className="flex items-center gap-1">
                                     <img src="https://img.icons8.com/color/24/visa.png" alt="Visa" className="w-5 h-5" />
                                     <img src="https://img.icons8.com/color/24/mastercard.png" alt="Mastercard" className="w-5 h-5" />
@@ -974,13 +1009,22 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
 
                         {/* COD — second */}
                         <button
-                            disabled={loading} onClick={() => setPaymentMethod("cod")}
-                            className={`w-full flex items-center gap-4 px-4 py-4 transition-colors ${paymentMethod === "cod" ? "bg-pink-50/50" : ""
-                                }`}
+                            disabled={loading || codDisabled}
+                            onClick={() => {
+                                if (!codDisabled) setPaymentMethod("cod")
+                            }}
+                            aria-disabled={codDisabled || undefined}
+                            className={`w-full flex items-center gap-4 px-4 py-4 border-t border-gray-100 transition-colors ${
+                                codDisabled
+                                    ? "bg-gray-50/80 opacity-60 cursor-not-allowed"
+                                    : effectivePaymentMethod === "cod"
+                                    ? "bg-pink-50/50"
+                                    : ""
+                            }`}
                         >
-                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${paymentMethod === "cod" ? "border-pink-500" : "border-gray-300"
+                            <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${effectivePaymentMethod === "cod" && !codDisabled ? "border-pink-500" : "border-gray-300"
                                 }`}>
-                                {paymentMethod === "cod" && (
+                                {effectivePaymentMethod === "cod" && !codDisabled && (
                                     <div className="w-2.5 h-2.5 rounded-full bg-pink-500" />
                                 )}
                             </div>
@@ -992,11 +1036,17 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                     <p className="text-sm font-semibold text-gray-900">
                                         {fulfillmentType === "pickup" ? "Pay at Store" : "Cash on Delivery"}
                                     </p>
-                                    <p className="text-[11px] text-gray-400">
-                                        {fulfillmentType === "pickup"
-                                            ? "Pay by cash or UPI at Michael Plaza when collecting"
-                                            : "Pay when your order is delivered"}
-                                    </p>
+                                    {codDisabled ? (
+                                        <p className="text-[11px] font-medium text-amber-700">
+                                            Unavailable above ₹{COD_MAX_MRP_LIMIT.toLocaleString("en-IN")} MRP (Bag MRP: ₹{cartMrpTotal.toLocaleString("en-IN")}) · Pay online or use Store Pickup
+                                        </p>
+                                    ) : (
+                                        <p className="text-[11px] text-gray-400">
+                                            {fulfillmentType === "pickup"
+                                                ? "Pay by cash or UPI at Michael Plaza when collecting"
+                                                : "Pay when your order is delivered"}
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         </button>
@@ -1243,7 +1293,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     <p className="text-[10px] font-black tracking-wider text-gray-400 uppercase">Total</p>
                     <p className="text-xl font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
                     <p className="text-[10px] text-gray-500">
-                        {fulfillmentType === "pickup" ? "Store Pickup" : "Delivery"} · {paymentMethod === "razorpay" && adjustedTotal > 0 ? "Online Pay" : fulfillmentType === "pickup" ? "Pay at Store" : "COD"}
+                        {fulfillmentType === "pickup" ? "Store Pickup" : "Delivery"} · {effectivePaymentMethod === "razorpay" && adjustedTotal > 0 ? "Online Pay" : fulfillmentType === "pickup" ? "Pay at Store" : "COD"}
                     </p>
                 </div>
                 <div className="flex-1">
@@ -1274,7 +1324,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <span>Checking availability</span>
                             ) : reviewRequired ? (
                                 <span>Review updated total</span>
-                            ) : paymentMethod === "razorpay" && adjustedTotal > 0 ? (
+                            ) : effectivePaymentMethod === "razorpay" && adjustedTotal > 0 ? (
                                 <span>Pay ₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                             ) : fulfillmentType === "pickup" ? (
                                 <span>Place Order • Pay at Store</span>

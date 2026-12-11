@@ -52,7 +52,24 @@ it('shows signup CTA or unlocked ₹200 code when opened inside the native app',
   expect(host.textContent).toContain('Sign Up & Claim ₹200 Off')
 
   await act(async () =>
-    root.render(<WelcomeQrClient discountAmount={200} minOrderAmount={999} isSignedIn={true} welcomeCode="WELCOME7K9P2M" />)
+    root.render(
+      <WelcomeQrClient
+        discountAmount={250}
+        minOrderAmount={999}
+        isSignedIn={true}
+        welcomeCode="WELCOME7K9P2M"
+        welcomeExpiresAt="2026-12-25T18:00:00Z"
+      />
+    )
   )
   expect(host.textContent).toContain('WELCOME7K9P2M')
+  expect(host.textContent).toContain('Your ₹250 Welcome Code is Ready')
+  expect(host.textContent).toContain('Valid until')
+
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  const copyBtn = host.querySelector('button[aria-label="Copy welcome code"]') as HTMLButtonElement
+  expect(copyBtn).toBeTruthy()
+  await act(async () => { copyBtn.click(); await Promise.resolve() })
+  expect(writeText).toHaveBeenCalledWith('WELCOME7K9P2M')
 })

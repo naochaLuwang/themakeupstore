@@ -263,3 +263,27 @@ it('lets customers delete a saved address from the checkout address picker',asyn
   expect(document.body.querySelector('[data-checkout-address-card="address"]')).toBeNull()
   expect(document.body.textContent).toContain('Saved address removed')
 })
+it('disables home delivery COD above ₹19,999 MRP even when discounted lower, while keeping Store Pickup Pay at Store enabled',async()=>{
+  const discountedLuxury:CartItem={...item('dior',12000),mrp:22000,originalPrice:22000,price:12000}
+  useCart.getState().clearCart()
+  useCart.getState().applyOfferQuote(quote([discountedLuxury]))
+  await render()
+
+  const codBtn=button('Cash on Delivery')
+  expect(codBtn).toBeDisabled()
+  expect(container.textContent).toContain('Unavailable above ₹19,999 MRP')
+  expect(button('Pay ₹12,000')).toBeTruthy()
+
+  await act(async()=>{button('Free Store Pickup').click()})
+  const pickupBtn=button('Pay at Store')
+  expect(pickupBtn).toBeEnabled()
+})
+it('keeps home delivery COD enabled at exactly ₹19,999 MRP',async()=>{
+  const exactCapItem:CartItem={...item('dior',19999),mrp:19999,originalPrice:19999,price:19999}
+  useCart.getState().clearCart()
+  useCart.getState().applyOfferQuote(quote([exactCapItem]))
+  await render()
+
+  const codBtn=button('Cash on Delivery')
+  expect(codBtn).toBeEnabled()
+})

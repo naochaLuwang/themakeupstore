@@ -12,6 +12,7 @@ import { checkoutOrderItems } from "@/lib/checkout-order-items"
 import { VALID_TRANSITIONS, STATUS_TIMESTAMPS } from "@/lib/order-status"
 import { sendOrderPush } from "@/lib/order-push"
 import { notifyBackInStock } from "./back-in-stock-notify"
+import { COD_MRP_LIMIT_MESSAGE, isCodDisabledByMrp } from "@/lib/cart-constants"
 
 async function atomicDecrementStock(supabase: Awaited<ReturnType<typeof createClient>>, variantId: string, quantity: number) {
     const { error: rpcErr } = await supabase.rpc('decrement_stock', {
@@ -146,6 +147,9 @@ export async function placeOrder(
                 line_discount_amount:0,promotion_allocations:[{rule_id:gift.ruleId,quantity:1,amount:0}] })
             stock.push({ id: gift.variantId || gift.giftProductId!, quantity: 1, source: gift.giftProductId ? 'gift_products' : 'variant' })
         }
+        const quoteMrpTotal = typeof quote.mrpTotal === "number"
+            ? quote.mrpTotal
+            : quote.items.reduce((sum, item) => sum + Number(item.mrp || 0) * item.quantity, 0)
         let paymentMethod = 'COD'
         let paymentStatus = 'unpaid'
         if (paymentDetails) {
@@ -155,6 +159,14 @@ export async function placeOrder(
                 purpose: 'checkout', fingerprint: quoteFingerprint(quote, pricingInput) })
             paymentMethod = 'razorpay'
             paymentStatus = 'paid'
+        } else if (
+            isCodDisabledByMrp({
+                mrpTotal: quoteMrpTotal,
+                fulfillmentType: quote.fulfillmentType ?? (isPickup ? 'pickup' : 'delivery'),
+                payableTotal: quote.total,
+            })
+        ) {
+            throw new Error(COD_MRP_LIMIT_MESSAGE)
         }
         const { data: committed, error: commitError } = await supabase.rpc('commit_secure_checkout', {
             p_user_id: user.id, p_key: checkoutKey, p_hash: requestHash,
