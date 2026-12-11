@@ -137,7 +137,6 @@ export function QuickBagDrawer() {
         hapticLight()
         if (nextQty <= 0) {
             removeItem(item.variantId)
-            toast.success("Item removed from bag")
             return
         }
         if (typeof item.stock === "number" && nextQty > item.stock) {
@@ -459,7 +458,6 @@ export function QuickBagDrawer() {
                                                         type="button"
                                                         onClick={() => {
                                                             removeItem(item.variantId)
-                                                            toast.success("Item removed from bag")
                                                         }}
                                                         aria-label={`Remove ${item.name}`}
                                                         className="h-7 w-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"

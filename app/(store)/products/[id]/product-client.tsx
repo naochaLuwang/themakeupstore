@@ -61,7 +61,6 @@ import type { LoyaltyTier } from "@/lib/loyalty-tiers"
 import { ProductDealBox, ProductGalleryRibbon } from "@/components/store/product-deal-box"
 import { ProductQASection } from "@/components/store/product-qa"
 import { ShadeCompareModal } from "@/components/store/shade-compare-modal"
-import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { isAiChatEnabled, openBeautyAdvisor } from "@/components/store/beauty-advisor-widget"
 import { PdpPincodeChecker } from "@/components/store/pdp-pincode-checker"
 import { buildPincodeQuote } from "@/lib/pincode-delivery"
@@ -333,6 +332,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         ? (currentSalePrice ?? selectedVariantData.calculated_price)
         : (calculateDiscountPercentage(0, 0) > 0 ? 0 : sellingPrice)
     const displayMrp = selectedVariantData?.price ?? sellingPrice
+    const displayPrice = Number(currentSalePrice ?? finalPrice ?? sellingPrice ?? 0)
+    const coinsToEarn = Math.floor(displayPrice / 100)
+    const qualifiesFreeShipping = displayPrice >= FREE_SHIPPING_THRESHOLD || cartSubtotal >= FREE_SHIPPING_THRESHOLD
     const discountPct = calculateDiscountPercentage(
         currentSalePrice ?? sellingPrice,
         displayMrp
@@ -761,7 +763,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         <div className="min-h-screen bg-white">
             <ProductNavigation name={product.name} category={product.product_categories?.find((c: { category?: { slug: string; name: string } | null }) => c.category)?.category} />
             {/* Mobile Layout */}
-            <div className="md:hidden pb-32">
+            <div className="md:hidden pb-36">
                 {/* Image Gallery */}
                 <div className="relative w-full bg-[#fafafa]">
                     <div
@@ -799,11 +801,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         userTier={userTier}
                         flashTeaser={flashTeaser}
                     />
-                    {discountPct > 0 && (
-                        <div className="absolute top-4 left-0 bg-[#fc2779] text-white text-[11px] font-black px-2.5 py-1 rounded-r-sm tracking-wider z-10">
-                            {discountPct}% OFF
-                        </div>
-                    )}
                 </div>
                 {imageList.length > 1 && (
                     <div className="flex justify-center gap-1.5 mt-2">
@@ -916,28 +913,22 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         giftQualified={giftQualified}
                         giftRemaining={giftRemaining}
                     />
-                    {(() => {
-                        const effectivePrice = Number(currentSalePrice ?? finalPrice ?? sellingPrice ?? 0)
-                        const coinsToEarn = Math.floor(effectivePrice / 100)
-                        const qualifiesFreeShipping = effectivePrice >= FREE_SHIPPING_THRESHOLD || cartSubtotal >= FREE_SHIPPING_THRESHOLD
-                        return (
-                            <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                                {coinsToEarn > 0 && (
-                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-[11px] font-bold text-amber-800">
-                                        <Coins className="w-3.5 h-3.5 text-amber-600" />
-                                        Earn {coinsToEarn} M Coin{coinsToEarn !== 1 ? "s" : ""}
-                                    </span>
-                                )}
-                                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-[11px] font-semibold text-slate-700">
-                                    <Truck className="w-3.5 h-3.5 text-[#fc2779]" />
-                                    {qualifiesFreeShipping
-                                        ? "Qualifies for FREE Delivery"
-                                        : `Free delivery at ₹${FREE_SHIPPING_THRESHOLD.toLocaleString("en-IN")}+ · Free Store Pickup`}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        {coinsToEarn > 0 && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-2.5 py-1 text-[11px] font-black text-amber-900 shadow-[0_2px_10px_-2px_rgba(217,119,6,0.35)]">
+                                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-amber-500 text-white">
+                                    <Coins className="h-2.5 w-2.5" />
                                 </span>
-                            </div>
-                        )
-                    })()}
-                    <DispatchCutoffNotice variant="product" className="mt-2" />
+                                Earn {coinsToEarn} M Coin{coinsToEarn !== 1 ? "s" : ""}
+                            </span>
+                        )}
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-[11px] font-semibold text-slate-700">
+                            <Truck className="w-3.5 h-3.5 text-[#fc2779]" />
+                            {qualifiesFreeShipping
+                                ? "Qualifies for FREE Delivery"
+                                : `Free delivery at ₹${FREE_SHIPPING_THRESHOLD.toLocaleString("en-IN")}+ · Free Store Pickup`}
+                        </span>
+                    </div>
                 </div>
 
                 {/* Variant Selector */}
@@ -1115,13 +1106,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 ))}
                             </div>
                         </div>
-                        <button
-                            onClick={() => setReviewsModalVisible(true)}
-                            className="border border-[#fc2779] rounded-lg px-3 py-2 flex items-center gap-1 shrink-0"
-                        >
-                            <Star className="w-3.5 h-3.5 text-[#fc2779]" />
-                            <span className="text-[11px] font-bold text-[#fc2779]">Write</span>
-                        </button>
+                        <div className="shrink-0 flex flex-col items-center gap-0.5">
+                            <button
+                                onClick={() => setReviewsModalVisible(true)}
+                                className="border border-[#fc2779] rounded-lg px-3 py-2 flex items-center gap-1"
+                            >
+                                <Star className="w-3.5 h-3.5 text-[#fc2779]" />
+                                <span className="text-[11px] font-bold text-[#fc2779]">Write</span>
+                            </button>
+                            <span className="text-[9px] font-semibold text-[#fc2779]">Earn 20 M Coins</span>
+                        </div>
                     </div>
 
                     {product.product_reviews && product.product_reviews.length > 0 && (
@@ -1266,14 +1260,23 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         ) : (
                             <span className="truncate text-xs font-medium text-slate-700">{product.name}</span>
                         )}
-                        <div className="flex items-baseline gap-1.5 shrink-0 tabular-nums">
-                            <span className="text-base font-bold text-slate-900">
-                                ₹{Math.round(finalPrice || 0).toLocaleString("en-IN")}
-                            </span>
-                            {displayMrp > (finalPrice || 0) && (
-                                <span className="text-xs text-slate-500 line-through">
-                                    ₹{Math.round(displayMrp).toLocaleString("en-IN")}
+                        <div className="text-right shrink-0 tabular-nums">
+                            <div className="flex items-baseline justify-end gap-1.5">
+                                <span className="text-base font-bold text-slate-900">
+                                    ₹{Math.round(displayPrice).toLocaleString("en-IN")}
                                 </span>
+                                {displayMrp > displayPrice && (
+                                    <span className="text-xs text-slate-500 line-through">
+                                        ₹{Math.round(displayMrp).toLocaleString("en-IN")}
+                                    </span>
+                                )}
+                            </div>
+                            {(discountPct > 0 || coinsToEarn > 0) && (
+                                <p className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] font-semibold">
+                                    {discountPct > 0 && <span className="text-[#fc2779]">{discountPct}% OFF</span>}
+                                    {discountPct > 0 && coinsToEarn > 0 && <span className="text-slate-300">·</span>}
+                                    {coinsToEarn > 0 && <span className="text-amber-700">Earn {coinsToEarn} M Coins</span>}
+                                </p>
                             )}
                         </div>
                     </div>
@@ -1336,11 +1339,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     userTier={userTier}
                                     flashTeaser={flashTeaser}
                                 />
-                                {discountPct > 0 && (
-                                    <div className="absolute top-4 left-0 bg-[#fc2779] text-white text-xs font-black px-3 py-1.5 rounded-r-sm tracking-wider z-10">
-                                        {discountPct}% OFF
-                                    </div>
-                                )}
                             </div>
                             {imageList.length > 1 && (
                                 <div className="flex gap-2 mt-4">
@@ -1423,28 +1421,22 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     giftQualified={giftQualified}
                                     giftRemaining={giftRemaining}
                                 />
-                                {(() => {
-                                    const effectivePrice = Number(currentSalePrice ?? finalPrice ?? sellingPrice ?? 0)
-                                    const coinsToEarn = Math.floor(effectivePrice / 100)
-                                    const qualifiesFreeShipping = effectivePrice >= FREE_SHIPPING_THRESHOLD || cartSubtotal >= FREE_SHIPPING_THRESHOLD
-                                    return (
-                                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
-                                            {coinsToEarn > 0 && (
-                                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-xs font-bold text-amber-800">
-                                                    <Coins className="w-3.5 h-3.5 text-amber-600" />
-                                                    Earn {coinsToEarn} M Coin{coinsToEarn !== 1 ? "s" : ""} on this item
-                                                </span>
-                                            )}
-                                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-700">
-                                                <Truck className="w-3.5 h-3.5 text-[#fc2779]" />
-                                                {qualifiesFreeShipping
-                                                    ? "Qualifies for FREE Delivery"
-                                                    : `Free delivery at ₹${FREE_SHIPPING_THRESHOLD.toLocaleString("en-IN")}+ · Free Store Pickup`}
+                                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                    {coinsToEarn > 0 && (
+                                        <span className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-3.5 py-1.5 text-xs font-black text-amber-900 shadow-[0_3px_14px_-3px_rgba(217,119,6,0.4)]">
+                                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-amber-500 text-white">
+                                                <Coins className="h-3 w-3" />
                                             </span>
-                                        </div>
-                                    )
-                                })()}
-                                <DispatchCutoffNotice variant="product" className="mt-2.5" />
+                                            Earn {coinsToEarn} M Coin{coinsToEarn !== 1 ? "s" : ""} on this item
+                                        </span>
+                                    )}
+                                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-50 border border-slate-200/80 text-xs font-semibold text-slate-700">
+                                        <Truck className="w-3.5 h-3.5 text-[#fc2779]" />
+                                        {qualifiesFreeShipping
+                                            ? "Qualifies for FREE Delivery"
+                                            : `Free delivery at ₹${FREE_SHIPPING_THRESHOLD.toLocaleString("en-IN")}+ · Free Store Pickup`}
+                                    </span>
+                                </div>
                             </div>
 
                             {/* Variant Selector */}
@@ -1651,13 +1643,16 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     />
                                 ))}
                             </div>
-                            <button
-                                onClick={() => setReviewsModalVisible(true)}
-                                className="ml-auto border border-[#fc2779] rounded-lg px-4 py-2 flex items-center gap-1.5 hover:bg-[#fc2779]/5 transition-colors"
-                            >
-                                <Star className="w-4 h-4 text-[#fc2779]" />
-                                <span className="text-sm font-bold text-[#fc2779]">Write a Review</span>
-                            </button>
+                            <div className="ml-auto flex flex-col items-end gap-1">
+                                <button
+                                    onClick={() => setReviewsModalVisible(true)}
+                                    className="border border-[#fc2779] rounded-lg px-4 py-2 flex items-center gap-1.5 hover:bg-[#fc2779]/5 transition-colors"
+                                >
+                                    <Star className="w-4 h-4 text-[#fc2779]" />
+                                    <span className="text-sm font-bold text-[#fc2779]">Write a Review</span>
+                                </button>
+                                <span className="text-[10px] text-gray-500">Reviews earn <span className="font-semibold text-[#fc2779]">20 M Coins</span></span>
+                            </div>
                         </div>
                         {product.product_reviews.length > 0 ? (
                             <div className="space-y-6">
@@ -2046,7 +2041,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     role="status"
                     aria-live="polite"
                     data-added-bag-popup
-                    className="fixed bottom-[8.25rem] left-3 right-3 md:left-auto md:right-6 md:bottom-6 md:w-[390px] z-[120] rounded-2xl border border-stone-200 bg-white p-3.5 shadow-[0_20px_50px_rgba(15,23,42,0.18)] animate-in fade-in slide-in-from-bottom-3 duration-200"
+                    className="fixed bottom-[9.25rem] left-3 right-3 md:left-auto md:right-6 md:bottom-6 md:w-[390px] z-[120] rounded-2xl border border-stone-200 bg-white p-3.5 shadow-[0_20px_50px_rgba(15,23,42,0.18)] animate-in fade-in slide-in-from-bottom-3 duration-200"
                 >
                     <div className="flex items-start gap-3">
                         <div className="relative w-12 h-12 rounded-xl border border-stone-100 bg-stone-50 overflow-hidden shrink-0">

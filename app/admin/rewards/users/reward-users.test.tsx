@@ -156,6 +156,7 @@ it('keeps zero filtering active with search and preserves all filters when pagin
         page: '3',
     })
     expect(container).toHaveTextContent('1,881 matching customers')
+    expect(container.querySelector('[data-tier-badge="bronze"]')).toHaveTextContent('M Insider')
 })
 it('shows full-history totals and recorded admin identity independently of the visible page', async () => {
     await act(async () =>

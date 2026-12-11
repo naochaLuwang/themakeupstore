@@ -127,7 +127,7 @@ export default function OrderDetailPage() {
                 supabase
                     .from("return_requests")
                     .select(`
-                        id, product_id, product_variant_id, status, reason, admin_note, created_at,
+                        id, product_id, product_variant_id, status, reason, admin_note, created_at, request_type, return_method, exchange_variant_id,
                         return_status_logs(id, status, note, created_at)
                     `)
                     .eq("order_id", id),
@@ -519,7 +519,7 @@ export default function OrderDetailPage() {
                                             className="w-full flex items-center justify-center gap-1.5 py-2 my-1 rounded-lg border border-gray-200 text-[#FC2779] text-xs font-bold"
                                         >
                                             <RefreshCw className="w-3.5 h-3.5" />
-                                            Request Return
+                                            Return or Exchange
                                         </Link>
                                     )}
                                     {isDelivered && returnReq && (
@@ -529,7 +529,7 @@ export default function OrderDetailPage() {
                                                 style={{ backgroundColor: statusColors[returnReq.status] || "#999" }}
                                             />
                                             <p className="text-xs font-semibold text-gray-400 capitalize">
-                                                Return {returnReq.status}
+                                                {returnReq.request_type === "exchange" ? "Exchange" : "Return"} {returnReq.status}
                                             </p>
                                         </div>
                                     )}

@@ -2,11 +2,11 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
-import { ArrowUpRight, Download } from 'lucide-react'
+import { ArrowUpRight, Clock3, Coins, Crown, Download, Mail, Phone, Shield, Star, TrendingDown, TrendingUp } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { exportRewardUsers } from '@/app/actions/loyalty'
-import { loyaltyTierLabel } from '@/lib/loyalty-tiers'
+import { normalizeLoyaltyTier } from '@/lib/loyalty-tiers'
 import {
     rewardDate,
     rewardNumber,
@@ -15,6 +15,16 @@ import {
     type RewardDirectory,
     type RewardParams,
 } from '@/lib/reward-users'
+
+const TIER_BADGES = {
+    bronze: { label: 'M Insider', Icon: Shield, className: 'border-orange-200 bg-orange-50 text-orange-700' },
+    silver: { label: 'M Pro', Icon: Star, className: 'border-slate-200 bg-slate-100 text-slate-700' },
+    gold: { label: 'M Privé', Icon: Crown, className: 'border-amber-200 bg-amber-50 text-amber-700' },
+} as const
+
+function tierBadge(tier?: string | null) {
+    return TIER_BADGES[normalizeLoyaltyTier(tier)]
+}
 
 export function AdminRewardsUsersClient({
     report,
@@ -74,16 +84,43 @@ export function AdminRewardsUsersClient({
             )}
             <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
                 {[
-                    ['Available coins', report.summary.balance],
-                    ['Lifetime earned (stored)', report.summary.earned],
-                    ['Coins spent', report.summary.spent],
-                    ['Pending coins', report.summary.pending],
-                ].map(([label, value]) => (
+                    {
+                        label: 'Available coins',
+                        value: report.summary.balance,
+                        Icon: Coins,
+                        iconClass: 'bg-pink-50 text-pink-700',
+                    },
+                    {
+                        label: 'Lifetime earned (stored)',
+                        value: report.summary.earned,
+                        Icon: TrendingUp,
+                        iconClass: 'bg-emerald-50 text-emerald-700',
+                    },
+                    {
+                        label: 'Coins spent',
+                        value: report.summary.spent,
+                        Icon: TrendingDown,
+                        iconClass: 'bg-slate-100 text-slate-600',
+                    },
+                    {
+                        label: 'Pending coins',
+                        value: report.summary.pending,
+                        Icon: Clock3,
+                        iconClass: 'bg-amber-50 text-amber-700',
+                    },
+                ].map(({ label, value, Icon, iconClass }) => (
                     <div key={label} className="min-w-0 rounded-2xl border bg-white p-5 shadow-sm">
-                        <dt className="text-xs text-slate-500">{label}</dt>
-                        <dd className="mt-2 break-words text-xl font-semibold tabular-nums">
-                            {rewardNumber(Number(value))}
-                        </dd>
+                        <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                                <dt className="text-xs text-slate-500">{label}</dt>
+                                <dd className="mt-2 break-words text-xl font-semibold tabular-nums">
+                                    {rewardNumber(Number(value))}
+                                </dd>
+                            </div>
+                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${iconClass}`}>
+                                <Icon className="h-4 w-4" aria-hidden="true" />
+                            </span>
+                        </div>
                     </div>
                 ))}
             </dl>
@@ -206,7 +243,10 @@ export function AdminRewardsUsersClient({
                         </thead>
                         <tbody className="divide-y">
                             {report.users.length ? (
-                                report.users.map((user) => (
+                                report.users.map((user) => {
+                                    const badge = tierBadge(user.tier)
+                                    const TierIcon = badge.Icon
+                                    return (
                                     <tr key={user.user_id} className="hover:bg-slate-50/50">
                                         <td className="px-6 py-4">
                                             <Link
@@ -215,26 +255,36 @@ export function AdminRewardsUsersClient({
                                             >
                                                 {user.full_name}
                                             </Link>
-                                            <p className="mt-1 text-xs text-slate-500 break-words">
-                                                {user.email || 'No email'}
+                                            <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                                                <Mail className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                <span className="break-words">{user.email || 'No email'}</span>
                                             </p>
-                                            <p className="mt-1 text-xs text-slate-500">
-                                                {user.phone || 'No phone'}
+                                            <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500">
+                                                <Phone className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                                <span>{user.phone || 'No phone'}</span>
                                             </p>
                                         </td>
-                                        <td className="px-6 py-4 font-semibold tabular-nums">
+                                        <td className="px-6 py-4 font-semibold tabular-nums text-slate-900">
                                             {rewardNumber(user.balance)}
                                         </td>
-                                        <td className="px-6 py-4 tabular-nums">
+                                        <td className="px-6 py-4 tabular-nums text-emerald-700">
                                             {rewardNumber(user.lifetime_earned)}
                                         </td>
-                                        <td className="px-6 py-4 tabular-nums">
+                                        <td className="px-6 py-4 tabular-nums text-slate-600">
                                             {rewardNumber(user.lifetime_spent)}
                                         </td>
-                                        <td className="px-6 py-4 tabular-nums">
+                                        <td className={`px-6 py-4 tabular-nums ${user.pending > 0 ? 'text-amber-700' : 'text-slate-400'}`}>
                                             {rewardNumber(user.pending)}
                                         </td>
-                                        <td className="px-6 py-4">{loyaltyTierLabel(user.tier)}</td>
+                                        <td className="px-6 py-4">
+                                            <span
+                                                data-tier-badge={normalizeLoyaltyTier(user.tier)}
+                                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${badge.className}`}
+                                            >
+                                                <TierIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                                                {badge.label}
+                                            </span>
+                                        </td>
                                         <td className="px-6 py-4 text-xs text-slate-500">
                                             {user.last_activity ? rewardDate(user.last_activity) : '—'}
                                         </td>
@@ -248,7 +298,8 @@ export function AdminRewardsUsersClient({
                                             </Link>
                                         </td>
                                     </tr>
-                                ))
+                                    )
+                                })
                             ) : (
                                 <tr>
                                     <td colSpan={8} className="px-6 py-12 text-center text-slate-500">

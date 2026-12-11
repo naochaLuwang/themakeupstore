@@ -161,6 +161,15 @@ export default async function RewardsPage() {
                                             ? `Worth ${fmt(points.balance)} off at checkout · 1 Coin = ₹1`
                                             : "1 Coin = ₹1 off at checkout · Redeemable on any order"}
                                     </p>
+                                    {points.balance > 0 && (
+                                        <Link
+                                            href="/checkout"
+                                            className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#fc2779] transition-colors hover:bg-pink-50"
+                                        >
+                                            Spend at checkout
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                        </Link>
+                                    )}
                                 </div>
 
                                 <div className="grid grid-cols-3 gap-2 pt-4 border-t border-white/10 text-left">

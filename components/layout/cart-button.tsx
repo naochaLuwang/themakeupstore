@@ -17,6 +17,7 @@ export function CartButton() {
     if (!mounted) return <ShoppingCart className="w-5 h-5 text-slate-400" />
 
     const label = total > 0 ? `Shopping bag, ${total} items` : "Shopping bag"
+    const isProductPage = pathname.startsWith("/products/")
     const isBagOrCheckout = pathname === "/cart" || pathname.startsWith("/checkout")
 
     const iconContent = (
@@ -30,7 +31,7 @@ export function CartButton() {
         </div>
     )
 
-    if (isBagOrCheckout) {
+    if (!isProductPage || isBagOrCheckout) {
         return (
             <Link
                 href="/cart"

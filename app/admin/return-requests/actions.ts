@@ -2,45 +2,91 @@
 
 import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
+import { redirect } from "next/navigation"
 import { requireAdmin } from "@/lib/admin"
 
 export async function updateReturnStatus(formData: FormData) {
     const { supabase } = await requireAdmin()
     const id = formData.get("id") as string
     const status = formData.get("status") as string
-    const adminNote = formData.get("admin_note") as string
+    const adminNote = (formData.get("admin_note") as string) || null
 
-    const { error } = await supabase
+    if (!id || !["approved", "rejected"].includes(status)) return
+
+    const { data: req } = await supabase
+        .from("return_requests")
+        .select("id, status, request_type, exchange_variant_id")
+        .eq("id", id)
+        .maybeSingle()
+
+    if (!req || req.status !== "pending") return
+
+    const { data: updated, error } = await supabase
         .from("return_requests")
         .update({
             status,
-            admin_note: adminNote || null,
+            admin_note: adminNote,
         })
         .eq("id", id)
+        .eq("status", "pending")
+        .select("id")
+        .maybeSingle()
 
-    if (error) {
-        console.error("Update error:", error.message)
-        return
+    if (error || !updated) return
+
+    if (status === "approved" && req.request_type === "exchange") {
+        if (!req.exchange_variant_id) {
+            await supabase.from("return_requests").update({ status: "pending" }).eq("id", id)
+            redirect(`/admin/return-requests/${id}?error=missing_variant`)
+        }
+
+        const { data: reserved, error: stockError } = await supabase.rpc("decrement_stock", {
+            row_id: req.exchange_variant_id,
+            amount: 1,
+        })
+
+        if (stockError || reserved === false) {
+            await supabase.from("return_requests").update({ status: "pending" }).eq("id", id)
+            redirect(`/admin/return-requests/${id}?error=stock`)
+        }
     }
 
+    const label = req.request_type === "exchange" ? "Exchange" : "Return"
+    const note = status === "approved"
+        ? `${label} approved${req.request_type === "exchange" ? " · replacement stock reserved" : ""}`
+        : `${label} rejected`
+
+    const { error: logError } = await supabase.from("return_status_logs").insert({
+        return_request_id: id,
+        status,
+        note,
+    })
+    if (logError) console.error("Return status log failed:", logError)
+
     revalidatePath("/admin/return-requests")
+    revalidatePath(`/admin/return-requests/${id}`)
 }
 
 export async function markRefunded(formData: FormData) {
     const { supabase } = await requireAdmin()
     const id = formData.get("id") as string
 
-    // Fetch return request with order payment info
     const { data: req } = await supabase
         .from("return_requests")
         .select(`
             order_id,
+            status,
+            request_type,
             orders!inner(payment_method, razorpay_payment_id)
         `)
         .eq("id", id)
-        .single()
+        .maybeSingle()
 
-    const orderData = Array.isArray(req?.orders) ? req.orders[0] : req?.orders
+    // Exchanges reserve replacement stock on approval. Money never goes back,
+    // so they must not reach the refunded status or start a Razorpay refund.
+    if (!req || req.status !== "approved" || req.request_type !== "return") return
+
+    const orderData = Array.isArray(req.orders) ? req.orders[0] : req.orders
     let transactionId: string | null = null
 
     // Auto-process Razorpay refund if applicable
@@ -70,11 +116,20 @@ export async function markRefunded(formData: FormData) {
             transaction_id: transactionId || null,
         })
         .eq("id", id)
+        .eq("status", "approved")
 
     if (error) {
         console.error("Refund error:", error.message)
         return
     }
 
+    const { error: logError } = await supabase.from("return_status_logs").insert({
+        return_request_id: id,
+        status: "refunded",
+        note: transactionId ? `Refund processed · ${transactionId}` : "Refund processed",
+    })
+    if (logError) console.error("Return status log failed:", logError)
+
     revalidatePath("/admin/return-requests")
+    revalidatePath(`/admin/return-requests/${id}`)
 }

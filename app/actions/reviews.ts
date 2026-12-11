@@ -89,27 +89,30 @@ export async function submitProductReview(formData: FormData) {
     String(user.user_metadata?.full_name || '').trim() ||
     'Verified Shopper'
 
-  const { error: insertErr } = await db.from('product_reviews').insert({
-    product_id: productId,
-    user_id: user.id,
-    user_name: displayName.slice(0, 80),
-    rating,
-    title: title || null,
-    comment,
-    variant_title: finalVariantTitle,
-    photo_urls: uploadedUrls,
-    is_verified: isVerified,
-    is_approved: false,
+  const { data: reviewId, error: reviewErr } = await db.rpc('submit_product_review', {
+    p_user_id: user.id,
+    p_product_id: productId,
+    p_user_name: displayName.slice(0, 80),
+    p_rating: rating,
+    p_title: title || null,
+    p_comment: comment,
+    p_variant_title: finalVariantTitle,
+    p_photo_urls: uploadedUrls,
+    p_is_verified: isVerified,
   })
 
-  if (insertErr) {
+  if (reviewErr || !reviewId) {
+    console.error('Product review submission failed', { code: reviewErr?.code, message: reviewErr?.message })
     await Promise.allSettled(uploadedUrls.map((url) => deleteStoreImage(url)))
-    return { ok: false as const, error: 'Could not save review. Please try again.' }
+    if (reviewErr?.message.includes('already reviewed')) {
+      return { ok: false as const, error: 'You have already reviewed this product' }
+    }
+    return { ok: false as const, error: 'Could not save your review and reward. Please try again.' }
   }
 
   revalidatePath(`/products/${productId}`)
   revalidatePath('/admin/reviews')
-  return { ok: true as const }
+  return { ok: true as const, coinsAwarded: 20 }
 }
 
 export async function toggleReviewHelpful(reviewId: string) {

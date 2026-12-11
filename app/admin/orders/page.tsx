@@ -293,9 +293,11 @@ export default function AdminOrdersPage() {
         }
         setBulkUpdating(true)
         let succeeded = 0
+        let loyaltyReleaseFailures = 0
         for (const o of eligible) {
             const res = await updateOrderStatus(o.id, targetStatus)
             if (res.success) succeeded += 1
+            if (res.loyaltyRelease?.state === 'failed') loyaltyReleaseFailures += 1
         }
         setBulkUpdating(false)
         setSelectedIds([])
@@ -304,6 +306,10 @@ export default function AdminOrdersPage() {
         } else {
             toast.error("Bulk status update failed")
         }
+        if (loyaltyReleaseFailures > 0) {
+            toast.warning(`${loyaltyReleaseFailures} order(s) updated, but M Coins were not released. Reconcile them from Rewards.`)
+        }
+
         fetchOrders()
     }
 
@@ -420,6 +426,7 @@ export default function AdminOrdersPage() {
         setLoading(true)
         const res = await updateOrderStatus(orderId, val)
         if (!res.success) toast.error(res.message || "Status update failed")
+        else if (res.loyaltyRelease?.state === 'failed') toast.warning(`Order status updated, but M Coins were not released: ${res.loyaltyRelease.reason}`, { duration: 10000 })
         else if (res.pushNotification?.state === 'accepted') toast.success("Order status updated. Push accepted by Firebase.")
         else toast.warning(`Order status updated. ${res.pushNotification?.reason || 'Push notification was not sent.'}`, { duration: 8000 })
         setLoading(false)

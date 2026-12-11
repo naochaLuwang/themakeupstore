@@ -57,7 +57,11 @@ export function AdminRewardsClient({ stats, stuckPending }: { stats: any; stuckP
         setReconciling(true)
         try {
             const res = await reconcileStuckPendingPoints()
-            toast.success(`Successfully reconciled and released points for ${res.released} order(s)!`)
+            if (res.failed > 0) {
+                toast.warning(`Released points for ${res.released} order(s); ${res.failed} failed. Check the server log and retry.`)
+            } else {
+                toast.success(`Successfully reconciled and released points for ${res.released} order(s)!`)
+            }
             router.refresh()
         } catch (err: any) {
             toast.error(err.message || "Reconciliation failed")

@@ -586,11 +586,17 @@ export async function updateOrderStatus(orderId: string, status: string, deliver
         }
 
         // Release loyalty points on delivery or pickup
+        let loyaltyRelease: { state: "released" } | { state: "failed"; reason: string } | undefined
         if ((newStatus === "delivered" || newStatus === "picked_up") && oldStatus !== "delivered" && oldStatus !== "picked_up") {
             try {
                 const { releasePendingPoints } = await import("./loyalty")
                 await releasePendingPoints(orderId)
-            } catch {}
+                loyaltyRelease = { state: "released" }
+            } catch (error) {
+                const reason = error instanceof Error ? error.message : "Unknown loyalty release error"
+                console.error(`Failed to release M Coins for order ${orderId}:`, error)
+                loyaltyRelease = { state: "failed", reason }
+            }
         }
 
         // Push notification (FCM only)
@@ -617,7 +623,7 @@ export async function updateOrderStatus(orderId: string, status: string, deliver
 
         revalidatePath('/admin/orders')
         revalidatePath(`/admin/orders/${orderId}`)
-        return { success: true, oldStatus, newStatus, userId: order.user_id, pushNotification }
+        return { success: true, oldStatus, newStatus, userId: order.user_id, pushNotification, loyaltyRelease }
     } catch (error: any) {
         console.error("UPDATE_STATUS_ERROR:", error)
         return { success: false, message: error.message }

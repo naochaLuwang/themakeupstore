@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/utils/supabase/client"
-import { ArrowLeft, Package, Upload, X, Loader2, CheckCircle2 } from "lucide-react"
+import { ArrowLeft, Package, Upload, X, Loader2, CheckCircle2, RotateCcw, RefreshCw, Store, Truck } from "lucide-react"
 import { submitReturnRequest } from "@/app/actions/customer-return"
 import { toast } from "sonner"
 
@@ -18,6 +18,11 @@ export default function ReturnRequestPage() {
     const [orderItems, setOrderItems] = useState<any[]>([])
     const [existingReturns, setExistingReturns] = useState<string[]>([])
     const [selectedItemId, setSelectedItemId] = useState<string>(preselectedItem || "")
+    const [requestType, setRequestType] = useState<"return" | "exchange">("return")
+    const [returnMethod, setReturnMethod] = useState<"pickup" | "store">("pickup")
+    const [exchangeVariantId, setExchangeVariantId] = useState("")
+    const [exchangeVariants, setExchangeVariants] = useState<any[]>([])
+    const [exchangeLoading, setExchangeLoading] = useState(false)
     const [reason, setReason] = useState("")
     const [imageFiles, setImageFiles] = useState<File[]>([])
     const [imagePreviews, setImagePreviews] = useState<string[]>([])
@@ -29,6 +34,28 @@ export default function ReturnRequestPage() {
     useEffect(() => {
         if (orderId) fetchData()
     }, [orderId])
+
+    useEffect(() => {
+        const item = orderItems.find(i => i.id === selectedItemId)
+        setExchangeVariantId("")
+        if (requestType !== "exchange" || !item?.product_id) {
+            setExchangeVariants([])
+            return
+        }
+        let cancelled = false
+        setExchangeLoading(true)
+        supabase
+            .from("product_variants")
+            .select("id, title, sku, stock, image_url")
+            .eq("product_id", item.product_id)
+            .order("title")
+            .then(({ data }: { data: Array<{ id: string; title: string | null; sku: string | null; stock: number | null; image_url: string | null }> | null }) => {
+                if (cancelled) return
+                setExchangeVariants((data || []).filter((v) => v.id !== item.product_variant_id))
+                setExchangeLoading(false)
+            })
+        return () => { cancelled = true }
+    }, [requestType, selectedItemId, orderItems, supabase])
 
     const fetchData = async () => {
         const { data: user } = await supabase.auth.getUser()
@@ -100,12 +127,19 @@ export default function ReturnRequestPage() {
         if (!selectedItemId) { setFormError("Select an item to return"); return }
         if (!reason.trim()) { setFormError("Tell us why you're returning"); return }
         if (imageFiles.length === 0) { setFormError("Upload at least one proof image"); return }
+        if (requestType === "exchange" && !exchangeVariantId) {
+            setFormError("Choose the shade or variant you want instead")
+            return
+        }
 
         setSubmitting(true)
         try {
             const formData = new FormData()
             formData.append("order_id", orderId)
             formData.append("order_item_id", selectedItemId)
+            formData.append("request_type", requestType)
+            formData.append("return_method", returnMethod)
+            if (requestType === "exchange") formData.append("exchange_variant_id", exchangeVariantId)
             formData.append("reason", reason.trim())
             imageFiles.forEach(f => formData.append("images", f))
 
@@ -136,9 +170,11 @@ export default function ReturnRequestPage() {
                 <div className="w-16 h-16 rounded-full bg-green-100 flex items-center justify-center mb-5">
                     <CheckCircle2 className="w-8 h-8 text-green-600" />
                 </div>
-                <h2 className="text-xl font-bold text-gray-900 mb-2">Return Requested</h2>
+                <h2 className="text-xl font-bold text-gray-900 mb-2">
+                    {requestType === "exchange" ? "Exchange Requested" : "Return Requested"}
+                </h2>
                 <p className="text-sm text-gray-500 text-center mb-8">
-                    We'll review your request and get back to you within 2-3 business days.
+                    We’ll review your {requestType} request and get back to you within 2-3 business days.
                 </p>
                 <button
                     onClick={() => window.location.href = `/profile/orders`}
@@ -156,7 +192,7 @@ export default function ReturnRequestPage() {
                 <button onClick={() => router.back()} className="w-10 h-10 flex items-center justify-center -ml-2">
                     <ArrowLeft className="w-5 h-5 text-gray-800" />
                 </button>
-                <h1 className="text-lg font-bold text-gray-900 ml-2">Request Return</h1>
+                <h1 className="text-lg font-bold text-gray-900 ml-2">Return or Exchange</h1>
             </div>
 
             <div className="px-5 pb-24 space-y-6">
@@ -212,15 +248,130 @@ export default function ReturnRequestPage() {
                     </div>
                 </div>
 
+                {/* Request Type */}
+                <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                        Resolve With
+                    </label>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setRequestType("return")}
+                            className={`rounded-xl border-2 p-3 text-left transition-all ${
+                                requestType === "return"
+                                    ? "border-[#FC2779] bg-pink-50"
+                                    : "border-gray-200 bg-white"
+                            }`}
+                        >
+                            <RotateCcw className={`w-4 h-4 ${requestType === "return" ? "text-[#FC2779]" : "text-gray-400"}`} />
+                            <p className="mt-2 text-sm font-bold text-gray-900">Return</p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">Get a refund</p>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setRequestType("exchange")}
+                            className={`rounded-xl border-2 p-3 text-left transition-all ${
+                                requestType === "exchange"
+                                    ? "border-[#FC2779] bg-pink-50"
+                                    : "border-gray-200 bg-white"
+                            }`}
+                        >
+                            <RefreshCw className={`w-4 h-4 ${requestType === "exchange" ? "text-[#FC2779]" : "text-gray-400"}`} />
+                            <p className="mt-2 text-sm font-bold text-gray-900">Exchange</p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">Replace with another shade</p>
+                        </button>
+                    </div>
+                </div>
+
+                {requestType === "exchange" && (
+                    <div>
+                        <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                            Exchange For
+                        </label>
+                        {exchangeLoading ? (
+                            <div className="mt-3 flex items-center gap-2 text-xs text-gray-400">
+                                <Loader2 className="w-4 h-4 animate-spin" /> Loading shades…
+                            </div>
+                        ) : exchangeVariants.length === 0 ? (
+                            <p className="mt-3 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs text-gray-500">
+                                No other shades are available for this product.
+                            </p>
+                        ) : (
+                            <div className="mt-2 grid grid-cols-2 gap-2 max-h-64 overflow-y-auto">
+                                {exchangeVariants.map((variant) => {
+                                    const unavailable = Number(variant.stock || 0) <= 0
+                                    return (
+                                        <button
+                                            key={variant.id}
+                                            type="button"
+                                            disabled={unavailable}
+                                            onClick={() => setExchangeVariantId(variant.id)}
+                                            className={`rounded-xl border-2 p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                                                exchangeVariantId === variant.id
+                                                    ? "border-[#FC2779] bg-pink-50"
+                                                    : "border-gray-200 bg-white"
+                                            }`}
+                                        >
+                                            <p className="text-xs font-bold text-gray-900 line-clamp-2">
+                                                {variant.title || "Default shade"}
+                                            </p>
+                                            <p className="mt-1 text-[10px] text-gray-400">
+                                                {unavailable ? "Out of stock" : `${variant.stock} available`}
+                                            </p>
+                                        </button>
+                                    )
+                                })}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {/* Return Method */}
+                <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                        How to Send It Back
+                    </label>
+                    <div className="mt-2 grid grid-cols-2 gap-2">
+                        <button
+                            type="button"
+                            onClick={() => setReturnMethod("pickup")}
+                            className={`rounded-xl border-2 p-3 text-left transition-all ${
+                                returnMethod === "pickup"
+                                    ? "border-[#FC2779] bg-pink-50"
+                                    : "border-gray-200 bg-white"
+                            }`}
+                        >
+                            <Truck className={`w-4 h-4 ${returnMethod === "pickup" ? "text-[#FC2779]" : "text-gray-400"}`} />
+                            <p className="mt-2 text-sm font-bold text-gray-900">Home Pickup</p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">We’ll arrange collection</p>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setReturnMethod("store")}
+                            className={`rounded-xl border-2 p-3 text-left transition-all ${
+                                returnMethod === "store"
+                                    ? "border-[#FC2779] bg-pink-50"
+                                    : "border-gray-200 bg-white"
+                            }`}
+                        >
+                            <Store className={`w-4 h-4 ${returnMethod === "store" ? "text-[#FC2779]" : "text-gray-400"}`} />
+                            <p className="mt-2 text-sm font-bold text-gray-900">Drop at Store</p>
+                            <p className="text-[11px] text-gray-500 mt-0.5">Wangkhei, Imphal</p>
+                        </button>
+                    </div>
+                </div>
+
                 {/* Reason */}
                 <div>
                     <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                        Reason for Return
+                        Reason for {requestType === "exchange" ? "Exchange" : "Return"}
                     </label>
                     <textarea
                         value={reason}
                         onChange={e => setReason(e.target.value)}
-                        placeholder="Tell us why you'd like to return this item..."
+                        placeholder={requestType === "exchange"
+                            ? "Tell us what went wrong and which shade you'd prefer..."
+                            : "Tell us why you'd like to return this item..."}
                         rows={4}
                         maxLength={500}
                         className="w-full mt-2 p-3.5 rounded-xl border border-gray-200 text-sm text-gray-900 placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-[#FC2779]/20 focus:border-[#FC2779] resize-none"
@@ -284,6 +435,8 @@ export default function ReturnRequestPage() {
                             <Loader2 className="w-4 h-4 animate-spin" />
                             Submitting...
                         </>
+                    ) : requestType === "exchange" ? (
+                        "Submit Exchange Request"
                     ) : (
                         "Submit Return Request"
                     )}

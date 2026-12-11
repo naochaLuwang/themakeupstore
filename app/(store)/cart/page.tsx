@@ -29,7 +29,6 @@ import { pickShippingGapCandidates, pickTopUpMinis, topUpShelfSubtitle } from "@
 import { Capacitor } from "@capacitor/core"
 import { Share } from "@capacitor/share"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo, isPersonalWelcomePromo } from "@/lib/app-coupon"
-import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { encodeSharedBagParam, parseSharedBagParam } from "@/lib/shared-bag"
 import type { LiveCartItemPayload } from "@/lib/live-cart-item"
 import type { LatestReorderSummary } from "@/app/actions/reorder"
@@ -171,9 +170,8 @@ export default function CartPage() {
         }
     }
 
-    const handleRemove = async (variantId: string) => {
+    const handleRemove = (variantId: string) => {
         removeItem(variantId)
-        setCartNotice({ type: "info", text: "Item removed from bag" })
         // DB sync handled by CartSync's debounced push
     }
 
@@ -605,9 +603,6 @@ export default function CartPage() {
                     </div>
                 </div>
 
-                {/* Live Store Pickup Countdown */}
-                <DispatchCutoffNotice variant="pickup" className="mb-4" />
-
                 {/* Shared Bag Preview */}
                 {!sharedBagDismissed && (loadingSharedBag || sharedBagItems.length > 0) && (
                     <div className="mb-4 rounded-xl border border-pink-200 bg-pink-50/60 p-4 flex flex-wrap items-center justify-between gap-4">
@@ -749,7 +744,7 @@ export default function CartPage() {
                                     >
                                         {/* Product info */}
                                         <div className="flex gap-4 min-w-0">
-                                            <div className="w-24 h-28 bg-slate-50 rounded-lg overflow-hidden shrink-0">
+                                            <Link href={`/products/${item.productId || item.id}`} className="w-24 h-28 bg-slate-50 rounded-lg overflow-hidden shrink-0 block">
                                                 <Image
                                                     src={item.image || "/placeholder.png"}
                                                     alt={item.name}
@@ -757,10 +752,10 @@ export default function CartPage() {
                                                     height={112}
                                                     className="w-full h-full object-cover"
                                                 />
-                                            </div>
+                                            </Link>
                                             <div className="min-w-0 flex flex-col justify-between py-1">
                                                 <div>
-                                                    <p className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2">{item.name}</p>
+                                                    <Link href={`/products/${item.productId || item.id}`} className="text-sm font-semibold text-slate-900 leading-snug line-clamp-2 hover:underline">{item.name}</Link>
                                                     {item.variantTitle && (
                                                         <p className="text-xs text-slate-400 mt-0.5">{item.variantTitle}</p>
                                                     )}
@@ -781,17 +776,16 @@ export default function CartPage() {
                                                         {item.is_gift || item.is_bxgy_free ? 'Free Gift' : 'Remove'}
                                                     </button>
                                                     {!(item.is_gift || item.is_bxgy_free) && (
-                                                        <>
-                                                            <span className="text-slate-200 text-xs" aria-hidden="true">|</span>
-                                                            <button
-                                                                type="button"
-                                                                disabled={movingToWishlist}
-                                                                onClick={() => { void moveTargetToWishlist(item) }}
-                                                                className="text-xs font-medium text-slate-500 hover:text-[#fc2779] transition-colors disabled:opacity-50"
-                                                            >
-                                                                Save for later
-                                                            </button>
-                                                        </>
+                                                        <button
+                                                            type="button"
+                                                            disabled={movingToWishlist}
+                                                            onClick={() => { void moveTargetToWishlist(item) }}
+                                                            aria-label={`Save ${item.name} for later`}
+                                                            title="Save for later"
+                                                            className="h-7 w-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#fc2779] hover:bg-pink-50 transition-colors disabled:opacity-50"
+                                                        >
+                                                            <Heart className="w-3.5 h-3.5" />
+                                                        </button>
                                                     )}
                                                 </div>
                                             </div>
@@ -1261,7 +1255,6 @@ export default function CartPage() {
                     </div>
                 </div>
                 <div className="px-5 mb-3 space-y-2">
-                    <DispatchCutoffNotice variant="pickup" />
                     {!sharedBagDismissed && (loadingSharedBag || sharedBagItems.length > 0) && (
                         <div className="rounded-xl border border-pink-200 bg-pink-50/70 p-3.5">
                             <p className="text-[11px] font-bold uppercase tracking-wider text-[#fc2779]">
@@ -1404,7 +1397,7 @@ export default function CartPage() {
                                 className="border border-gray-200 rounded-xl p-3 overflow-hidden"
                             >
                                 <div className="flex gap-3">
-                                    <div className="w-20 h-[100px] bg-gray-50 rounded-lg overflow-hidden shrink-0">
+                                    <Link href={`/products/${item.productId || item.id}`} className="w-20 h-[100px] bg-gray-50 rounded-lg overflow-hidden shrink-0 block">
                                         <Image
                                             src={item.image || "/placeholder.png"}
                                             alt={item.name}
@@ -1412,12 +1405,12 @@ export default function CartPage() {
                                             height={100}
                                             className="w-full h-full object-cover"
                                         />
-                                    </div>
+                                    </Link>
                                     <div className="flex-1 flex flex-col justify-between">
                                         <div>
                                             <div className="flex justify-between gap-2">
                                                 <div className="flex-1">
-                                                    <p className="text-sm font-bold text-gray-900 leading-tight line-clamp-2">{item.name}</p>
+                                                    <Link href={`/products/${item.productId || item.id}`} className="text-sm font-bold text-gray-900 leading-tight line-clamp-2 hover:underline">{item.name}</Link>
                                                     {item.variantTitle && (
                                                         <p className="text-[11px] font-medium text-gray-400 mt-0.5">Shade: {item.variantTitle}</p>
                                                     )}
@@ -1478,9 +1471,11 @@ export default function CartPage() {
                                                     type="button"
                                                     disabled={movingToWishlist}
                                                     onClick={() => { void moveTargetToWishlist(item) }}
-                                                    className="ml-auto text-[11px] font-semibold text-slate-500 hover:text-[#fc2779] transition-colors disabled:opacity-50"
+                                                    aria-label={`Save ${item.name} for later`}
+                                                    title="Save for later"
+                                                    className="ml-auto h-7 w-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-[#fc2779] hover:bg-pink-50 transition-colors disabled:opacity-50"
                                                 >
-                                                    Save for later
+                                                    <Heart className="w-3.5 h-3.5" />
                                                 </button>
                                             )}
                                         </div>

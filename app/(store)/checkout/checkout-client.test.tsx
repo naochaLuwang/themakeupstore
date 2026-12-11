@@ -172,6 +172,14 @@ it('preserves an applied gift card and uses it when confirming the revised total
   expect(mocks.checkout.mock.calls[0][1].giftCardCode).toBe('GIFT100')
   expect(button('Pay ₹1,550')).toBeEnabled()
 })
+it('shows the delivery estimate and lets customers switch saved addresses inline',async()=>{
+  const home={...address,id:'home',label:'Home',pincode:'795005',is_default:false}
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address,home]}/>))
+  expect(container.textContent).toContain('Delivery: Tomorrow')
+  await act(async()=>button('Home · 795005').click())
+  await settle()
+  expect(container.textContent).toContain('795005')
+})
 it('shows an Add Address CTA instead of payment when no address is selected and opens a dialog to pick or add an address',async()=>{
   await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid',full_name:'Bina',phone:'9876543210'}} initialAddresses={[]}/>))
   expect([...container.querySelectorAll('button')].some(b=>b.textContent?.includes('Pay ₹'))).toBe(false)
@@ -218,14 +226,16 @@ it('blocks Free Store Pickup checkout when mobile number is invalid and normaliz
   await act(async()=>button('Place Order • Pay at Store').click());await settle()
   expect(mocks.place).toHaveBeenCalledWith(expect.objectContaining({full_name:'Bina',phone:'9876543210'}),expect.anything(),expect.objectContaining({order_type:'pickup'}),undefined,undefined,undefined,undefined,undefined,undefined,expect.any(String))
 })
-it('remembers fulfillment and payment preferences across checkout sessions per customer',async()=>{
+it('remembers fulfillment but resets payment to Pay Online across checkout sessions',async()=>{
   await render()
   await act(async()=>button('Free Store Pickup').click())
   await act(async()=>button('Pay at Store').click())
   await act(async()=>root.unmount())
   root=createRoot(container)
   await render()
-  expect(button('Place Order • Pay at Store')).toBeTruthy()
+  expect(container.textContent).toContain('Pickup Contact Name')
+  expect(button('Pay Online').className).toContain('bg-pink-50/50')
+  expect(button('Pay ₹')).toBeTruthy()
 })
 it('surfaces a one-tap welcome offer banner in checkout for personal promo codes',async()=>{
   const welcomePromo={id:'wp1',code:'WELCOME7K9P2M',apply_to:'all',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'customer',is_active:true}

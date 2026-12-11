@@ -52,8 +52,18 @@ export default async function ReturnRequestDetailPage({
 
     if (!req) notFound()
 
+    const { data: exchangeVariant } = req.exchange_variant_id
+        ? await supabase
+            .from("product_variants")
+            .select("title, sku, image_url, stock")
+            .eq("id", req.exchange_variant_id)
+            .maybeSingle()
+        : { data: null }
+
     const addr = (req.orders?.shipping_address as any) || {}
     const images: string[] = req.images || []
+    const isExchange = req.request_type === "exchange"
+    const replacementStock = exchangeVariant?.stock ?? null
 
     return (
         <div className="p-8 space-y-8 bg-slate-50/50 min-h-screen">
@@ -80,6 +90,57 @@ export default async function ReturnRequestDetailPage({
             <div className="grid grid-cols-3 gap-8">
                 {/* Left column: Product + Customer + Images */}
                 <div className="col-span-2 space-y-6">
+                    {/* Replacement Shade (exchanges only) */}
+                    {isExchange && (
+                        <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-6 shadow-sm">
+                            <div className="flex items-center justify-between gap-3 mb-4">
+                                <h2 className="text-xs font-semibold tracking-normal text-amber-800">Replacement Shade Requested</h2>
+                                {req.status === "approved" && (
+                                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                                        <CheckCircle className="w-3.5 h-3.5 stroke-[1.5]" />
+                                        Stock reserved
+                                    </span>
+                                )}
+                            </div>
+                            <div className="flex gap-4">
+                                {exchangeVariant?.image_url ? (
+                                    <Image
+                                        src={exchangeVariant.image_url}
+                                        alt={exchangeVariant.title || "Replacement shade"}
+                                        width={72}
+                                        height={72}
+                                        className="rounded-xl object-cover bg-white border border-amber-100"
+                                    />
+                                ) : (
+                                    <div className="w-[72px] h-[72px] rounded-xl bg-white border border-amber-100 shrink-0" />
+                                )}
+                                <div className="min-w-0">
+                                    <p className="text-base font-black tracking-tight text-slate-900">
+                                        {exchangeVariant?.title || (req.exchange_variant_id ? "Unknown shade" : "No shade selected")}
+                                    </p>
+                                    {exchangeVariant?.sku && (
+                                        <p className="text-xs font-mono text-slate-500 mt-0.5">{exchangeVariant.sku}</p>
+                                    )}
+                                    {exchangeVariant ? (
+                                        replacementStock !== null && replacementStock > 0 ? (
+                                            <p className="mt-2 inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+                                                In stock: {replacementStock}
+                                            </p>
+                                        ) : (
+                                            <p className="mt-2 inline-flex items-center rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700">
+                                                Out of stock
+                                            </p>
+                                        )
+                                    ) : (
+                                        <p className="mt-2 text-sm text-red-600">
+                                            This shade is no longer available. Reject the exchange or pick a new shade with the customer.
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Product Info */}
                     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
                         <h2 className="text-xs font-semibold tracking-normal text-slate-500 mb-4">Product</h2>
@@ -99,6 +160,24 @@ export default async function ReturnRequestDetailPage({
                                     <p className="text-sm text-slate-500 mt-1">Variant ID: {req.product_variant_id.split("-")[0]}</p>
                                 )}
                                 <p className="text-xs text-slate-500 font-mono mt-1">ID: {req.id}</p>
+                                <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">
+                                    <span className={`rounded-full border px-2 py-0.5 ${
+                                        req.request_type === "exchange"
+                                            ? "border-amber-200 bg-amber-50 text-amber-700"
+                                            : "border-slate-200 bg-slate-50 text-slate-600"
+                                    }`}>
+                                        {req.request_type === "exchange" ? "Exchange" : "Return"}
+                                    </span>
+                                    <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
+                                        {req.return_method === "store" ? "Drop at store" : "Home pickup"}
+                                    </span>
+                                </div>
+                                {isExchange && (
+                                    <p className="mt-2 text-sm text-slate-600">
+                                        Wants instead: <span className="font-semibold text-slate-900">{exchangeVariant?.title || req.exchange_variant_id || "—"}</span>
+                                        {exchangeVariant?.sku ? ` · ${exchangeVariant.sku}` : ""}
+                                    </p>
+                                )}
                             </div>
                         </div>
                     </div>
@@ -126,7 +205,9 @@ export default async function ReturnRequestDetailPage({
 
                     {/* Reason */}
                     <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                        <h2 className="text-xs font-semibold tracking-normal text-slate-500 mb-4">Return Reason</h2>
+                        <h2 className="text-xs font-semibold tracking-normal text-slate-500 mb-4">
+                            {req.request_type === "exchange" ? "Exchange Reason" : "Return Reason"}
+                        </h2>
                         <p className="text-sm text-slate-700 leading-relaxed">{req.reason}</p>
                     </div>
 
@@ -223,7 +304,7 @@ export default async function ReturnRequestDetailPage({
                                     <input type="hidden" name="status" value="approved" />
                                     <Button type="submit" variant="default" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white gap-2">
                                         <CheckCircle className="w-4 h-4 stroke-[1.5]" />
-                                        Approve Return
+                                        {isExchange ? "Approve Exchange" : "Approve Return"}
                                     </Button>
                                 </form>
                                 <form action={updateReturnStatus}>
@@ -231,14 +312,31 @@ export default async function ReturnRequestDetailPage({
                                     <input type="hidden" name="status" value="rejected" />
                                     <Button type="submit" variant="outline" className="w-full text-red-600 border-red-200 hover:bg-red-50 gap-2">
                                         <XCircle className="w-4 h-4 stroke-[1.5]" />
-                                        Reject Return
+                                        {isExchange ? "Reject Exchange" : "Reject Return"}
                                     </Button>
                                 </form>
                             </div>
                         </div>
                     )}
 
-                    {req.status === "approved" && (
+                    {req.status === "approved" && isExchange && (
+                        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
+                            <h2 className="text-xs font-semibold tracking-normal text-slate-500 mb-4">Exchange Approved</h2>
+                            <p className="text-sm text-slate-600 leading-relaxed">
+                                Replacement stock is reserved. No refund is started for an exchange.
+                            </p>
+                            <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+                                <p className="text-xs font-semibold tracking-normal text-slate-500">Replacement shade</p>
+                                <p className="font-semibold text-slate-900 mt-0.5">{exchangeVariant?.title || "—"}</p>
+                                {exchangeVariant?.sku && <p className="text-xs font-mono text-slate-500">{exchangeVariant.sku}</p>}
+                            </div>
+                            <p className="mt-4 text-xs text-slate-500">
+                                Send the replacement shade when the returned item arrives.
+                            </p>
+                        </div>
+                    )}
+
+                    {req.status === "approved" && !isExchange && (
                         <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
                             <h2 className="text-xs font-semibold tracking-normal text-slate-500 mb-4">Initiate Refund</h2>
                             <form action={markRefunded} className="space-y-4">

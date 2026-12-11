@@ -32,6 +32,7 @@ import {
     isCodDisabledByMrp,
 } from "@/lib/cart-constants"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
+import { formatEstimatedDeliveryDate } from "@/lib/pincode-delivery"
 import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { Capacitor } from "@capacitor/core"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo, isPersonalWelcomePromo } from "@/lib/app-coupon"
@@ -133,26 +134,17 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         } finally { setLoading(false) }
     }
     const checkoutAttempt = useRef<{ fingerprint: string; key: string } | null>(null)
-    const [paymentMethod, setPaymentMethod] = useState<"cod" | "razorpay">(() => {
-        if (typeof window === "undefined" || !profile?.id) return "razorpay"
-        try {
-            const raw = window.localStorage.getItem(`tms:checkout-prefs:v1:${profile.id}`)
-            const parsed = raw ? JSON.parse(raw) : null
-            return parsed?.paymentMethod === "cod" ? "cod" : "razorpay"
-        } catch {
-            return "razorpay"
-        }
-    })
+    const [paymentMethod, setPaymentMethod] = useState<"cod" | "razorpay">("razorpay")
 
     useEffect(() => {
         if (!profile?.id) return
         try {
             window.localStorage.setItem(
                 `tms:checkout-prefs:v1:${profile.id}`,
-                JSON.stringify({ fulfillmentType, paymentMethod })
+                JSON.stringify({ fulfillmentType })
             )
         } catch { /* ignore storage errors */ }
-    }, [profile?.id, fulfillmentType, paymentMethod])
+    }, [profile?.id, fulfillmentType])
 
     useEffect(() => { setMounted(true) }, [])
 
@@ -777,24 +769,52 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     </div>
                 </div>
             ) : selectedAddress ? (
-                <button
-                    onClick={() => setShowAddressPicker(true)}
-                    className="w-full bg-white border-b border-gray-100 px-5 py-3.5 flex items-center gap-3 text-left"
-                >
-                    <MapPin className="w-[18px] h-[18px] text-gray-900 shrink-0" />
-                    <div className="flex-1 min-w-0">
-                        <p className="text-sm font-semibold text-gray-900">
-                            Deliver to: <span className="font-semibold">{selectedAddress.full_name}</span>
-                        </p>
-                        <p className="text-xs text-gray-400 truncate mt-0.5">
-                            {selectedAddress.street}{selectedAddress.landmark ? `, ${selectedAddress.landmark}` : ""}, {selectedAddress.city}, {selectedAddress.state} - {selectedAddress.pincode}
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                        <span className="text-xs font-semibold text-gray-900">Change</span>
-                        <ChevronRight className="w-4 h-4 text-gray-400" />
-                    </div>
-                </button>
+                <>
+                    <button
+                        onClick={() => setShowAddressPicker(true)}
+                        className="w-full bg-white border-b border-gray-100 px-5 py-3.5 flex items-center gap-3 text-left"
+                    >
+                        <MapPin className="w-[18px] h-[18px] text-gray-900 shrink-0" />
+                        <div className="flex-1 min-w-0">
+                            <p className="text-sm font-semibold text-gray-900">
+                                Deliver to: <span className="font-semibold">{selectedAddress.full_name}</span>
+                            </p>
+                            <p className="text-xs text-gray-400 truncate mt-0.5">
+                                {selectedAddress.street}{selectedAddress.landmark ? `, ${selectedAddress.landmark}` : ""}, {selectedAddress.city}, {selectedAddress.state} - {selectedAddress.pincode}
+                            </p>
+                            {deliveryTimeLabel && (
+                                <p className="mt-1 text-[11px] font-semibold text-emerald-700">
+                                    {formatEstimatedDeliveryDate(deliveryTimeLabel)}
+                                </p>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                            <span className="text-xs font-semibold text-gray-900">Change</span>
+                            <ChevronRight className="w-4 h-4 text-gray-400" />
+                        </div>
+                    </button>
+                    {savedAddresses.length > 1 && (
+                        <div className="bg-white border-b border-gray-100 px-5 pb-3">
+                            <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                                {savedAddresses.slice(0, 4).map((addr) => (
+                                    <button
+                                        key={addr.id}
+                                        type="button"
+                                        disabled={loading}
+                                        onClick={() => handleSelectAddress(addr)}
+                                        className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                                            selectedAddress.id === addr.id
+                                                ? "border-[#fc2779] bg-pink-50 text-[#fc2779]"
+                                                : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                                        }`}
+                                    >
+                                        {addr.label || "Address"} · {addr.pincode}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                </>
             ) : (
                 <div className="bg-white px-5 py-8 flex flex-col items-center border-b border-gray-100">
                     <MapPin className="w-9 h-9 text-gray-300 mb-3" />
@@ -1208,7 +1228,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                         </span>
                                         {fulfillmentType === "delivery" && shippingPrice > 0 && currentSubtotal < FREE_SHIPPING_THRESHOLD && (
                                             <p className="text-[10px] font-semibold text-pink-500 mt-0.5">
-                                                Free shipping above ₹2,999
+                                                Free shipping above ₹{FREE_SHIPPING_THRESHOLD.toLocaleString("en-IN")}
                                             </p>
                                         )}
                                     </div>

@@ -63,6 +63,23 @@ export default async function ReturnRequestsPage() {
         .order("created_at", { ascending: false })
         .limit(500)
 
+    const exchangeVariantIds = Array.from(new Set(
+        (requests || [])
+            .filter(r => r.request_type === "exchange" && r.exchange_variant_id)
+            .map(r => r.exchange_variant_id as string)
+    ))
+
+    const exchangeVariants: Record<string, { title: string | null; sku: string | null; stock: number | null }> = {}
+    if (exchangeVariantIds.length > 0) {
+        const { data: variants } = await supabase
+            .from("product_variants")
+            .select("id, title, sku, stock")
+            .in("id", exchangeVariantIds)
+        for (const v of variants || []) {
+            exchangeVariants[v.id] = { title: v.title, sku: v.sku, stock: v.stock }
+        }
+    }
+
     const pendingCount = requests?.filter(r => r.status === "pending").length || 0
 
     return (
@@ -70,8 +87,8 @@ export default async function ReturnRequestsPage() {
             {/* Header */}
             <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
-                    <h1 className="text-slate-900 text-2xl font-black tracking-tight">Return Requests</h1>
-                    <p className="text-sm text-slate-500">Manage customer return requests and process refunds.</p>
+                    <h1 className="text-slate-900 text-2xl font-black tracking-tight">Returns &amp; Exchanges</h1>
+                    <p className="text-sm text-slate-500">Manage customer returns, exchanges, and refunds.</p>
                 </div>
                 <div className="flex items-center gap-6">
                     <div className="flex items-center gap-2.5">
@@ -148,6 +165,12 @@ export default async function ReturnRequestsPage() {
                                                 <p className="text-xs text-slate-500 font-mono mt-0.5">
                                                     #{req.id.split("-")[0]}
                                                 </p>
+                                                {req.request_type === "exchange" && (
+                                                    <p className="text-xs text-slate-700 mt-1 truncate max-w-[200px]">
+                                                        <span className="text-slate-500">Wants: </span>
+                                                        {exchangeVariants[req.exchange_variant_id as string]?.title || "— shade missing —"}
+                                                    </p>
+                                                )}
                                             </div>
                                         </div>
                                     </td>
@@ -161,6 +184,13 @@ export default async function ReturnRequestsPage() {
                                             <div className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold w-fit ${style.bg}`}>
                                                 <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
                                                 {style.label}
+                                            </div>
+                                            <div className={`inline-flex w-fit items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                                req.request_type === "exchange"
+                                                    ? "border-amber-200 bg-amber-50 text-amber-700"
+                                                    : "border-slate-200 bg-slate-50 text-slate-600"
+                                            }`}>
+                                                {req.request_type === "exchange" ? "Exchange" : "Return"}
                                             </div>
                                             {images.length > 0 && (
                                                 <div className="flex gap-1">
@@ -190,7 +220,9 @@ export default async function ReturnRequestsPage() {
                                     </td>
 
                                     <td className="py-4 px-5 align-middle tabular-nums">
-                                        {req.status === "approved" ? (
+                                        {req.status === "approved" && req.request_type === "exchange" ? (
+                                            <span className="text-xs font-semibold text-amber-700">Replacement reserved</span>
+                                        ) : req.status === "approved" ? (
                                             <form action={markRefunded} className="flex items-center gap-2">
                                                 <input type="hidden" name="id" value={req.id} />
                                                 <input

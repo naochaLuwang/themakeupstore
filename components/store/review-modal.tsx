@@ -60,6 +60,15 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
         loadUserVotes()
     }, [visible, productId])
 
+    useEffect(() => {
+        if (!visible) return
+        const onKeyDown = (event: KeyboardEvent) => {
+            if (event.key === "Escape") onClose()
+        }
+        window.addEventListener("keydown", onKeyDown)
+        return () => window.removeEventListener("keydown", onKeyDown)
+    }, [visible, onClose])
+
     const fetchReviews = async () => {
         try {
             setLoading(true)
@@ -196,7 +205,13 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
     const distinctVariantTitles = [...new Set(variants.map((v) => String(v.title || "").trim()).filter(Boolean))]
 
     return (
-        <div className="fixed inset-0 z-50 bg-white flex flex-col">
+        <div
+            className="fixed inset-0 z-50 bg-white flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Customer reviews"
+            data-state="open"
+        >
             {/* Header */}
             <div className="flex items-center justify-between gap-3 px-4 pt-12 pb-3 border-b border-gray-100">
                 <button onClick={onClose} className="flex items-center gap-1 text-gray-800">
@@ -259,19 +274,24 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
                         </div>
 
                         {user?.id && (
-                            <button
-                                onClick={() => setShowSubmitForm(!showSubmitForm)}
-                                className="border border-[#fc2779] rounded-lg px-3 py-2 flex items-center gap-1 shrink-0 bg-white hover:bg-pink-50"
-                            >
-                                {showSubmitForm ? (
-                                    <X className="w-3.5 h-3.5 text-[#fc2779]" />
-                                ) : (
-                                    <Star className="w-3.5 h-3.5 text-[#fc2779]" />
+                            <div className="shrink-0 flex flex-col items-center gap-0.5">
+                                <button
+                                    onClick={() => setShowSubmitForm(!showSubmitForm)}
+                                    className="border border-[#fc2779] rounded-lg px-3 py-2 flex items-center gap-1 bg-white hover:bg-pink-50"
+                                >
+                                    {showSubmitForm ? (
+                                        <X className="w-3.5 h-3.5 text-[#fc2779]" />
+                                    ) : (
+                                        <Star className="w-3.5 h-3.5 text-[#fc2779]" />
+                                    )}
+                                    <span className="text-[11px] font-bold text-[#fc2779]">
+                                        {showSubmitForm ? "Cancel" : "Write"}
+                                    </span>
+                                </button>
+                                {!showSubmitForm && (
+                                    <span className="text-[9px] font-semibold text-[#fc2779]">Earn 20 M Coins</span>
                                 )}
-                                <span className="text-[11px] font-bold text-[#fc2779]">
-                                    {showSubmitForm ? "Cancel" : "Write"}
-                                </span>
-                            </button>
+                            </div>
                         )}
                     </div>
 
@@ -316,7 +336,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
                         <div>
                             <p className="font-semibold">Review submitted — pending approval</p>
                             <p className="text-[11px] text-emerald-700 mt-0.5">
-                                Your review will appear publicly here once verified by our moderation team.
+                                Your review will appear publicly here once verified by our moderation team. 20 M Coins have been added to your rewards wallet.
                             </p>
                         </div>
                     </div>
@@ -451,9 +471,9 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
                             </div>
                         </div>
 
-                        <p className="text-[11px] text-gray-400 flex items-center gap-1">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
-                            Verified buyer status is checked automatically from your order history.
+                        <p className="text-[11px] text-gray-400 flex items-start gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 mt-0.5 shrink-0" />
+                            <span>Verified buyer status is checked automatically. <span className="text-[#fc2779] font-semibold">Earn 20 M Coins when you leave a review.</span></span>
                         </p>
 
                         <button

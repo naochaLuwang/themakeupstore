@@ -199,14 +199,28 @@ export async function getStuckPendingPoints() {
     .select("id, user_id, amount, created_at, note, reference_id")
     .eq("status", "pending")
     .eq("type", "earn")
+    .eq("reference_type", "order")
     .lt("created_at", sevenDaysAgo)
     .order("created_at", { ascending: true })
     .limit(50)
 
   if (txErr || !pendingTxs || pendingTxs.length === 0) return []
 
+  const orderIds = [...new Set(pendingTxs.map(t => t.reference_id).filter(Boolean))]
+  if (orderIds.length === 0) return []
+  const { data: fulfilledOrders, error: orderErr } = await supabase
+    .from("orders")
+    .select("id")
+    .in("id", orderIds)
+    .in("status", ["delivered", "picked_up"])
+  if (orderErr || !fulfilledOrders || fulfilledOrders.length === 0) return []
+
+  const fulfilledIds = new Set(fulfilledOrders.map(order => order.id))
+  const stuckTxs = pendingTxs.filter(tx => tx.reference_id && fulfilledIds.has(tx.reference_id))
+  if (stuckTxs.length === 0) return []
+
   // Get profiles for these users
-  const userIds = [...new Set(pendingTxs.map(t => t.user_id))]
+  const userIds = [...new Set(stuckTxs.map(t => t.user_id))]
   const { data: profiles } = await supabase
     .from("profiles")
     .select("id, full_name, phone")
@@ -214,7 +228,7 @@ export async function getStuckPendingPoints() {
 
   const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]))
 
-  return pendingTxs.map(tx => ({
+  return stuckTxs.map(tx => ({
     ...tx,
     profiles: profileMap.get(tx.user_id) || null,
   }))
@@ -234,10 +248,11 @@ export async function reconcileStuckPendingPoints() {
     .select("reference_id")
     .eq("status", "pending")
     .eq("type", "earn")
+    .eq("reference_type", "order")
     .lt("created_at", oneDayAgo)
     .limit(500)
 
-  if (!pendingTxs || pendingTxs.length === 0) return { released: 0 }
+  if (!pendingTxs || pendingTxs.length === 0) return { released: 0, failed: 0 }
 
   const orderIds = [...new Set(pendingTxs.map(t => t.reference_id).filter(Boolean))]
 
@@ -247,18 +262,20 @@ export async function reconcileStuckPendingPoints() {
     .in("id", orderIds)
     .in("status", ["delivered", "picked_up"])
 
-  if (!terminalOrders || terminalOrders.length === 0) return { released: 0 }
+  if (!terminalOrders || terminalOrders.length === 0) return { released: 0, failed: 0 }
 
   let released = 0
+  let failed = 0
   for (const order of terminalOrders) {
     try {
       await releasePendingPoints(order.id)
       released++
     } catch (err) {
+      failed++
       console.error(`[reconcile] Failed to release points for order ${order.id}:`, err)
     }
   }
 
   revalidatePath("/admin/rewards")
-  return { released }
+  return { released, failed }
 }

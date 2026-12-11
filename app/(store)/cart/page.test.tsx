@@ -103,6 +103,12 @@ it('keeps checkout blocked when availability cannot be verified and allows a suc
   await act(async()=>retry.click());await settle()
   expect(links()).toHaveLength(2)
 })
+it('links cart items to their product page',async()=>{
+  await render()
+  const productLinks=[...container.querySelectorAll('a[href="/products/p"]')]
+  expect(productLinks.length).toBeGreaterThan(0)
+  expect(productLinks.some(link=>link.textContent?.includes('Lipstick'))).toBe(true)
+})
 it('keeps checkout instant for a warm cart with a valid current quote',async()=>{
   useCart.getState().applyOfferQuote(validQuote())
   await render()
@@ -191,7 +197,7 @@ it('resets transient pickup shipping selection when returning to cart',async()=>
 it('lets shoppers save an item for later directly from the bag row',async()=>{
   useCart.getState().applyOfferQuote(validQuote())
   await render()
-  const saveButton=[...container.querySelectorAll('button')].find(b=>b.textContent?.trim()==='Save for later')!
+  const saveButton=container.querySelector('button[aria-label="Save Lipstick for later"]') as HTMLButtonElement
   expect(saveButton).toBeTruthy()
   await act(async()=>{saveButton.click();await Promise.resolve()})
   expect(mocks.wishlistInsert).toHaveBeenCalledWith({user_id:'u1',product_id:'p'})
