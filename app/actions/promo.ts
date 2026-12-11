@@ -9,8 +9,15 @@ import { requireAdmin } from "@/lib/admin"
 import { PromoSchema } from "@/lib/schemas"
 import { rateLimit } from "@/lib/rate-limit"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo } from "@/lib/app-coupon"
+import { fromStoreDateTime } from "@/lib/store-time"
 
 const promoLimiter = rateLimit("promo-validate", { windowMs: 60_000, max: 20 })
+
+// Admin date fields are entered in IST, not the browser or server time zone.
+function storeDate(value: FormDataEntryValue | null) {
+    if (typeof value !== 'string' || !value) return null
+    return fromStoreDateTime(value)
+}
 
 export async function createPromoCode(formData: FormData) {
     const { supabase } = await requireAdmin()
@@ -25,8 +32,8 @@ export async function createPromoCode(formData: FormData) {
         max_discount_amount: formData.get('max_discount_amount') ? parseFloat(formData.get('max_discount_amount') as string) : null,
         usage_limit: formData.get('usage_limit') ? parseInt(formData.get('usage_limit') as string) : null,
         once_per_user: formData.get('once_per_user') === 'on',
-        expires_at: formData.get('expires_at') ? new Date(formData.get('expires_at') as string).toISOString() : null,
-        starts_at: formData.get('starts_at') ? new Date(formData.get('starts_at') as string).toISOString() : new Date().toISOString(),
+        expires_at: storeDate(formData.get('expires_at')),
+        starts_at: storeDate(formData.get('starts_at')) ?? new Date().toISOString(),
     }
 
     const { success, data, error: validationError } = PromoSchema.safeParse(rawData)
@@ -301,8 +308,8 @@ export async function updatePromoCode(id: string, formData: FormData) {
         min_order_amount: parseFloat(formData.get('min_order_amount') as string) || 0,
         max_discount_amount: formData.get('max_discount_amount') ? parseFloat(formData.get('max_discount_amount') as string) : null,
         usage_limit: formData.get('usage_limit') ? parseInt(formData.get('usage_limit') as string) : null,
-        expires_at: formData.get('expires_at') ? new Date(formData.get('expires_at') as string).toISOString() : null,
-        starts_at: formData.get('starts_at') ? new Date(formData.get('starts_at') as string).toISOString() : new Date().toISOString(),
+        expires_at: storeDate(formData.get('expires_at')),
+        starts_at: storeDate(formData.get('starts_at')) ?? new Date().toISOString(),
         once_per_user: formData.get('once_per_user') === 'on'
     }
 
@@ -366,7 +373,13 @@ export async function getPromosForProduct(productId: string, categoryIds: string
 
     // NEW: Get user redemptions for usage check
     const { data: { user } } = await supabase.auth.getUser()
-    const visiblePromos = promos.filter((p) => !p.assigned_user_id || p.assigned_user_id === user?.id)
+    const visiblePromos = promos.filter((p) => {
+        if (p.assigned_user_id && p.assigned_user_id !== user?.id) return false
+        if (p.usage_limit != null && Number(p.used_count || 0) >= Number(p.usage_limit)) return false
+        // App-only welcome codes cannot be used on the website.
+        if (isAppOnlyWelcomePromo(p)) return false
+        return true
+    })
     const usedPromoIds = new Set()
     if (user) {
         const { data: redemptions } = await supabase

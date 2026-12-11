@@ -5,6 +5,7 @@ import { notFound } from "next/navigation"
 import ProductClient from "./product-client"
 import { readCurrentSessionUserTier } from "@/lib/loyalty-tier-server"
 import { getProductQuestions } from "@/app/actions/product-qa"
+import { getPromosForProduct } from "@/app/actions/promo"
 import { cachedPromotionDefinitions } from "@/lib/promotion-cache"
 import { cachedFlashSales } from "@/lib/flash-sale-cache"
 import { readStoreCategories } from "@/lib/storefront-catalog-server"
@@ -210,6 +211,7 @@ export default async function ProductPage({
             .filter((cid): cid is string => Boolean(cid)),
     ]
     const productBrand = data.brand
+    const productPromoCodes = await getPromosForProduct(productId, productCategoryIds).catch(() => [])
 
     const matchedBXGY = promoDefs.bxgyRules.find((rule) => {
         if (!isRuleWindowActive(rule, nowMs)) return false
@@ -366,6 +368,7 @@ export default async function ProductPage({
                 allCategories={allCategories}
                 initialVariantId={initialVariantId}
                 orderedVariantIds={orderedVariantIds}
+                promoCodes={productPromoCodes}
             />
         </>
     )

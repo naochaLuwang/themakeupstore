@@ -11,7 +11,7 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2, Lock, Ticket
 } from "lucide-react"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { toast } from "sonner"
@@ -69,12 +69,106 @@ import { matchBeautyProfileReasons, type BeautyProfileData } from "@/lib/beauty-
 import { pickRoutinePairCandidate, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { ProductQuestionRow } from "@/app/actions/product-qa"
 
+import { checkPromoEligibility } from "@/lib/promo-helper"
+
+interface ProductPromoRow {
+    id: string
+    code: string
+    value: string
+    label: string
+    unlocked: boolean
+    hint: string
+}
+
+function PromoCodeList({
+    promos,
+    showAll,
+    copiedCode,
+    onCopy,
+}: {
+    promos: ProductPromoRow[]
+    showAll: boolean
+    copiedCode: string | null
+    onCopy: (code: string) => void
+}) {
+    if (promos.length === 0) return null
+    return (
+        <div data-product-promos className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-black uppercase tracking-[0.16em] text-slate-500">
+                    <Ticket className="h-3.5 w-3.5 text-[#fc2779]" />
+                    Coupons for this product
+                </span>
+                <span className="text-[10px] font-bold text-slate-400">
+                    {promos.length} available
+                </span>
+            </div>
+            {promos.map((promo) => (
+                <div
+                    key={promo.id}
+                    className={`flex items-center gap-3 rounded-2xl border p-3 shadow-sm ${promo.unlocked
+                        ? "border-pink-200 bg-gradient-to-b from-pink-50/60 to-white"
+                        : "border-slate-200 bg-white"
+                        }`}
+                >
+                    <div
+                        className={`flex w-14 shrink-0 flex-col items-center justify-center rounded-xl px-1 py-2 ${promo.unlocked ? "bg-pink-100 text-[#fc2779]" : "bg-slate-100 text-slate-400"
+                            }`}
+                    >
+                        <span className="text-sm font-black leading-none">{promo.value}</span>
+                        <span className="mt-1 text-[9px] font-black uppercase tracking-wider">OFF</span>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                            <span
+                                className={`truncate font-mono text-xs font-black uppercase tracking-wider ${promo.unlocked ? "text-slate-900" : "text-slate-500"
+                                    }`}
+                            >
+                                {promo.code}
+                            </span>
+                            {!promo.unlocked && <Lock className="h-3 w-3 shrink-0 text-slate-400" />}
+                        </div>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-500">{promo.label}</p>
+                        <p
+                            className={`mt-0.5 truncate text-[10px] ${promo.unlocked ? "font-semibold text-emerald-700" : "text-slate-400"
+                                }`}
+                        >
+                            {promo.unlocked ? "Unlocked — use it in your bag" : promo.hint}
+                        </p>
+                    </div>
+                    {promo.unlocked && (
+                        <button
+                            type="button"
+                            onClick={() => onCopy(promo.code)}
+                            aria-label={`Copy coupon code ${promo.code}`}
+                            className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3 text-[11px] font-bold transition-colors ${copiedCode === promo.code
+                                ? "bg-emerald-100 text-emerald-700"
+                                : "bg-[#fc2779] text-white hover:bg-[#e0226b]"
+                                }`}
+                        >
+                            {copiedCode === promo.code ? <><Check className="h-3.5 w-3.5" /> Copied</> : "Copy"}
+                        </button>
+                    )}
+                </div>
+            ))}
+            {showAll && (
+                <Link
+                    href="/offers"
+                    className="flex items-center justify-center gap-1 text-[11px] font-bold text-[#fc2779] hover:underline"
+                >
+                    View all offers <ChevronRight className="w-3 h-3" />
+                </Link>
+            )}
+        </div>
+    )
+}
+
 function calculateDiscountPercentage(finalPrice: number, originalPrice: number): number {
     if (originalPrice <= 0) return 0
     return Math.round(((originalPrice - finalPrice) / originalPrice) * 100)
 }
 
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [], initialVariantId = null, orderedVariantIds = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null; orderedVariantIds?: string[] }) {
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [], initialVariantId = null, orderedVariantIds = [], promoCodes = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null; orderedVariantIds?: string[]; promoCodes?: any[] }) {
     const orderedVariantSet = useMemo(() => new Set(orderedVariantIds), [orderedVariantIds])
     const router = useRouter()
     const supabase = createClient()
@@ -112,6 +206,52 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         if (!resolvedGift?.min_cart_amount) return 0
         return Math.max(0, resolvedGift.min_cart_amount - cartSubtotal)
     }, [resolvedGift?.min_cart_amount, cartSubtotal])
+
+    const [copiedPromoCode, setCopiedPromoCode] = useState<string | null>(null)
+    const copyPromoCode = useCallback((code: string) => {
+        navigator.clipboard.writeText(code).then(() => {
+            setCopiedPromoCode(code)
+            setTimeout(() => setCopiedPromoCode(null), 2000)
+        }).catch(() => { })
+    }, [])
+
+    // Promo codes for this product. They stay locked until the bag has enough eligible value.
+    const productPromoRows = useMemo(() => {
+        const bag = cartItems
+            .filter((i: any) => !i.is_gift && !i.is_bxgy_free)
+            .map((i: any) => ({
+                productId: String(i.productId || i.id || ""),
+                categoryId: String(i.categoryId || i.categoryIds?.[0] || ""),
+                price: Number(i.price || 0),
+                quantity: Number(i.quantity || 1),
+            }))
+        return (promoCodes as any[])
+            .map((promo: any) => {
+                const { isEligible, eligibleSubtotal, eligibleItems } = checkPromoEligibility(promo, bag)
+                const min = Number(promo.min_order_amount || 0)
+                const value = Number(promo.discount_value || 0)
+                const offerValue = promo.discount_type === "percentage"
+                    ? `${value}%`
+                    : `₹${value.toLocaleString("en-IN")}`
+                const remaining = Math.max(0, min - eligibleSubtotal)
+                const hint = isEligible
+                    ? ""
+                    : eligibleItems.length === 0
+                        ? "Add this product to your bag to unlock"
+                        : `Add ₹${remaining.toLocaleString("en-IN")} more to unlock`
+                return {
+                    id: String(promo.id),
+                    code: String(promo.code),
+                    value: offerValue,
+                    label: String(promo.description || "").trim() || (min > 0 ? `On orders above ₹${min.toLocaleString("en-IN")}` : "No minimum order"),
+                    unlocked: isEligible,
+                    hint,
+                    min,
+                }
+            })
+            .sort((a, b) => a.min - b.min)
+            .slice(0, 3)
+    }, [promoCodes, cartItems])
 
     const [product, setProduct] = useState(initialProduct)
     const [activeImage, setActiveImage] = useState(0)
@@ -913,6 +1053,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         giftQualified={giftQualified}
                         giftRemaining={giftRemaining}
                     />
+                    <PromoCodeList promos={productPromoRows} showAll={promoCodes.length > 3} copiedCode={copiedPromoCode} onCopy={copyPromoCode} />
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         {coinsToEarn > 0 && (
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-2.5 py-1 text-[11px] font-black text-amber-900 shadow-[0_2px_10px_-2px_rgba(217,119,6,0.35)]">
@@ -1421,6 +1562,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     giftQualified={giftQualified}
                                     giftRemaining={giftRemaining}
                                 />
+                                <PromoCodeList promos={productPromoRows} showAll={promoCodes.length > 3} copiedCode={copiedPromoCode} onCopy={copyPromoCode} />
                                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
                                     {coinsToEarn > 0 && (
                                         <span className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-3.5 py-1.5 text-xs font-black text-amber-900 shadow-[0_3px_14px_-3px_rgba(217,119,6,0.4)]">

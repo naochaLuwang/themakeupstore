@@ -15,7 +15,7 @@ import { deleteSavedAddress } from "@/app/actions/addresses"
 import { useRouter } from "next/navigation"
 import {
     Plus, Loader2, Check, ChevronRight,
-    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2, ExternalLink,
+    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2, ExternalLink, Lock,
 } from "lucide-react"
 import { checkPromoEligibility } from "@/lib/promo-helper"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -1510,25 +1510,31 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     showCloseButton={false}
                     className="top-auto bottom-0 left-[50%] translate-x-[-50%] translate-y-0 sm:top-[50%] sm:bottom-auto sm:translate-y-[-50%] w-full max-w-full sm:max-w-lg rounded-t-3xl rounded-b-none sm:rounded-3xl border-0 bg-white p-0 shadow-2xl max-h-[80dvh] flex flex-col overflow-hidden gap-0"
                 >
-                    <div className="bg-gray-900 px-5 pt-5 pb-6 shrink-0">
-                        <div className="flex items-start justify-between">
-                            <DialogHeader className="text-left gap-0.5">
-                                <DialogTitle className="text-xl font-bold text-white">Available Offers</DialogTitle>
-                                <DialogDescription className="text-sm text-gray-400">
-                                    {eligiblePromos.length} coupon{eligiblePromos.length !== 1 ? "s" : ""} can be applied
+                    <div className="relative shrink-0 overflow-hidden bg-gradient-to-br from-[#fc2779] via-[#e0226b] to-[#b3175a] px-5 pt-5 pb-5 text-white">
+                        <div className="pointer-events-none absolute -right-6 -top-10 h-24 w-24 rounded-full bg-white/10" />
+                        <div className="relative flex items-start justify-between gap-3">
+                            <DialogHeader className="text-left gap-1">
+                                <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black uppercase tracking-[0.18em]">
+                                    <Ticket className="h-3 w-3" /> Coupons
+                                </span>
+                                <DialogTitle className="text-xl font-black tracking-tight text-white">Available Offers</DialogTitle>
+                                <DialogDescription className="text-xs font-medium text-white/80">
+                                    {eligiblePromos.length > 0
+                                        ? `${eligiblePromos.length} coupon${eligiblePromos.length !== 1 ? "s" : ""} ready to use on this order`
+                                        : "No coupon is ready for this bag yet"}
                                 </DialogDescription>
                             </DialogHeader>
                             <button
                                 type="button"
                                 onClick={() => setShowPromoPicker(false)}
                                 aria-label="Close offers dialog"
-                                className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center hover:bg-white/30 transition-colors"
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/20 transition-colors hover:bg-white/30"
                             >
                                 <X className="w-5 h-5 text-white" />
                             </button>
                         </div>
                     </div>
-                    <div className="flex-1 overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4">
+                    <div className="flex-1 overflow-y-auto overscroll-contain bg-slate-50/70 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-5">
                         {promoNotice && (
                             <p
                                 role="status"
@@ -1542,61 +1548,56 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                             </p>
                         )}
                         {eligiblePromos.length > 0 && (
-                            <div>
-                                <p className="text-xs font-extrabold uppercase tracking-wider text-gray-900 mb-3">Available for you</p>
+                            <section className="space-y-3">
+                                <p className="text-[11px] font-black uppercase tracking-[0.16em] text-slate-500">Available for you</p>
                                 {eligiblePromos.map((promo: any) => {
-                                    const discountLabel = promo.discount_type === "percentage"
-                                        ? `${promo.discount_value}% OFF`
-                                        : `₹${promo.discount_value} OFF`
+                                    const applied = appliedPromo?.code === promo.code
+                                    const value = promo.discount_type === "percentage"
+                                        ? `${promo.discount_value}%`
+                                        : `₹${promo.discount_value}`
+                                    const minOrder = Number(promo.min_order_amount || 0)
                                     return (
-                                        <button
+                                        <div
                                             key={promo.id}
-                                            type="button"
-                                            onClick={() => handleApplyPromo(promo)}
-                                            className={`w-full text-left rounded-xl border-2 p-4 mb-3 transition-colors ${appliedPromo?.code === promo.code
-                                                ? "border-green-400 bg-green-50"
-                                                : "border-gray-200"
-                                                }`}
+                                            className={`flex items-center gap-3 rounded-2xl border bg-white p-3.5 shadow-sm transition-colors ${
+                                                applied ? "border-emerald-300 ring-1 ring-emerald-200" : "border-slate-200"
+                                            }`}
                                         >
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
-                                                    style={{ backgroundColor: appliedPromo?.code === promo.code ? "#22C55E" : "#111" }}
-                                                >
-                                                    {promo.discount_type === "percentage"
-                                                        ? <Percent className="w-4 h-4 text-white" />
-                                                        : <span className="text-sm font-bold text-white">₹</span>
-                                                    }
-                                                </div>
-                                                <div className="flex-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="text-sm font-bold text-gray-900">{promo.code}</span>
-                                                        <span className={`text-[10px] font-bold ${appliedPromo?.code === promo.code
-                                                            ? "text-pink-600"
-                                                            : "text-gray-900"
-                                                            }`}>
-                                                            {discountLabel}
-                                                        </span>
-                                                    </div>
-                                                    {promo.description && (
-                                                        <p className="text-xs text-gray-400 mt-0.5 line-clamp-1">{promo.description}</p>
+                                            <div className="flex w-14 shrink-0 flex-col items-center justify-center rounded-xl bg-pink-50 px-1 py-2 text-[#fc2779]">
+                                                <span className="text-sm font-black leading-none">{value}</span>
+                                                <span className="mt-1 text-[9px] font-black uppercase tracking-wider">OFF</span>
+                                            </div>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="truncate font-mono text-xs font-black uppercase tracking-wider text-slate-900">{promo.code}</span>
+                                                    {applied && (
+                                                        <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-700">Applied</span>
                                                     )}
                                                 </div>
-                                                {appliedPromo?.code === promo.code ? (
-                                                    <div className="w-6 h-6 bg-pink-500 rounded-full flex items-center justify-center">
-                                                        <Check className="w-3.5 h-3.5 text-white" />
-                                                    </div>
-                                                ) : (
-                                                    <Plus className="w-5 h-5 text-gray-900" />
-                                                )}
+                                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                                    {promo.description || (minOrder > 0 ? `On orders above ₹${minOrder.toLocaleString("en-IN")}` : "No minimum order")}
+                                                </p>
                                             </div>
-                                        </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleApplyPromo(promo)}
+                                                disabled={loading || applied}
+                                                className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3.5 text-xs font-bold transition-colors ${
+                                                    applied
+                                                        ? "bg-emerald-100 text-emerald-700"
+                                                        : "bg-[#fc2779] text-white hover:bg-[#e0226b] disabled:opacity-40"
+                                                }`}
+                                            >
+                                                {applied ? <><Check className="h-3.5 w-3.5" /> Applied</> : "Apply"}
+                                            </button>
+                                        </div>
                                     )
                                 })}
-                            </div>
+                            </section>
                         )}
                         {ineligiblePromos.length > 0 && (
-                            <div>
-                                <p className="text-xs font-extrabold uppercase tracking-wider text-gray-400 mb-3">Other offers</p>
+                            <section className="space-y-3">
+                                <p className="text-[11px] font-black uppercase tracking-[0.16em] text-slate-400">Other offers</p>
                                 {ineligiblePromos.map((promo: any) => {
                                     const { reasons } = (() => {
                                         if (isAppOnlyWelcomePromo(promo) && !isNativeApp) {
@@ -1604,39 +1605,36 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                         }
                                         try { return checkPromoEligibility(promo, items) } catch { return { reasons: ["Error checking eligibility"] } }
                                     })()
+                                    const value = promo.discount_type === "percentage"
+                                        ? `${promo.discount_value}% OFF`
+                                        : `₹${promo.discount_value} OFF`
                                     return (
                                         <div
                                             key={promo.id}
-                                            className="w-full rounded-xl border-2 border-gray-100 bg-gray-50/50 p-4 mb-3 opacity-60"
+                                            className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white/70 p-3.5"
                                         >
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-9 h-9 bg-gray-200 rounded-lg flex items-center justify-center shrink-0">
-                                                    {promo.discount_type === "percentage"
-                                                        ? <Percent className="w-4 h-4 text-gray-400" />
-                                                        : <span className="text-sm font-bold text-gray-400">₹</span>
-                                                    }
+                                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                                                <Lock className="h-4 w-4" />
+                                            </span>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="truncate font-mono text-xs font-bold uppercase tracking-wider text-slate-500">{promo.code}</span>
+                                                    <span className="shrink-0 text-[10px] font-black text-slate-400">{value}</span>
                                                 </div>
-                                                <div className="flex-1">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="text-sm font-bold text-gray-500">{promo.code}</span>
-                                                        <span className="text-[10px] font-bold text-gray-400">
-                                                            {promo.discount_type === "percentage" ? `${promo.discount_value}% OFF` : `₹${promo.discount_value} OFF`}
-                                                        </span>
-                                                    </div>
-                                                    {reasons[0] && (
-                                                        <p className="text-[10px] font-semibold text-pink-600 mt-0.5">· {reasons[0]}</p>
-                                                    )}
-                                                </div>
+                                                {reasons[0] && (
+                                                    <p className="mt-0.5 line-clamp-2 text-[11px] font-medium text-slate-500">{reasons[0]}</p>
+                                                )}
                                             </div>
                                         </div>
                                     )
                                 })}
-                            </div>
+                            </section>
                         )}
                         {allPromos.length === 0 && (
-                            <div className="py-16 flex flex-col items-center">
-                                <Ticket className="w-12 h-12 text-gray-200 mb-3" />
-                                <p className="text-sm font-semibold text-gray-400">No offers available right now</p>
+                            <div className="flex flex-col items-center rounded-2xl border border-dashed border-slate-200 bg-white py-14">
+                                <Ticket className="mb-3 h-10 w-10 text-slate-200" />
+                                <p className="text-sm font-bold text-slate-500">No offers available right now</p>
+                                <p className="mt-1 text-xs text-slate-400">Check back later for new coupons</p>
                             </div>
                         )}
                     </div>

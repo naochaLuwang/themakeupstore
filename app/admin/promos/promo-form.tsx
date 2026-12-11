@@ -10,6 +10,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { useRouter } from "next/navigation"
+import { toStoreDateTime } from "@/lib/store-time"
 
 interface PromoFormProps {
     products: any[];
@@ -38,11 +39,6 @@ export function PromoForm({ products, categories, initialData, initialSelectedId
         setSelectedIds(prev => prev.includes(id) ? prev.filter(i => i !== id) : [...prev, id])
     }
 
-    const formatDateTime = (dateStr: string) => {
-        if (!dateStr) return ""
-        const d = new Date(dateStr)
-        return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-    }
 
     return (
         <form
@@ -177,21 +173,21 @@ export function PromoForm({ products, categories, initialData, initialSelectedId
 
                         <div className="grid grid-cols-2 gap-4">
                             <div className="space-y-2">
-                                <label className="text-xs font-semibold text-slate-500">Start Date</label>
+                                <label className="text-xs font-semibold text-slate-500">Start Date (IST)</label>
                                 <input
                                     name="starts_at"
                                     type="datetime-local"
                                     required
-                                    defaultValue={formatDateTime(initialData?.starts_at || new Date().toISOString())}
+                                    defaultValue={toStoreDateTime(initialData?.starts_at || new Date().toISOString())}
                                     className="w-full h-11 px-4 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-colors"
                                 />
                             </div>
                             <div className="space-y-2">
-                                <label className="text-xs font-semibold text-slate-500">Expiry Date</label>
+                                <label className="text-xs font-semibold text-slate-500">Expiry Date (IST)</label>
                                 <input
                                     name="expires_at"
                                     type="datetime-local"
-                                    defaultValue={formatDateTime(initialData?.expires_at)}
+                                    defaultValue={toStoreDateTime(initialData?.expires_at)}
                                     className="w-full h-11 px-4 text-sm font-semibold bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900 focus:border-transparent transition-colors"
                                 />
                             </div>
