@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { createHomePromoSection, updateHomePromoSection } from "@/app/actions/home-promo-grids"
-import type { HomePromoSection } from "@/lib/home-promo-grids"
+import { parseHomePromoSectionDesign, type HomePromoSection } from "@/lib/home-promo-grids"
+import { HomePromoSectionHeader } from "@/components/store/home-promo-grids"
+import { SectionDesignFields } from "./design-controls"
 
 function toLocalDatetimeInput(iso?: string | null): string {
   if (!iso) return ""
@@ -28,6 +30,7 @@ export function HomeDealSectionForm({ section }: { section?: HomePromoSection })
   const [isActive, setIsActive] = useState(section?.is_active ?? true)
   const [startsAt, setStartsAt] = useState(toLocalDatetimeInput(section?.starts_at))
   const [endsAt, setEndsAt] = useState(toLocalDatetimeInput(section?.ends_at))
+  const [design, setDesign] = useState(() => parseHomePromoSectionDesign(section?.design))
   const [submitting, setSubmitting] = useState(false)
 
   async function onSubmit(e: React.FormEvent) {
@@ -46,6 +49,7 @@ export function HomeDealSectionForm({ section }: { section?: HomePromoSection })
     formData.append("is_active", isActive ? "on" : "off")
     if (startsAt) formData.append("starts_at", `${startsAt}:00+05:30`)
     if (endsAt) formData.append("ends_at", `${endsAt}:00+05:30`)
+    formData.append("design", JSON.stringify(design))
 
     const res = section
       ? await updateHomePromoSection(section.id, formData)
@@ -118,6 +122,19 @@ export function HomeDealSectionForm({ section }: { section?: HomePromoSection })
           className="rounded-xl"
         />
       </div>
+
+      <div className="pointer-events-none rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">Header preview</p>
+        <HomePromoSectionHeader
+          eyebrow={eyebrow || null}
+          title={title || "Grid title"}
+          subtitle={subtitle || null}
+          design={design}
+          variant="desktop"
+        />
+      </div>
+
+      <SectionDesignFields value={design} onChange={setDesign} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2">

@@ -16,7 +16,7 @@ export default async function EditHomeDealTilePage({
   const [{ data: tile }, quickDestinations] = await Promise.all([
     supabase
       .from("home_promo_tiles")
-      .select("id, section_id, image_url, offer_badge, title, subtitle, link_url, position, is_active, created_at")
+      .select("id, section_id, image_url, offer_badge, title, subtitle, link_url, position, is_active, design, created_at")
       .eq("id", tileId)
       .maybeSingle(),
     loadQuickDestinations(supabase),

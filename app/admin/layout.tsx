@@ -25,7 +25,7 @@ export default async function AdminLayout({
 
     const isAdmin = (profile?.is_admin || profile?.user_type === 'admin') && !profile?.deleted_at;
     if (!isAdmin) {
-        redirect("/")
+        redirect("/403")
     }
 
     let sidebarCounts: SidebarCounts = {}

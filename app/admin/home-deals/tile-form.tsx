@@ -9,7 +9,9 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { createHomePromoTile, updateHomePromoTile } from "@/app/actions/home-promo-grids"
-import { OFFER_BADGE_PRESETS, type HomePromoTile } from "@/lib/home-promo-grids"
+import { OFFER_BADGE_PRESETS, parseHomePromoTileDesign, type HomePromoTile } from "@/lib/home-promo-grids"
+import { PromoTileCard } from "@/components/store/home-promo-grids"
+import { TileDesignFields } from "./design-controls"
 
 export interface QuickDestination {
   label: string
@@ -35,6 +37,7 @@ export function HomeDealTileForm({
   const [linkUrl, setLinkUrl] = useState(tile?.link_url || "/offers")
   const [position, setPosition] = useState(String(tile?.position ?? 0))
   const [isActive, setIsActive] = useState(tile?.is_active ?? true)
+  const [design, setDesign] = useState(() => parseHomePromoTileDesign(tile?.design))
   const [submitting, setSubmitting] = useState(false)
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -64,6 +67,7 @@ export function HomeDealTileForm({
     } else if (tile?.image_url) {
       formData.append("image_url", tile.image_url)
     }
+    formData.append("design", JSON.stringify(design))
 
     const res = tile
       ? await updateHomePromoTile(tile.id, formData)
@@ -213,6 +217,8 @@ export function HomeDealTileForm({
           )}
         </div>
 
+        <TileDesignFields value={design} onChange={setDesign} />
+
         <div className="flex items-center justify-between p-4 rounded-xl border border-slate-200 bg-slate-50/50">
           <div>
             <p className="text-sm font-semibold text-slate-900">Active Tile</p>
@@ -227,30 +233,29 @@ export function HomeDealTileForm({
         </Button>
       </form>
 
-      {/* Live Nykaa-style Card Preview */}
-      <div className="space-y-2">
+      <div className="pointer-events-none space-y-2 lg:sticky lg:top-6">
         <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Live Card Preview</p>
-        <div className="relative aspect-[4/5] w-full overflow-hidden rounded-2xl bg-slate-100 border border-slate-200 shadow-sm">
-          {preview ? (
-            <img src={preview} alt={title || "Preview"} className="w-full h-full object-cover" />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-xs text-slate-400">
-              Upload image
-            </div>
-          )}
-          {(offerBadge || title || subtitle) && (
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
-          )}
-          <div className="absolute inset-x-0 bottom-0 p-4 flex flex-col items-start">
-            {offerBadge && (
-              <span className="inline-block rounded-full bg-[#fc2779] text-white text-[10px] font-black uppercase tracking-wider px-3 py-1 mb-2 shadow-sm">
-                {offerBadge}
-              </span>
-            )}
-            {title && <p className="text-sm font-bold text-white leading-tight line-clamp-1">{title}</p>}
-            {subtitle && <p className="text-xs text-white/80 leading-snug line-clamp-2 mt-0.5">{subtitle}</p>}
+        {preview ? (
+          <PromoTileCard
+            tile={{
+              id: tile?.id || "preview",
+              section_id: sectionId,
+              image_url: preview,
+              offer_badge: offerBadge || null,
+              title: title || null,
+              subtitle: subtitle || null,
+              link_url: linkUrl || null,
+              position: Number(position) || 0,
+              is_active: isActive,
+            }}
+            design={design}
+            variant="desktop"
+          />
+        ) : (
+          <div className="flex aspect-[4/5] w-full items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 text-xs text-slate-400">
+            Upload image
           </div>
-        </div>
+        )}
       </div>
     </div>
   )

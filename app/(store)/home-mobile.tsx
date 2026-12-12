@@ -11,7 +11,6 @@ import { ProductCard } from "@/components/store/product-card"
 import { outOfStockLast } from "@/lib/product-stock"
 import { FunSizeSection } from "@/components/store/fun-size-section"
 import { HomePromoGrids } from "@/components/store/home-promo-grids"
-import { HomePromoMarquee } from "@/components/store/home-promo-marquee"
 import type { HomePromoSectionWithTiles } from "@/lib/home-promo-grids"
 import { useRecentlyViewed } from "@/hooks/use-recently-viewed"
 import { Capacitor } from "@capacitor/core"
@@ -142,9 +141,6 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
           </div>
         </div>
       </div>
-
-      {/* 12/12 OFFER MARQUEE */}
-      <HomePromoMarquee />
 
       {/* SHIPPING BANNER */}
       <div className="bg-gradient-to-r from-[#fc2779]/5 via-[#fc2779]/10 to-[#fc2779]/5 py-3">

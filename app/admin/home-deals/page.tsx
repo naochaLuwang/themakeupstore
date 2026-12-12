@@ -2,6 +2,7 @@ import Link from "next/link"
 import { Edit3, Plus } from "lucide-react"
 import { requireAdmin } from "@/lib/admin"
 import { groupAdminHomePromoSections, type HomePromoSection, type HomePromoTile } from "@/lib/home-promo-grids"
+import { PromoTileCard } from "@/components/store/home-promo-grids"
 import {
   DeleteSectionButton,
   DeleteTileButton,
@@ -15,12 +16,12 @@ export default async function AdminHomeDealsPage() {
   const [sectionsRes, tilesRes] = await Promise.all([
     supabase
       .from("home_promo_sections")
-      .select("id, eyebrow, title, subtitle, position, is_active, starts_at, ends_at, created_at")
+      .select("id, eyebrow, title, subtitle, position, is_active, starts_at, ends_at, design, created_at")
       .order("position", { ascending: true })
       .order("created_at", { ascending: true }),
     supabase
       .from("home_promo_tiles")
-      .select("id, section_id, image_url, offer_badge, title, subtitle, link_url, position, is_active, created_at")
+      .select("id, section_id, image_url, offer_badge, title, subtitle, link_url, position, is_active, design, created_at")
       .order("position", { ascending: true })
       .order("created_at", { ascending: true }),
   ])
@@ -110,27 +111,12 @@ export default async function AdminHomeDealsPage() {
                       key={tile.id}
                       className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col"
                     >
-                      <div className="relative aspect-[4/5] bg-slate-100 overflow-hidden">
-                        <img
-                          src={tile.image_url}
-                          alt={tile.title || tile.offer_badge || "Tile"}
-                          className="w-full h-full object-cover"
-                          loading="lazy"
+                      <div className="pointer-events-none" aria-hidden="true">
+                        <PromoTileCard
+                          tile={tile}
+                          design={tile.design}
+                          variant="mobile"
                         />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                        <div className="absolute inset-x-0 bottom-0 p-3 flex flex-col items-start">
-                          {tile.offer_badge && (
-                            <span className="inline-block rounded-full bg-[#fc2779] text-white text-[9px] font-black uppercase tracking-wider px-2.5 py-0.5 mb-1">
-                              {tile.offer_badge}
-                            </span>
-                          )}
-                          {tile.title && (
-                            <p className="text-xs font-bold text-white line-clamp-1">{tile.title}</p>
-                          )}
-                          {tile.subtitle && (
-                            <p className="text-[10px] text-white/80 line-clamp-1">{tile.subtitle}</p>
-                          )}
-                        </div>
                       </div>
 
                       <div className="p-2.5 flex items-center justify-between gap-2 bg-slate-50/70 border-t border-slate-100">

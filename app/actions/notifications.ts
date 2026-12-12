@@ -33,6 +33,29 @@ export async function markNotificationsRead(notificationIds?: string[]) {
   return { ok: true as const }
 }
 
+export async function dismissNotification(notificationId: string) {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return { ok: false as const, error: 'Unauthorized' }
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(notificationId || '')) {
+    return { ok: false as const, error: 'Invalid notification' }
+  }
+
+  const db = await createAdminClient()
+  const { error } = await db
+    .from('user_notifications')
+    .delete()
+    .eq('id', notificationId)
+    .eq('user_id', user.id)
+  if (error) {
+    return { ok: false as const, error: 'Could not dismiss notification' }
+  }
+
+  revalidatePath('/profile/notifications')
+  revalidatePath('/profile')
+  return { ok: true as const }
+}
+
 export async function sendAdminCustomerNotification(input: {
   userId: string
   title: string

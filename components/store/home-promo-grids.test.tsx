@@ -111,6 +111,34 @@ it('renders multiple sections with 2-col grid on mobile and 4-col grid on deskto
   expect(host.querySelector('a[data-promo-tile="t2"]')?.getAttribute('href')).toBe('/search?q=foundation')
 })
 
+it('applies admin design settings to section and tile styling', async () => {
+  const styled = [
+    {
+      ...sections[0],
+      design: {
+        columnsDesktop: 3,
+        gapDesktop: 32,
+        title: { sizeDesktop: 60, color: '#123456', uppercase: true },
+      },
+      tiles: sections[0].tiles.map((tile) => ({
+        ...tile,
+        design: { badge: { background: '#00ff00' } },
+      })),
+    },
+  ] as unknown as HomePromoSectionWithTiles[]
+
+  await act(async () => root.render(<HomePromoGrids sections={styled} variant="desktop" />))
+
+  const title = Array.from(host.querySelectorAll('h2')).find((node) => node.textContent === 'Steal Deals')
+  expect(title?.getAttribute('style')).toContain('font-size: 60px')
+  expect(title?.getAttribute('style')).toContain('text-transform: uppercase')
+  const grid = host.querySelector('[data-home-promo-grid="s1"]')
+  expect(grid?.className).toContain('grid-cols-3')
+  expect(grid?.getAttribute('style')).toContain('gap: 32px')
+  const badge = Array.from(host.querySelectorAll('span')).find((node) => node.textContent === 'UP TO 10% OFF')
+  expect(badge?.getAttribute('style')).toContain('background: rgb(0, 255, 0)')
+})
+
 it('renders dynamic promo grids directly under Just Landed on mobile, tablet, and desktop', async () => {
   const sampleProduct = {
     id: 'p1',

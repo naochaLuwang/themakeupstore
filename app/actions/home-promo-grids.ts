@@ -1,8 +1,12 @@
 "use server"
 
-import { revalidatePath } from "next/cache"
+import { revalidatePath, revalidateTag } from "next/cache"
 import { requireAdmin } from "@/lib/admin"
-import { sanitizeHomeDealLink } from "@/lib/home-promo-grids"
+import {
+  parseHomePromoSectionDesign,
+  parseHomePromoTileDesign,
+  sanitizeHomeDealLink,
+} from "@/lib/home-promo-grids"
 import { deleteStoreImage, uploadStoreImage } from "@/lib/storage"
 
 function parseOptionalDate(value: FormDataEntryValue | null): string | null {
@@ -24,9 +28,20 @@ function parseTrimmedText(value: FormDataEntryValue | null): string | null {
   return trimmed.length > 0 ? trimmed : null
 }
 
+function parseDesignObject(formData: FormData): { ok: true; value: unknown } | { ok: false } {
+  const raw = formData.get("design")
+  if (typeof raw !== "string" || !raw.trim()) return { ok: true, value: {} }
+  try {
+    return { ok: true, value: JSON.parse(raw) }
+  } catch {
+    return { ok: false }
+  }
+}
+
 function revalidateHomeDeals() {
   revalidatePath("/admin/home-deals")
   revalidatePath("/")
+  revalidateTag("storefront-discovery-catalog", { expire: 0 })
 }
 
 export async function createHomePromoSection(formData: FormData) {
@@ -48,6 +63,9 @@ export async function createHomePromoSection(formData: FormData) {
     return { success: false, message: "End time must be after start time" }
   }
 
+  const designInput = parseDesignObject(formData)
+  if (!designInput.ok) return { success: false, message: "Invalid design settings" }
+
   const { data, error } = await supabase
     .from("home_promo_sections")
     .insert({
@@ -58,6 +76,7 @@ export async function createHomePromoSection(formData: FormData) {
       is_active: formData.get("is_active") === "on",
       starts_at,
       ends_at,
+      design: parseHomePromoSectionDesign(designInput.value),
     })
     .select("id")
     .single()
@@ -86,6 +105,9 @@ export async function updateHomePromoSection(id: string, formData: FormData) {
     return { success: false, message: "End time must be after start time" }
   }
 
+  const designInput = parseDesignObject(formData)
+  if (!designInput.ok) return { success: false, message: "Invalid design settings" }
+
   const { error } = await supabase
     .from("home_promo_sections")
     .update({
@@ -96,6 +118,7 @@ export async function updateHomePromoSection(id: string, formData: FormData) {
       is_active: formData.get("is_active") === "on",
       starts_at,
       ends_at,
+      design: parseHomePromoSectionDesign(designInput.value),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)
@@ -158,6 +181,9 @@ export async function createHomePromoTile(sectionId: string, formData: FormData)
     return { success: false, message: "Link must start with / or https://" }
   }
 
+  const designInput = parseDesignObject(formData)
+  if (!designInput.ok) return { success: false, message: "Invalid design settings" }
+
   const { error } = await supabase.from("home_promo_tiles").insert({
     section_id: sectionId,
     image_url,
@@ -167,6 +193,7 @@ export async function createHomePromoTile(sectionId: string, formData: FormData)
     link_url: safeLink || null,
     position: parsePosition(formData.get("position")),
     is_active: formData.get("is_active") === "on",
+    design: parseHomePromoTileDesign(designInput.value),
   })
 
   if (error) return { success: false, message: error.message }
@@ -202,6 +229,9 @@ export async function updateHomePromoTile(id: string, formData: FormData) {
   const image_url = newUploadedUrl || parseTrimmedText(formData.get("image_url")) || existing?.image_url
   if (!image_url) return { success: false, message: "Tile image is required" }
 
+  const designInput = parseDesignObject(formData)
+  if (!designInput.ok) return { success: false, message: "Invalid design settings" }
+
   const { error } = await supabase
     .from("home_promo_tiles")
     .update({
@@ -212,6 +242,7 @@ export async function updateHomePromoTile(id: string, formData: FormData) {
       link_url: safeLink || null,
       position: parsePosition(formData.get("position")),
       is_active: formData.get("is_active") === "on",
+      design: parseHomePromoTileDesign(designInput.value),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)

@@ -19,7 +19,7 @@ export default function NewHomeDealSectionPage() {
         </div>
       </div>
 
-      <div className="rounded-2xl border bg-white p-6 md:p-8 shadow-sm max-w-2xl">
+      <div className="rounded-2xl border bg-white p-6 md:p-8 shadow-sm max-w-4xl">
         <HomeDealSectionForm />
       </div>
     </div>

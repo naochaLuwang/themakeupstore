@@ -8,12 +8,10 @@ const mocks = vi.hoisted(() => ({
   push: vi.fn(),
   refresh: vi.fn(),
   toastError: vi.fn(),
-  markNotificationsRead: vi.fn(),
 }))
 
 vi.mock('next/link', () => ({ default: ({ href, children, ...props }: { href: string; children: ReactNode }) => <a href={href} {...props}>{children}</a> }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }) }))
-vi.mock('@/app/actions/notifications', () => ({ markNotificationsRead: mocks.markNotificationsRead }))
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }))
 vi.mock('@/utils/supabase/client', () => ({
   createClient: () => ({
@@ -29,7 +27,6 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.signOut.mockResolvedValue({ error: null })
-  mocks.markNotificationsRead.mockResolvedValue({ ok: true })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -97,7 +94,7 @@ it('opens an animated accessible sign-out dialog, stays signed in on cancel, and
   expect(mocks.refresh).toHaveBeenCalledOnce()
 })
 
-it('shows restock watchlist and recent updates inline inside /profile without redirecting to notifications', async () => {
+it('shows the restock watchlist inline inside /profile and leaves updates to the notifications page', async () => {
   await act(async () => {
     root.render(
       <ProfileContent
@@ -107,18 +104,6 @@ it('shows restock watchlist and recent updates inline inside /profile without re
         wishlistCount={3}
         addressesCount={1}
         unreadNotificationsCount={1}
-        recentNotifications={[
-          {
-            id: 'n1',
-            title: 'Order Dispatched',
-            body: 'Your Imphal express order is on the way.',
-            type: 'order',
-            link_url: '/profile/orders/o1',
-            image_url: null,
-            is_read: false,
-            created_at: '2026-12-11T09:00:00.000Z',
-          },
-        ]}
         stockAlerts={[
           {
             id: '11111111-1111-4111-8111-111111111111',
@@ -158,12 +143,13 @@ it('shows restock watchlist and recent updates inline inside /profile without re
   expect(rewardsPass.textContent).toContain('₹3,500 away')
 
   const watchlistSection = container.querySelector('section[aria-label="Restock watchlist"]')!
-  const updatesSection = container.querySelector('section[aria-label="Recent updates"]')!
+  expect(watchlistSection).toBeTruthy()
   expect(watchlistSection.textContent).toContain('Soft Matte Balm')
   expect(watchlistSection.textContent).toContain('In stock (3)')
   expect(watchlistSection.querySelector('a[href="/profile/notifications"]')).toBeNull()
-  expect(updatesSection.textContent).toContain('Order Dispatched')
-  expect(updatesSection.querySelector('a[href="/profile/notifications"]')).toBeNull()
+  expect(container.querySelector('section[aria-label="Recent updates"]')).toBeNull()
+  expect(container.textContent).not.toContain('Recent Updates')
+  expect(container.querySelector('a[href="/profile/notifications"]')).toBeTruthy()
 
   expect(container.textContent).not.toContain('Contact Us')
   expect(container.textContent).not.toContain('About Us')
@@ -171,15 +157,7 @@ it('shows restock watchlist and recent updates inline inside /profile without re
   expect(container.textContent).not.toContain('Privacy Policy')
 
   const mainText = container.querySelector('main')?.textContent || ''
-  expect(mainText.indexOf('Recent Orders')).toBeLessThan(mainText.indexOf('Recent Updates'))
-  expect(mainText.indexOf('Recent Updates')).toBeLessThan(mainText.indexOf('Gift Cards'))
-
-  const markReadBtn = [...updatesSection.querySelectorAll('button')].find(b => b.textContent?.includes('Mark read'))!
-  await act(async () => {
-    markReadBtn.click()
-    await Promise.resolve()
-  })
-  expect(mocks.markNotificationsRead).toHaveBeenCalledOnce()
+  expect(mainText.indexOf('Recent Orders')).toBeLessThan(mainText.indexOf('Gift Cards'))
 })
 
 it('shows an inline error inside the sign-out dialog when signOut fails', async () => {

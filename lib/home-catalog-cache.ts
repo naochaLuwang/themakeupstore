@@ -144,8 +144,8 @@ async function fetchHomePageData() {
       supabase.from("showcase_items").select("id, title, subtitle, image_url, link_url").eq("is_active", true).order("position", { ascending: true }),
       supabase.from("categories").select("id, parent_id").eq("is_active", true).not("parent_id", "is", null),
       supabase.from("categories").select("id").eq("is_active", true).eq("slug", "fun-size").maybeSingle(),
-      supabase.from("home_promo_sections").select("id, eyebrow, title, subtitle, position, is_active, starts_at, ends_at, created_at").eq("is_active", true).order("position", { ascending: true }),
-      supabase.from("home_promo_tiles").select("id, section_id, image_url, offer_badge, title, subtitle, link_url, position, is_active, created_at").eq("is_active", true).order("position", { ascending: true }),
+      supabase.from("home_promo_sections").select("id, eyebrow, title, subtitle, position, is_active, starts_at, ends_at, design, created_at").eq("is_active", true).order("position", { ascending: true }),
+      supabase.from("home_promo_tiles").select("id, section_id, image_url, offer_badge, title, subtitle, link_url, position, is_active, design, created_at").eq("is_active", true).order("position", { ascending: true }),
     ])
 
     const banners = (bannersRes.data || []) as HomeBanner[]

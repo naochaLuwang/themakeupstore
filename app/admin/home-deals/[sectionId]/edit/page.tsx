@@ -14,7 +14,7 @@ export default async function EditHomeDealSectionPage({
   const { supabase } = await requireAdmin()
   const { data: section } = await supabase
     .from("home_promo_sections")
-    .select("id, eyebrow, title, subtitle, position, is_active, starts_at, ends_at, created_at")
+    .select("id, eyebrow, title, subtitle, position, is_active, starts_at, ends_at, design, created_at")
     .eq("id", sectionId)
     .maybeSingle()
 
@@ -36,7 +36,7 @@ export default async function EditHomeDealSectionPage({
         </div>
       </div>
 
-      <div className="rounded-2xl border bg-white p-6 md:p-8 shadow-sm max-w-2xl">
+      <div className="rounded-2xl border bg-white p-6 md:p-8 shadow-sm max-w-4xl">
         <HomeDealSectionForm section={section as HomePromoSection} />
       </div>
     </div>

@@ -1,9 +1,12 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
 import {
+  createDefaultHomePromoSectionDesign,
   groupAdminHomePromoSections,
   groupHomePromoSections,
   isHomePromoSectionLive,
+  parseHomePromoSectionDesign,
+  parseHomePromoTileDesign,
   sanitizeHomeDealLink,
   type HomePromoSection,
   type HomePromoTile,
@@ -140,4 +143,48 @@ it('filters inactive, out-of-window, and empty sections for the storefront while
   const admin = groupAdminHomePromoSections(sections, tiles)
   expect(admin.map((s) => s.id)).toEqual(['sec-empty', 'sec-1', 'sec-2', 'sec-future', 'sec-off'])
   expect(admin.find((s) => s.id === 'sec-1')?.tiles.map((t) => t.id)).toEqual(['t-hidden', 't1', 't2'])
+})
+
+
+it('normalizes section styling and rejects unsafe values', () => {
+  const defaults = createDefaultHomePromoSectionDesign()
+  const design = parseHomePromoSectionDesign({
+    headerAlign: 'center',
+    background: '#ABCDEF',
+    columnsDesktop: 99,
+    paddingTop: -20,
+    title: { color: 'red', sizeMobile: 999, font: 'comic', tracking: 99 },
+    cta: { href: 'javascript:alert(1)', label: '   ' },
+  })
+
+  expect(design.headerAlign).toBe('center')
+  expect(design.background).toBe('#abcdef')
+  expect(design.columnsDesktop).toBe(6)
+  expect(design.paddingTop).toBe(0)
+  expect(design.title.color).toBe(defaults.title.color)
+  expect(design.title.sizeMobile).toBe(120)
+  expect(design.title.font).toBe('sans')
+  expect(design.title.tracking).toBe(1)
+  expect(design.cta.href).toBe('/offers')
+  expect(design.cta.label).toBe('View Offers')
+})
+
+it('normalizes tile styling and rejects unsafe values', () => {
+  const defaults = parseHomePromoTileDesign({})
+  const design = parseHomePromoTileDesign({
+    aspect: '2/1',
+    radius: 999,
+    overlayStrength: -5,
+    badge: { position: 'middle', background: 'pink', radius: 4000 },
+    title: { maxLines: 9, color: 'white' },
+  })
+
+  expect(design.aspect).toBe('4/5')
+  expect(design.radius).toBe(48)
+  expect(design.overlayStrength).toBe(0)
+  expect(design.badge.position).toBe('above-title')
+  expect(design.badge.background).toBe(defaults.badge.background)
+  expect(design.badge.radius).toBe(999)
+  expect(design.title.maxLines).toBe(3)
+  expect(design.title.color).toBe(defaults.title.color)
 })

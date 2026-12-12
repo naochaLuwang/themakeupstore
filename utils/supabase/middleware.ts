@@ -30,6 +30,7 @@ export async function updateSession(request: NextRequest) {
     const isPublicRoute =
         path === '/' ||
         path.startsWith('/login') ||
+        path === '/403' ||
         path.startsWith('/forgot-password') ||
         path.startsWith('/signup') ||
         path.startsWith('/auth') ||
@@ -95,7 +96,7 @@ export async function updateSession(request: NextRequest) {
         // 1. Check Admin Access (Check both columns to be safe)
         if (path.startsWith('/admin')) {
             if (profile?.user_type !== 'admin' && !profile?.is_admin) {
-                return NextResponse.redirect(new URL('/', request.url))
+                return NextResponse.redirect(new URL('/403', request.url))
             }
         }
 
