@@ -18,6 +18,71 @@ export interface Promo extends PromoTargeting {
     discount_type: 'percentage' | 'fixed';
     discount_value: number;
     min_order_amount: number;
+    max_discount_amount?: number | null;
+}
+
+export function couponDiscountForSubtotal(
+    promo: Pick<Promo, 'discount_type' | 'discount_value' | 'max_discount_amount'>,
+    eligibleSubtotal: number
+) {
+    const subtotal = Math.max(0, Number(eligibleSubtotal) || 0);
+    const cap = Math.min(subtotal, promo.max_discount_amount == null ? Infinity : Number(promo.max_discount_amount));
+    const raw = promo.discount_type === 'percentage'
+        ? subtotal * Number(promo.discount_value) / 100
+        : Number(promo.discount_value);
+    return promo.discount_type === 'percentage'
+        ? Math.round(Math.min(raw, cap))
+        : Math.round((Math.min(raw, cap) + Number.EPSILON) * 100) / 100;
+}
+
+export function bestCouponForItem(
+    promos: Promo[],
+    product: { id: string; categoryIds: string[] },
+    unitPrice: number
+) {
+    if (!(unitPrice > 0)) return null;
+    let best: { promo: Promo; discount: number; price: number } | null = null;
+    for (const promo of promos) {
+        if ((promo as { is_eligible?: boolean }).is_eligible === false) continue;
+        if (!checkProductPromoEligibility(promo, product).isEligible) continue;
+        if (Number(promo.min_order_amount || 0) > unitPrice) continue;
+        const discount = couponDiscountForSubtotal(promo, unitPrice);
+        if (discount <= 0) continue;
+        if (!best || discount > best.discount) {
+            best = { promo, discount, price: Math.max(0, Math.round(unitPrice - discount)) };
+        }
+    }
+    return best;
+}
+
+export function bestCouponOfferForItem(
+    promos: Promo[],
+    product: { id: string; categoryIds: string[] },
+    unitPrice: number
+) {
+    if (!(unitPrice > 0)) return null;
+    let best: { promo: Promo; discount: number; price: number; shortfall: number } | null = null;
+    for (const promo of promos) {
+        if ((promo as { is_eligible?: boolean }).is_eligible === false) continue;
+        if (!checkProductPromoEligibility(promo, product).isEligible) continue;
+        const min = Number(promo.min_order_amount || 0);
+        if (min <= unitPrice) continue;
+        const discount = couponDiscountForSubtotal(promo, unitPrice);
+        if (discount <= 0) continue;
+        if (
+            !best ||
+            discount > best.discount ||
+            (discount === best.discount && min < Number(best.promo.min_order_amount || 0))
+        ) {
+            best = {
+                promo,
+                discount,
+                price: Math.max(0, Math.round(unitPrice - discount)),
+                shortfall: min - unitPrice,
+            };
+        }
+    }
+    return best;
 }
 
 export function checkPromoEligibility(promo: any, items: CartItem[]) {

@@ -1740,11 +1740,16 @@ export default function CartPage() {
                                             ? `Save ${promo.discount_value}%${promo.max_discount_amount ? ` up to ₹${promo.max_discount_amount}` : ""}`
                                             : `Flat ₹${promo.discount_value} off`}
                                     </p>
-                                    <p className="text-[11px] text-slate-500">
-                                        {unlocked
-                                            ? (promo.description || "Eligible for your current bag")
-                                            : reason}
-                                    </p>
+                                    {promo.description && (
+                                        <p className="whitespace-pre-line break-words text-[11px] text-slate-600">
+                                            {promo.description}
+                                        </p>
+                                    )}
+                                    {!unlocked && (
+                                        <p className="whitespace-pre-line break-words text-[11px] text-slate-500">
+                                            {hasAutomaticOffer ? "Not combinable with the current offer" : reason}
+                                        </p>
+                                    )}
                                 </div>
                             )
                         })}

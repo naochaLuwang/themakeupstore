@@ -1558,7 +1558,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                     return (
                                         <div
                                             key={promo.id}
-                                            className={`flex items-center gap-3 rounded-2xl border bg-white p-3.5 shadow-sm transition-colors ${
+                                            className={`flex items-start gap-3 rounded-2xl border bg-white p-3.5 shadow-sm transition-colors ${
                                                 applied ? "border-emerald-300 ring-1 ring-emerald-200" : "border-slate-200"
                                             }`}
                                         >
@@ -1573,7 +1573,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                         <span className="shrink-0 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-emerald-700">Applied</span>
                                                     )}
                                                 </div>
-                                                <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                                                <p className="mt-0.5 whitespace-pre-line break-words text-[11px] text-slate-500">
                                                     {promo.description || (minOrder > 0 ? `On orders above ₹${minOrder.toLocaleString("en-IN")}` : "No minimum order")}
                                                 </p>
                                             </div>
@@ -1581,7 +1581,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                 type="button"
                                                 onClick={() => handleApplyPromo(promo)}
                                                 disabled={loading || applied}
-                                                className={`flex h-8 shrink-0 items-center gap-1 rounded-full px-3.5 text-xs font-bold transition-colors ${
+                                                className={`flex h-8 shrink-0 items-center gap-1 self-center rounded-full px-3.5 text-xs font-bold transition-colors ${
                                                     applied
                                                         ? "bg-emerald-100 text-emerald-700"
                                                         : "bg-[#fc2779] text-white hover:bg-[#e0226b] disabled:opacity-40"
@@ -1620,8 +1620,13 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                     <span className="truncate font-mono text-xs font-bold uppercase tracking-wider text-slate-500">{promo.code}</span>
                                                     <span className="shrink-0 text-[10px] font-black text-slate-400">{value}</span>
                                                 </div>
-                                                {reasons[0] && (
-                                                    <p className="mt-0.5 line-clamp-2 text-[11px] font-medium text-slate-500">{reasons[0]}</p>
+                                                {promo.description && (
+                                                    <p className="mt-0.5 whitespace-pre-line break-words text-[11px] text-slate-500">{promo.description}</p>
+                                                )}
+                                                {(hasAutomaticOffer || reasons[0]) && (
+                                                    <p className="mt-0.5 whitespace-pre-line break-words text-[11px] font-medium text-slate-500">
+                                                        {hasAutomaticOffer ? "Not combinable with the current offer" : reasons[0]}
+                                                    </p>
                                                 )}
                                             </div>
                                         </div>

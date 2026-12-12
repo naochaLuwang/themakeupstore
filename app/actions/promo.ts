@@ -408,6 +408,7 @@ export async function getPromosForProduct(productId: string, categoryIds: string
             discount_type: promo.discount_type,
             discount_value: promo.discount_value,
             min_order_amount: promo.min_order_amount,
+            max_discount_amount: promo.max_discount_amount,
             is_eligible: finalEligible,
             reasons: finalReasons,
             // Include these for re-validation on client side

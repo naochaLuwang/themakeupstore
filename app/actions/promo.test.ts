@@ -162,7 +162,7 @@ describe('Promo Actions', () => {
     it('filters out once_per_user promos already used by the user', async () => {
       const promos = [
         { id: 'p1', code: 'PROMO1', once_per_user: true, is_active: true },
-        { id: 'p2', code: 'PROMO2', once_per_user: true, is_active: true },
+        { id: 'p2', code: 'PROMO2', once_per_user: true, is_active: true, max_discount_amount: 250 },
       ]
       
       mockSupabase.auth.getUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null })
@@ -177,6 +177,7 @@ describe('Promo Actions', () => {
       
       expect(p1?.is_eligible).toBe(false)
       expect(p1?.reasons).toContain('Already redeemed by you')
+      expect(p2?.max_discount_amount).toBe(250)
     })
   })
 })

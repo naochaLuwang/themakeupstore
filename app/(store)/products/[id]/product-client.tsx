@@ -69,7 +69,7 @@ import { matchBeautyProfileReasons, type BeautyProfileData } from "@/lib/beauty-
 import { pickRoutinePairCandidate, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { ProductQuestionRow } from "@/app/actions/product-qa"
 
-import { checkPromoEligibility } from "@/lib/promo-helper"
+import { bestCouponForItem, bestCouponOfferForItem, checkPromoEligibility } from "@/lib/promo-helper"
 
 interface ProductPromoRow {
     id: string
@@ -78,6 +78,7 @@ interface ProductPromoRow {
     label: string
     unlocked: boolean
     hint: string
+    price?: number | null
 }
 
 function PromoCodeList({
@@ -85,11 +86,13 @@ function PromoCodeList({
     showAll,
     copiedCode,
     onCopy,
+    nonCombinable,
 }: {
     promos: ProductPromoRow[]
     showAll: boolean
     copiedCode: string | null
     onCopy: (code: string) => void
+    nonCombinable: boolean
 }) {
     if (promos.length === 0) return null
     return (
@@ -103,16 +106,21 @@ function PromoCodeList({
                     {promos.length} available
                 </span>
             </div>
+            {nonCombinable && (
+                <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800">
+                    Coupons can&apos;t be combined with Buy 2 Get 1 or a free-gift offer.
+                </p>
+            )}
             {promos.map((promo) => (
                 <div
                     key={promo.id}
-                    className={`flex items-center gap-3 rounded-2xl border p-3 shadow-sm ${promo.unlocked
+                    className={`flex items-start gap-3 rounded-2xl border p-3 shadow-sm ${promo.unlocked && !nonCombinable
                         ? "border-pink-200 bg-gradient-to-b from-pink-50/60 to-white"
                         : "border-slate-200 bg-white"
                         }`}
                 >
                     <div
-                        className={`flex w-14 shrink-0 flex-col items-center justify-center rounded-xl px-1 py-2 ${promo.unlocked ? "bg-pink-100 text-[#fc2779]" : "bg-slate-100 text-slate-400"
+                        className={`flex w-14 shrink-0 flex-col items-center justify-center rounded-xl px-1 py-2 ${promo.unlocked && !nonCombinable ? "bg-pink-100 text-[#fc2779]" : "bg-slate-100 text-slate-400"
                             }`}
                     >
                         <span className="text-sm font-black leading-none">{promo.value}</span>
@@ -121,22 +129,31 @@ function PromoCodeList({
                     <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                             <span
-                                className={`truncate font-mono text-xs font-black uppercase tracking-wider ${promo.unlocked ? "text-slate-900" : "text-slate-500"
+                                className={`truncate font-mono text-xs font-black uppercase tracking-wider ${promo.unlocked && !nonCombinable ? "text-slate-900" : "text-slate-500"
                                     }`}
                             >
                                 {promo.code}
                             </span>
-                            {!promo.unlocked && <Lock className="h-3 w-3 shrink-0 text-slate-400" />}
+                            {(!promo.unlocked || nonCombinable) && <Lock className="h-3 w-3 shrink-0 text-slate-400" />}
                         </div>
-                        <p className="mt-0.5 truncate text-[11px] text-slate-500">{promo.label}</p>
+                        <p className="mt-0.5 whitespace-pre-line break-words text-[11px] text-slate-500">{promo.label}</p>
+                        {promo.price != null && !nonCombinable && (
+                            <p className="mt-1 text-[11px] font-bold text-emerald-700">
+                                Pay ₹{promo.price.toLocaleString("en-IN")} with this coupon
+                            </p>
+                        )}
                         <p
-                            className={`mt-0.5 truncate text-[10px] ${promo.unlocked ? "font-semibold text-emerald-700" : "text-slate-400"
+                            className={`mt-0.5 whitespace-pre-line break-words text-[10px] ${promo.unlocked && !nonCombinable ? "font-semibold text-emerald-700" : "text-slate-400"
                                 }`}
                         >
-                            {promo.unlocked ? "Unlocked — use it in your bag" : promo.hint}
+                            {nonCombinable
+                                ? "Not combinable with the current offer"
+                                : promo.unlocked
+                                    ? "Unlocked — use it in your bag"
+                                    : promo.hint}
                         </p>
                     </div>
-                    {promo.unlocked && (
+                    {promo.unlocked && !nonCombinable && (
                         <button
                             type="button"
                             onClick={() => onCopy(promo.code)}
@@ -160,6 +177,45 @@ function PromoCodeList({
                 </Link>
             )}
         </div>
+    )
+}
+
+function CouponPriceCallout({
+    code,
+    price,
+    saving,
+    minOrder,
+    locked,
+    onClick,
+}: {
+    code: string
+    price: number
+    saving?: number
+    minOrder?: number
+    locked: boolean
+    onClick: () => void
+}) {
+    return (
+        <button
+            type="button"
+            data-coupon-price
+            data-coupon-locked={locked ? "true" : "false"}
+            onClick={onClick}
+            aria-label={`Get it for ${price} rupees with offers. Show coupon ${code}.`}
+            className="group mt-1.5 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1 rounded-lg border-l-2 border-emerald-500 py-0.5 pl-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
+        >
+            <span className="text-[11px] font-semibold text-slate-600">Get it for</span>
+            <span className="text-[15px] font-black tracking-tight text-emerald-700">
+                ₹{price.toLocaleString("en-IN")}
+            </span>
+            <span className="text-[11px] font-semibold text-slate-600">with offers</span>
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-black uppercase tracking-wide text-emerald-700">
+                {locked
+                    ? `Min ₹${Number(minOrder || 0).toLocaleString("en-IN")}`
+                    : `Save ₹${Math.round(Number(saving || 0)).toLocaleString("en-IN")}`}
+            </span>
+            <ChevronRight className="h-3.5 w-3.5 text-emerald-600 transition-transform group-hover:translate-x-0.5" />
+        </button>
     )
 }
 
@@ -265,6 +321,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [selectedVariantData, setSelectedVariantData] = useState<any>(null)
     const [descExpanded, setDescExpanded] = useState(false)
     const [variantModalVisible, setVariantModalVisible] = useState(false)
+    const [couponSheetVisible, setCouponSheetVisible] = useState(false)
     const [compareShadesOpen, setCompareShadesOpen] = useState(false)
     const [addedPopup, setAddedPopup] = useState<{
         name: string
@@ -390,16 +447,17 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     }, [])
 
     useEffect(() => {
-        if (!variantModalVisible && !notifyModalVisible && !showLightbox) return
+        if (!variantModalVisible && !notifyModalVisible && !showLightbox && !couponSheetVisible) return
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key !== "Escape") return
             if (showLightbox) setShowLightbox(false)
+            else if (couponSheetVisible) setCouponSheetVisible(false)
             else if (notifyModalVisible) setNotifyModalVisible(false)
             else if (variantModalVisible) setVariantModalVisible(false)
         }
         window.addEventListener("keydown", onKeyDown)
         return () => window.removeEventListener("keydown", onKeyDown)
-    }, [variantModalVisible, notifyModalVisible, showLightbox])
+    }, [variantModalVisible, notifyModalVisible, showLightbox, couponSheetVisible])
 
     useEffect(() => {
         if (product?.product_variants?.length > 0) {
@@ -473,6 +531,29 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         : (calculateDiscountPercentage(0, 0) > 0 ? 0 : sellingPrice)
     const displayMrp = selectedVariantData?.price ?? sellingPrice
     const displayPrice = Number(currentSalePrice ?? finalPrice ?? sellingPrice ?? 0)
+    const couponBlockedByOffer = !!resolvedBXGY || (!!resolvedGift && giftQualified)
+    const bestCouponEstimate = useMemo(
+        () => couponBlockedByOffer
+            ? null
+            : bestCouponForItem(promoCodes, { id: initialProduct.id, categoryIds: productCategoryIds }, displayPrice),
+        [couponBlockedByOffer, promoCodes, initialProduct.id, productCategoryIds, displayPrice]
+    )
+    const lockedCouponEstimate = useMemo(
+        () => bestCouponEstimate || couponBlockedByOffer
+            ? null
+            : bestCouponOfferForItem(promoCodes, { id: initialProduct.id, categoryIds: productCategoryIds }, displayPrice),
+        [bestCouponEstimate, couponBlockedByOffer, promoCodes, initialProduct.id, productCategoryIds, displayPrice]
+    )
+    const productPromoRowsWithPrice = useMemo(
+        () => productPromoRows.map((row) => {
+            const promo = promoCodes.find((p) => String(p.id) === row.id)
+            const estimate = !couponBlockedByOffer && promo
+                ? bestCouponForItem([promo], { id: initialProduct.id, categoryIds: productCategoryIds }, displayPrice)
+                : null
+            return { ...row, price: estimate?.price ?? null }
+        }),
+        [productPromoRows, promoCodes, couponBlockedByOffer, initialProduct.id, productCategoryIds, displayPrice]
+    )
     const coinsToEarn = Math.floor(displayPrice / 100)
     const qualifiesFreeShipping = displayPrice >= FREE_SHIPPING_THRESHOLD || cartSubtotal >= FREE_SHIPPING_THRESHOLD
     const discountPct = calculateDiscountPercentage(
@@ -1039,6 +1120,24 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </button>
                         </div>
                         <p className="text-[11px] text-gray-400 mt-1">inclusive of all taxes</p>
+                        {bestCouponEstimate && (
+                            <CouponPriceCallout
+                                code={bestCouponEstimate.promo.code}
+                                price={bestCouponEstimate.price}
+                                saving={bestCouponEstimate.discount}
+                                locked={false}
+                                onClick={() => setCouponSheetVisible(true)}
+                            />
+                        )}
+                        {lockedCouponEstimate && (
+                            <CouponPriceCallout
+                                code={lockedCouponEstimate.promo.code}
+                                price={lockedCouponEstimate.price}
+                                minOrder={Number(lockedCouponEstimate.promo.min_order_amount || 0)}
+                                locked
+                                onClick={() => setCouponSheetVisible(true)}
+                            />
+                        )}
                     </div>
                     <ProductDealBox
                         salePrice={currentSalePrice ?? finalPrice ?? sellingPrice}
@@ -1053,7 +1152,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         giftQualified={giftQualified}
                         giftRemaining={giftRemaining}
                     />
-                    <PromoCodeList promos={productPromoRows} showAll={promoCodes.length > 3} copiedCode={copiedPromoCode} onCopy={copyPromoCode} />
                     <div className="flex flex-wrap items-center gap-2 pt-0.5">
                         {coinsToEarn > 0 && (
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-2.5 py-1 text-[11px] font-black text-amber-900 shadow-[0_2px_10px_-2px_rgba(217,119,6,0.35)]">
@@ -1548,6 +1646,24 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         </>
                                     )}
                                     <p className="text-xs text-gray-400 w-full">inclusive of all taxes</p>
+                                    {bestCouponEstimate && (
+                                        <CouponPriceCallout
+                                            code={bestCouponEstimate.promo.code}
+                                            price={bestCouponEstimate.price}
+                                            saving={bestCouponEstimate.discount}
+                                            locked={false}
+                                            onClick={() => setCouponSheetVisible(true)}
+                                        />
+                                    )}
+                                    {lockedCouponEstimate && (
+                                        <CouponPriceCallout
+                                            code={lockedCouponEstimate.promo.code}
+                                            price={lockedCouponEstimate.price}
+                                            minOrder={Number(lockedCouponEstimate.promo.min_order_amount || 0)}
+                                            locked
+                                            onClick={() => setCouponSheetVisible(true)}
+                                        />
+                                    )}
                                 </div>
                                 <ProductDealBox
                                     salePrice={currentSalePrice ?? finalPrice ?? sellingPrice}
@@ -1562,7 +1678,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     giftQualified={giftQualified}
                                     giftRemaining={giftRemaining}
                                 />
-                                <PromoCodeList promos={productPromoRows} showAll={promoCodes.length > 3} copiedCode={copiedPromoCode} onCopy={copyPromoCode} />
                                 <div className="flex flex-wrap items-center gap-2 pt-0.5">
                                     {coinsToEarn > 0 && (
                                         <span className="inline-flex items-center gap-2 rounded-full border border-amber-300 bg-gradient-to-r from-amber-100 via-yellow-50 to-amber-100 px-3.5 py-1.5 text-xs font-black text-amber-900 shadow-[0_3px_14px_-3px_rgba(217,119,6,0.4)]">
@@ -1988,6 +2103,33 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     </button>
                                 )
                             })}
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Coupon Sheet */}
+            {couponSheetVisible && (
+                <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="coupon-sheet-title">
+                    <div className="absolute inset-0 bg-black/50" onClick={() => setCouponSheetVisible(false)} />
+                    <div className="absolute bottom-0 left-0 right-0 max-h-[75vh] overflow-y-auto rounded-t-2xl bg-white pb-8">
+                        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-gray-100 bg-white px-5 py-4">
+                            <div>
+                                <h3 id="coupon-sheet-title" className="text-base font-black tracking-tight text-gray-900">Available offers</h3>
+                                <p className="text-[11px] font-semibold text-gray-500">Tap a code to copy it, then apply it in your bag.</p>
+                            </div>
+                            <button type="button" aria-label="Close offers" onClick={() => setCouponSheetVisible(false)} className="rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
+                                <X className="h-6 w-6 text-gray-500" />
+                            </button>
+                        </div>
+                        <div className="px-5 pt-4">
+                            <PromoCodeList
+                                promos={productPromoRowsWithPrice}
+                                showAll={promoCodes.length > 3}
+                                copiedCode={copiedPromoCode}
+                                onCopy={copyPromoCode}
+                                nonCombinable={couponBlockedByOffer}
+                            />
                         </div>
                     </div>
                 </div>
