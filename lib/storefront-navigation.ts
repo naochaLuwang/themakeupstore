@@ -38,6 +38,11 @@ export function consumeReturnPath(explicit?: string | null) {
   try { document.cookie = `${AUTH_RETURN_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax` } catch { /* Optional cookie cleanup. */ }
   return path
 }
+// Native WebViews reuse the cached RSC payload through client navigation, so a
+// full load is the only reliable way to render the signed-in server components.
+export function hardNavigate(target: string) {
+  window.location.replace(target)
+}
 export function rememberBrowseOrigin(title: string) {
   const href = location.pathname + location.search
   if (location.pathname.startsWith('/products/')) return

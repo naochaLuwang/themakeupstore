@@ -124,8 +124,99 @@ export function ProfileContent({
 
     return (
         <div className="min-h-screen bg-[#f7f5f2]">
-            <div className="mx-auto max-w-6xl px-4 pb-20 pt-8 sm:px-6 md:pt-12">
-                <header className="relative overflow-hidden rounded-[28px] border border-[#E7E1DA] bg-[#FCFBF9] p-6 shadow-sm md:p-8">
+            <div className="mx-auto max-w-6xl px-4 pb-28 pt-5 sm:px-6 lg:pt-12">
+                <header className="lg:hidden">
+                    <div className="relative overflow-hidden rounded-[26px] border border-[#E7E1DA] bg-[#FCFBF9] p-4 shadow-sm">
+                        <div className="pointer-events-none absolute -right-7 -top-14 font-daciana text-[180px] leading-none text-[#fc2779]/[0.045]">M</div>
+                        <div className="relative flex items-start gap-3">
+                            <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#fc2779] shadow-sm ring-4 ring-pink-50">
+                                <span className="font-daciana text-2xl leading-none text-white">{initial}</span>
+                            </div>
+                            <div className="min-w-0 flex-1 pt-0.5">
+                                <p className="text-[9px] font-black uppercase tracking-[0.26em] text-slate-400">My account</p>
+                                <h1 className="mt-0.5 truncate text-xl font-black tracking-tight text-slate-900">
+                                    {profile?.full_name || "My Account"}
+                                </h1>
+                                <p className="truncate text-[11px] text-slate-500">{user.email}</p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                <Link
+                                    href="/profile/notifications"
+                                    aria-label="Notifications"
+                                    className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#E7E1DA] bg-white text-slate-600 active:scale-95"
+                                >
+                                    <Bell className="h-4 w-4" />
+                                    {unreadNotificationsCount > 0 && (
+                                        <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#fc2779] px-1 text-center text-[10px] font-bold leading-4 text-white">
+                                            {unreadNotificationsCount}
+                                        </span>
+                                    )}
+                                </Link>
+                                <Link
+                                    href="/profile/settings"
+                                    aria-label="Account settings"
+                                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E7E1DA] bg-white text-slate-600 active:scale-95"
+                                >
+                                    <Settings className="h-4 w-4" />
+                                </Link>
+                            </div>
+                        </div>
+
+                        <div className="relative mt-3 flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-full bg-[#fc2779]/10 px-2.5 py-1 text-[9px] font-black uppercase tracking-wider text-[#fc2779]">
+                                {loyaltyTierLabel(loyaltyData?.points?.tier ?? "bronze")}
+                            </span>
+                            {memberSince && (
+                                <span className="rounded-full border border-[#E7E1DA] bg-white px-2.5 py-1 text-[9px] font-semibold text-slate-500">
+                                    Member since {memberSince}
+                                </span>
+                            )}
+                        </div>
+
+                        <nav aria-label="Account shortcuts" className="relative mt-4 grid grid-cols-3 divide-x divide-[#E7E1DA] border-y border-[#E7E1DA]">
+                            <Link href="/profile/orders" className="flex flex-col items-center gap-1 py-3 active:bg-white/70">
+                                <Package className="h-4 w-4 text-[#fc2779]" strokeWidth={1.6} />
+                                <span className="text-[13px] font-black leading-none tabular-nums text-slate-900">{ordersCount}</span>
+                                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Orders</span>
+                            </Link>
+                            <Link href="/profile/wishlist" className="flex flex-col items-center gap-1 py-3 active:bg-white/70">
+                                <Heart className="h-4 w-4 text-rose-500" strokeWidth={1.6} />
+                                <span className="text-[13px] font-black leading-none tabular-nums text-slate-900">{wishlistCount}</span>
+                                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Wishlist</span>
+                            </Link>
+                            <Link href="/profile/addresses" className="flex flex-col items-center gap-1 py-3 active:bg-white/70">
+                                <MapPin className="h-4 w-4 text-amber-600" strokeWidth={1.6} />
+                                <span className="text-[13px] font-black leading-none tabular-nums text-slate-900">{addressesCount}</span>
+                                <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Addresses</span>
+                            </Link>
+                        </nav>
+
+                        <div className="relative mt-3 flex items-center justify-between gap-2">
+                            <Link href="/profile/invite" className="inline-flex items-center gap-1 text-[11px] font-bold text-[#fc2779]">
+                                <UserPlus className="h-3.5 w-3.5" />
+                                Invite &amp; earn <span className="font-black">+100</span>
+                            </Link>
+                            <div className="flex items-center gap-2.5">
+                                {profile?.is_admin && (
+                                    <Link href="/admin" className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
+                                        <ShieldCheck className="h-3.5 w-3.5" />
+                                        Admin
+                                    </Link>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setShowConfirm(true)}
+                                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500"
+                                >
+                                    <LogOut className="h-3.5 w-3.5" />
+                                    Sign Out
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </header>
+
+                <header className="hidden lg:block relative overflow-hidden rounded-[28px] border border-[#E7E1DA] bg-[#FCFBF9] p-6 shadow-sm md:p-8">
                     <div className="pointer-events-none absolute -right-8 -top-20 font-daciana text-[240px] leading-none text-[#fc2779]/[0.04]">M</div>
                     <div className="relative flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
                         <div className="flex items-center gap-4">
@@ -191,8 +282,8 @@ export function ProfileContent({
                     </div>
                 </header>
 
-                <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start">
-                    <main className="min-w-0 space-y-8">
+                <div className="mt-5 grid gap-6 lg:mt-8 lg:grid-cols-[minmax(0,1fr)_280px] lg:items-start lg:gap-8">
+                    <main className="min-w-0 space-y-6 lg:space-y-8">
                         {/* 2. Highlighted M Beauty Rewards Pass */}
                         {(() => {
                             const coinBalance = Number(loyaltyData?.points?.balance ?? 0)
@@ -538,7 +629,7 @@ export function ProfileContent({
                         </section>
                     </main>
 
-                    <aside className="space-y-4 lg:sticky lg:top-24">
+                    <aside className="hidden space-y-4 lg:block lg:sticky lg:top-24">
                         <div className="rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] p-5 shadow-sm">
                             <div className="flex items-center justify-between">
                                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Account index</p>
@@ -622,6 +713,34 @@ export function ProfileContent({
                         </div>
                     </aside>
                 </div>
+
+                <section aria-label="Visit Wangkhei" className="relative mt-8 overflow-hidden rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] p-5 shadow-sm lg:hidden">
+                    <div className="pointer-events-none absolute -bottom-10 -right-3 font-daciana text-[110px] leading-none text-[#fc2779]/[0.05]">M</div>
+                    <div className="relative flex items-start justify-between gap-3">
+                        <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Visit Wangkhei</p>
+                            <p className="mt-2 text-sm font-semibold text-slate-900">The Makeup Store</p>
+                            <p className="mt-1 max-w-[18rem] text-xs leading-5 text-slate-500">Michael Plaza 1st Floor, Wangkhei Angom Leikai, Imphal East</p>
+                        </div>
+                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pink-50 text-[#fc2779]">
+                            <MapPin className="h-4 w-4" />
+                        </span>
+                    </div>
+                    <div className="relative mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 text-[11px] font-medium text-slate-600">
+                            <Clock className="h-3.5 w-3.5 text-[#fc2779]" />
+                            Open 9:00 AM – 6:00 PM
+                        </p>
+                        <a
+                            href={STORE_DIRECTIONS_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-full border border-[#E7E1DA] bg-white px-3 py-1.5 text-[11px] font-semibold text-[#fc2779]"
+                        >
+                            View map <ExternalLink className="h-3 w-3" />
+                        </a>
+                    </div>
+                </section>
 
                 <footer className="mt-10 flex flex-col items-center gap-2">
                     <div className="h-px w-8 bg-slate-300" />

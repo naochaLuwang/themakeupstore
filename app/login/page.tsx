@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation"
 import { motion, useReducedMotion } from "framer-motion"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
-import { rememberReturnPath, consumeReturnPath, pendingReturnPath } from "@/lib/storefront-navigation"
+import { rememberReturnPath, consumeReturnPath, pendingReturnPath, hardNavigate } from "@/lib/storefront-navigation"
 import { discoveryEvent } from "@/lib/storefront-events"
 import { PENDING_REFERRAL_COOKIE, PENDING_REFERRAL_STORAGE_KEY, normalizeReferralCode } from "@/lib/growth-rewards"
 import {
@@ -39,8 +39,10 @@ export default function AuthPage() {
         setRedirectDest(target)
         setSocialStatus('Signed in! Opening store…')
 
+        const cap = (window as unknown as {
+            Capacitor?: { isNativePlatform?: () => boolean; isPluginAvailable?: (name: string) => boolean }
+        }).Capacitor
         try {
-            const cap = (window as unknown as { Capacitor?: { getPlatform?: () => string; isPluginAvailable?: (name: string) => boolean } }).Capacitor
             if (cap?.isPluginAvailable?.('Haptics')) {
                 void import('@capacitor/haptics')
                     .then(({ Haptics, NotificationType }) => Haptics.notification({ type: NotificationType.Success }))
@@ -51,6 +53,10 @@ export default function AuthPage() {
         try {
             discoveryEvent('login_continue', { destination: new URL(target, window.location.origin).pathname })
         } catch { /* ignore */ }
+        if (cap?.isNativePlatform?.()) {
+            hardNavigate(target)
+            return
+        }
         router.replace(target)
     }, [router])
 
