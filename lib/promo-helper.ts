@@ -2,6 +2,7 @@
 export interface CartItem {
     productId: string;
     categoryId: string;
+    categoryIds?: string[];
     price: number;
     quantity: number;
 }
@@ -95,8 +96,8 @@ export function checkPromoEligibility(promo: any, items: CartItem[]) {
         }
         if (promo.apply_to === 'specific_categories') {
             const allowedIds = promo.promo_code_categories?.map((c: any) => String(c.category_id)) || [];
-            if (!item.categoryId) return false;
-            return allowedIds.includes(String(item.categoryId));
+            const itemCategoryIds = [item.categoryId, ...(item.categoryIds || [])].filter(Boolean);
+            return itemCategoryIds.some((cid) => allowedIds.includes(String(cid)));
         }
         return false;
     });

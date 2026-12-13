@@ -23,6 +23,7 @@ export interface AdvisorCandidate {
     name: string
     brand: string | null
     categoryId: string | null
+    categoryIds: string[]
     variantTitle: string | null
     availableShades?: string[]
     variants?: AdvisorVariantOption[]
@@ -276,6 +277,7 @@ export function buildAdvisorCandidates(
             name: product.name,
             brand: product.brand || null,
             categoryId: product.category_id || null,
+            categoryIds: [...new Set([product.category_id, ...(product.product_categories || []).map((pc) => pc.category_id)].filter(Boolean))] as string[],
             variantTitle: chosen.title || null,
             ...(availableShades && availableShades.length > 0 ? { availableShades } : {}),
             ...(variantOptions && variantOptions.length > 1 ? { variants: variantOptions } : {}),

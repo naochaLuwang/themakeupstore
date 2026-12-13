@@ -12,6 +12,7 @@ export interface WatchedStockAlert {
     productSlug: string
     brand: string
     categoryId: string | null
+    categoryIds: string[]
     variantTitle: string
     hexCode: string | null
     price: number
@@ -41,7 +42,7 @@ export async function getMyStockAlerts(): Promise<WatchedStockAlert[]> {
             created_at,
             product_id,
             product_variant_id,
-            products!inner(id, name, slug, brand, category_id, thumbnail_url, status),
+            products!inner(id, name, slug, brand, category_id, thumbnail_url, status, product_categories(category_id)),
             product_variants!inner(id, title, hex_code, price, stock, image_url)
         `
         )
@@ -69,6 +70,7 @@ export async function getMyStockAlerts(): Promise<WatchedStockAlert[]> {
                   category_id: string | null
                   thumbnail_url: string | null
                   status: string
+                  product_categories?: { category_id: string }[]
               }
             | {
                   id: string
@@ -78,6 +80,7 @@ export async function getMyStockAlerts(): Promise<WatchedStockAlert[]> {
                   category_id: string | null
                   thumbnail_url: string | null
                   status: string
+                  product_categories?: { category_id: string }[]
               }[]
         product_variants:
             | {
@@ -111,6 +114,7 @@ export async function getMyStockAlerts(): Promise<WatchedStockAlert[]> {
             productSlug: product.slug || product.id,
             brand: product.brand || "",
             categoryId: product.category_id ?? null,
+            categoryIds: [...new Set([product.category_id, ...(product.product_categories || []).map((pc) => pc.category_id)].filter(Boolean))] as string[],
             variantTitle: variant.title || "Default",
             hexCode: variant.hex_code ?? null,
             price: Number(variant.price ?? 0),

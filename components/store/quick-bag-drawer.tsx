@@ -44,6 +44,7 @@ export function QuickBagDrawer() {
         name: string
         brand?: string | null
         category_id?: string | null
+        product_categories?: Array<{ category_id: string }> | null
         thumbnail_url?: string | null
         effectivePrice?: number
         product_variants?: Array<{ id: string; title?: string | null; price: number; stock?: number | null; image_url?: string | null }>
@@ -535,6 +536,7 @@ export function QuickBagDrawer() {
                                                             quantity: 1,
                                                             variantTitle: uv.title || "Default",
                                                             categoryId: up.category_id || "",
+                                                            categoryIds: [...new Set([up.category_id, ...(up.product_categories || []).map((pc) => pc.category_id)].filter(Boolean))] as string[],
                                                             brand: up.brand || "",
                                                             stock: Number(uv.stock || 0),
                                                         })

@@ -306,6 +306,7 @@ export function BeautyAdvisorWidget() {
             quantity: 1,
             variantTitle: product.variantTitle || "Default",
             categoryId: product.categoryId || "",
+            categoryIds: product.categoryIds,
             brand: product.brand || "",
             stock: product.stock,
         })

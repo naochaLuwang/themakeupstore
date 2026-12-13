@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestCouponForItem, bestCouponOfferForItem, couponDiscountForSubtotal, type Promo } from './promo-helper'
+import { bestCouponForItem, bestCouponOfferForItem, checkPromoEligibility, couponDiscountForSubtotal, type Promo } from './promo-helper'
 
 const promo = (overrides: Partial<Promo> = {}): Promo => ({
   code: 'SAVE10',
@@ -25,6 +25,17 @@ describe('couponDiscountForSubtotal', () => {
   it('keeps checkout rounding', () => {
     expect(couponDiscountForSubtotal(promo({ discount_value: 12.5 }), 199)).toBe(25)
     expect(couponDiscountForSubtotal(promo({ discount_type: 'fixed', discount_value: 12.345 }), 100)).toBe(12.35)
+  })
+})
+
+describe('checkPromoEligibility', () => {
+  it('matches category coupons through a secondary category', () => {
+    const result = checkPromoEligibility(
+      promo({ apply_to: 'specific_categories', promo_code_categories: [{ category_id: 'c2' }] }),
+      [{ productId: 'p1', categoryId: 'c1', categoryIds: ['c1', 'c2'], price: 100, quantity: 1 }]
+    )
+    expect(result.isEligible).toBe(true)
+    expect(result.eligibleSubtotal).toBe(100)
   })
 })
 

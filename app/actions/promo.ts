@@ -151,6 +151,22 @@ export async function validatePromoCode(
         const allowedProductIds = promo.promo_code_products?.map((p: any) => String(p.product_id)) || []
         const allowedCategoryIds = promo.promo_code_categories?.map((c: any) => String(c.category_id)) || []
 
+        // products.category_id is often NULL; the junction table is the source of truth.
+        const productCategoryIds = new Map<string, string[]>()
+        if (promo.apply_to === 'specific_categories' && cartItems.length) {
+            const productIds = [...new Set(cartItems.map((item: any) => String(item.productId)).filter(Boolean))]
+            const { data: links } = await supabase
+                .from('product_categories')
+                .select('product_id,category_id')
+                .in('product_id', productIds)
+            for (const link of links || []) {
+                const key = String(link.product_id)
+                const ids = productCategoryIds.get(key) || []
+                ids.push(String(link.category_id))
+                productCategoryIds.set(key, ids)
+            }
+        }
+
         // 6. Filter items in the bag that are eligible for this specific promo
         const eligibleItems: any[] = [];
         for (const item of cartItems) {
@@ -169,22 +185,12 @@ export async function validatePromoCode(
             }
 
             if (promo.apply_to === 'specific_categories') {
-                let itemCatId = item.categoryId ? String(item.categoryId) : null;
-                // If categoryId not available on item (products.category_id is often NULL),
-                // look up actual categories from the junction table
-                if (!itemCatId) {
-                    const { data: cats } = await supabase
-                        .from('product_categories')
-                        .select('category_id')
-                        .eq('product_id', itemProdId)
-                    if (cats && cats.length > 0) {
-                        // Check if ANY of the product's categories match
-                        const productCatIds = cats.map(c => String(c.category_id));
-                        if (productCatIds.some(cid => allowedCategoryIds.includes(cid))) {
-                            eligibleItems.push(item);
-                        }
-                    }
-                } else if (allowedCategoryIds.includes(itemCatId)) {
+                const itemCatIds = new Set<string>([
+                    item.categoryId,
+                    ...(Array.isArray(item.categoryIds) ? item.categoryIds : []),
+                    ...(productCategoryIds.get(itemProdId) || []),
+                ].filter(Boolean).map(String))
+                if ([...itemCatIds].some(cid => allowedCategoryIds.includes(cid))) {
                     eligibleItems.push(item);
                 }
                 continue;

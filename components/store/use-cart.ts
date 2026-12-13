@@ -337,7 +337,8 @@ export const useCart = create<CartStore>()(
                         return appliedPromo.allowedProductIds?.includes(String(item.productId));
                     }
                     if (appliedPromo.apply_to === 'specific_categories') {
-                        return appliedPromo.allowedCategoryIds?.includes(String(item.categoryId));
+                        const itemCategoryIds = [item.categoryId, ...(item.categoryIds || [])].filter(Boolean);
+                        return itemCategoryIds.some((cid) => appliedPromo.allowedCategoryIds?.includes(String(cid)));
                     }
                     return false;
                 });
@@ -400,7 +401,8 @@ export const useCart = create<CartStore>()(
                         return appliedPromo.allowedProductIds?.includes(String(item.productId));
                     }
                     if (appliedPromo.apply_to === 'specific_categories') {
-                        return appliedPromo.allowedCategoryIds?.includes(String(item.categoryId));
+                        const itemCategoryIds = [item.categoryId, ...(item.categoryIds || [])].filter(Boolean);
+                        return itemCategoryIds.some((cid) => appliedPromo.allowedCategoryIds?.includes(String(cid)));
                     }
                     return false;
                 });

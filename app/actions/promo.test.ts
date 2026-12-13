@@ -33,7 +33,7 @@ describe('Promo Actions', () => {
         select: vi.fn(() => chain),
         eq: vi.fn(() => chain),
         single: vi.fn(() => chain),
-        maybeSingle:vi.fn(()=>chain),or:vi.fn(()=>chain),lte:vi.fn(()=>chain),
+        maybeSingle:vi.fn(()=>chain),or:vi.fn(()=>chain),lte:vi.fn(()=>chain),in:vi.fn(()=>chain),
         order: vi.fn(() => chain),
         limit: vi.fn(() => chain),
         // This makes the chain 'awaitable'
@@ -53,7 +53,7 @@ describe('Promo Actions', () => {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       single: vi.fn().mockReturnThis(),
-      maybeSingle:vi.fn().mockReturnThis(),or:vi.fn().mockReturnThis(),lte:vi.fn().mockReturnThis(),
+      maybeSingle:vi.fn().mockReturnThis(),or:vi.fn().mockReturnThis(),lte:vi.fn().mockReturnThis(),in:vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       limit: vi.fn().mockReturnThis(),
       then: (resolve: any) => resolve({ data, error }),
@@ -131,6 +131,28 @@ describe('Promo Actions', () => {
       
       expect(result.success).toBe(true)
       expect(result.code).toBe('ONCE')
+    })
+
+    it('qualifies products in the promo category through a secondary category link', async () => {
+      const mockPromo = {
+        id: 'promo-skin',
+        code: 'SKIN500',
+        is_active: true,
+        apply_to: 'specific_categories',
+        discount_type: 'fixed',
+        discount_value: 500,
+        min_order_amount: 0,
+        promo_code_categories: [{ category_id: 'cat-promo' }],
+      }
+      setMockData(mockPromo)
+      setMockData([{ product_id: 'p1', category_id: 'cat-promo' }])
+
+      const result = await validatePromoCode('SKIN500', [
+        { productId: 'p1', variantId: 'v1', categoryId: 'cat-other', price: 999, quantity: 1 },
+      ])
+
+      expect(result.success).toBe(true)
+      expect('eligibleVariantIds' in result ? result.eligibleVariantIds : []).toEqual(['v1'])
     })
 
     it('blocks app_signup welcome codes on the website and allows them in the mobile app', async () => {

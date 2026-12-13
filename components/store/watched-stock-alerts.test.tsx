@@ -49,6 +49,7 @@ describe("WatchedStockAlerts", () => {
         productSlug: "velvet-lip-tint",
         brand: "Etude",
         categoryId: "c1",
+            categoryIds: ["c1"],
         variantTitle: "Rose Fig",
         hexCode: "#b44c7a",
         price: 750,

@@ -113,6 +113,7 @@ it('shows the restock watchlist inline inside /profile and leaves updates to the
             productSlug: 'soft-matte-balm',
             brand: 'Rom&nd',
             categoryId: 'c1',
+            categoryIds: ['c1'],
             variantTitle: 'Nutmeg',
             hexCode: '#a85b4c',
             price: 699,

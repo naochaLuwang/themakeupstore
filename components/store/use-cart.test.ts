@@ -28,6 +28,10 @@ it('blocks coupon savings with either kind of automatic offer',()=>{
  useCart.setState({items:[item],appliedPromo:{apply_to:'all',discount_type:'percentage',discount_value:10},hasAutomaticOffer:true})
  expect(useCart.getState().getDiscountAmount()).toBe(0)
 })
+it('counts a category coupon when the product matches through a secondary category',()=>{
+ useCart.setState({items:[{...item,quantity:1,categoryId:'c-other',categoryIds:['c-other','c-promo']}],appliedPromo:{apply_to:'specific_categories',allowedCategoryIds:['c-promo'],discount_type:'fixed',discount_value:50},hasAutomaticOffer:false})
+ expect(useCart.getState().getDiscountAmount()).toBe(50)
+})
 it('does not round away valid paise in a non-offer coupon total',()=>{
  useCart.setState({items:[{...item,quantity:1}],appliedPromo:{apply_to:'all',discount_type:'fixed',discount_value:2.5},hasAutomaticOffer:false})
  expect(useCart.getState().getDiscountAmount()).toBe(2.5);expect(useCart.getState().getFinalTotal()).toBe(97.5)

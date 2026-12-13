@@ -37,6 +37,7 @@ export function WatchedStockAlerts({
             stock: alert.stock,
             brand: alert.brand,
             categoryId: alert.categoryId || "",
+            categoryIds: alert.categoryIds,
         })
         toast.success(`Added ${alert.productName} (${alert.variantTitle}) to bag`)
     }
