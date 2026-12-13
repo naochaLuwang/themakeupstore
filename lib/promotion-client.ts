@@ -94,7 +94,6 @@ function mountSync() {
       }
       const message = error instanceof Error && error.name !== 'AbortError' ? error.message : 'Offer verification timed out. Please try again.'
       useCart.getState().setOfferState(currentPreview() ? useCart.getState().offerStatus : 'error', message)
-      scheduleRefresh(Date.now() + 15_000)
     } finally { clearTimeout(timeout) }
   }
   const schedule = (delay = 0) => {

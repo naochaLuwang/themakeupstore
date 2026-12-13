@@ -8,7 +8,9 @@ export async function POST(request: Request) {
   try {
     const body = await request.json()
     const result = Array.isArray(body) && body.length === 0 ? await getPromotionPreview() : await getOfferQuote(body)
-    return NextResponse.json(result, { status: result.success ? 200 : 400,
+    // Stock rejections are a handled cart state, not a malformed request.
+    const status = result.success || ('stock' in result && Array.isArray(result.stock)) ? 200 : 400
+    return NextResponse.json(result, { status,
       headers: { ...headers, 'Server-Timing': `offers;dur=${(performance.now() - started).toFixed(1)}` } })
   } catch {
     return NextResponse.json({ success: false, message: 'Could not check offers. Please try again.' }, { status: 400, headers })

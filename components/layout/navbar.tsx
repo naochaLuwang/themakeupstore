@@ -63,7 +63,7 @@ export default async function Navbar() {
                         {/* Mobile: monogram + account greeting */}
                         <div className="flex flex-1 min-w-0 items-center gap-2 md:hidden">
                             <Link href="/" aria-label="THE MAKEUP STORE home" className="shrink-0">
-                                <Image src="/app-icon.svg" alt="" width={48} height={48} className="h-12 w-12 object-contain" />
+                                <Image src="/app-icon.svg" alt="" width={48} height={48} priority className="h-12 w-12 object-contain" />
                             </Link>
                             <Link href={user ? "/profile" : "/login"} aria-label={user ? `Hello, ${displayName || "Account"}. Open your profile` : "Hello, Login or Sign up"} className="min-w-0 py-1">
                                 <span className="block text-[10px] leading-none text-black/55">Hello,</span>

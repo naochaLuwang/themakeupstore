@@ -172,3 +172,50 @@ it('shows an inline error inside the sign-out dialog when signOut fails', async 
 
   expect(document.body.textContent).toContain('Could not sign out. Please try again.')
 })
+
+it('features the latest pickup order and shows gift cards as wallet cards', async () => {
+  await act(async () => {
+    root.render(
+      <ProfileContent
+        profile={{ full_name: 'Bina Devi', created_at: '2026-01-01T00:00:00.000Z', is_admin: false }}
+        user={{ id: 'u1', email: 'bina@example.com' }}
+        ordersCount={1}
+        wishlistCount={3}
+        addressesCount={1}
+        totalSpent={2500}
+        recentOrders={[{
+          id: '11111111-1111-4111-8111-111111111111',
+          created_at: '2026-12-10T09:00:00.000Z',
+          status: 'ready_for_pickup',
+          order_type: 'pickup',
+          total: 1299,
+          order_items: [{ id: 'i1', product_id: 'p1', product_name: 'Soft Matte Balm', quantity: 1, unit_price: 1299 }],
+        }]}
+        thumbMap={{ p1: 'https://example.com/balm.jpg' }}
+        giftCards={[{
+          id: 'g1',
+          code: 'GIFT-1234',
+          status: 'active',
+          remaining_balance: 500,
+          original_balance: 1000,
+          expires_at: '2027-12-10T00:00:00.000Z',
+          gift_card_redemptions: [],
+        }]}
+        loyaltyData={{
+          points: { balance: 240, tier: 'silver' },
+          totalSpend: 6500,
+          nextTier: { tier: 'gold', minSpend: 10000 },
+        }}
+      />
+    )
+  })
+
+  expect(container.textContent).toContain('Latest order')
+  expect(container.textContent).toContain('#11111111')
+  expect(container.textContent).toContain('Soft Matte Balm')
+  expect(container.textContent).toContain('Track order')
+  expect(container.textContent).toContain('Ready for pickup')
+  expect(container.textContent).not.toContain('Progress')
+  expect(container.textContent).toContain('GIFT-1234')
+  expect(container.textContent).toContain('₹500')
+})

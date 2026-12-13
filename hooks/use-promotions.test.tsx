@@ -110,6 +110,16 @@ it('keeps the preview visible and exposes retry guidance after a verification fa
  expect(useCart.getState().getFinalTotal()).toBe(280)
  expect(useCart.getState().offerError).toBe('Network unavailable')
 })
+it('does not keep polling a rejected basket until the customer changes it',async()=>{
+ const long=catalog();long.expiresAt=Date.now()+600000
+ mocks.fetch.mockResolvedValueOnce(response(result(3,long)))
+ await renderHook()
+ mocks.fetch.mockRejectedValue(new Error('Invalid cart'))
+ act(()=>useCart.getState().updateQuantity('v',4));await settle(120)
+ const calls=mocks.fetch.mock.calls.length
+ await settle(120000)
+ expect(mocks.fetch).toHaveBeenCalledTimes(calls)
+})
 it('reports a cold-load error without hanging or inventing an offer',async()=>{
  mocks.fetch.mockRejectedValue(new Error('Network unavailable'))
  const state=await renderHook()
