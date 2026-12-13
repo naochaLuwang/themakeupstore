@@ -64,18 +64,18 @@ export function WatchedStockAlerts({
             aria-label="Restock watchlist"
             className={
                 variant === "compact"
-                    ? "rounded-xl border border-slate-100 bg-white p-4 shadow-sm space-y-3"
-                    : "rounded-2xl border border-slate-100 bg-white p-6 shadow-sm space-y-4"
+                    ? "min-w-0 overflow-hidden rounded-xl border border-slate-100 bg-white p-4 shadow-sm space-y-3"
+                    : "min-w-0 overflow-hidden rounded-2xl border border-slate-100 bg-white p-6 shadow-sm space-y-4"
             }
         >
             <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
+                <div className="flex min-w-0 items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-pink-50 text-[#fc2779] flex items-center justify-center shrink-0">
                         <BellRing className="w-4 h-4" />
                     </div>
-                    <div>
-                        <h2 className="text-sm font-bold text-zinc-900">Restock Watchlist</h2>
-                        <p className="text-xs text-zinc-500">
+                    <div className="min-w-0">
+                        <h2 className="truncate text-sm font-bold text-zinc-900">Restock Watchlist</h2>
+                        <p className="truncate text-xs text-zinc-500">
                             {alerts.length > 0
                                 ? `${alerts.length} watched shade${alerts.length === 1 ? "" : "s"}`
                                 : "Alerts from Notify Me on sold-out shades"}

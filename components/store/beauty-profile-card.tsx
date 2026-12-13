@@ -66,15 +66,15 @@ export function BeautyProfileCard({
 
     return (
         <>
-            <div className={variant === "compact" ? "rounded-xl border border-stone-200 bg-white p-4 shadow-sm space-y-3" : "rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"}>
+            <div className={variant === "compact" ? "min-w-0 overflow-hidden rounded-xl border border-stone-200 bg-white p-4 shadow-sm space-y-3" : "min-w-0 overflow-hidden rounded-2xl border border-stone-200 bg-white p-5 shadow-sm space-y-3"}>
                 <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                         <div className="w-8 h-8 rounded-lg bg-stone-100 text-slate-700 flex items-center justify-center shrink-0">
                             <SlidersHorizontal className="w-4 h-4 stroke-[1.5]" />
                         </div>
-                        <div>
-                            <h3 className="text-sm font-semibold text-slate-900">Beauty Profile</h3>
-                            <p className="text-[11px] text-slate-500">Skin type, tone &amp; concern preferences</p>
+                        <div className="min-w-0">
+                            <h3 className="truncate text-sm font-semibold text-slate-900">Beauty Profile</h3>
+                            <p className="truncate text-[11px] text-slate-500">Skin type, tone &amp; concern preferences</p>
                         </div>
                     </div>
                     <button
@@ -83,7 +83,7 @@ export function BeautyProfileCard({
                             setDraft(saved)
                             setOpen(true)
                         }}
-                        className="inline-flex items-center gap-1 rounded-md border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-900 transition-colors"
+                        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-stone-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-slate-400 hover:text-slate-900 transition-colors"
                     >
                         <Edit3 className="w-3.5 h-3.5" />
                         {justSaved ? "Saved ✓" : hasProfile ? "Edit" : "Set Up"}
