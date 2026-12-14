@@ -164,7 +164,7 @@ export async function settleOrderEdit(input: {
   orderId: string
   requestKey: string
   kind: 'payment' | 'refund'
-  method: 'cash' | 'upi' | 'bank' | 'razorpay'
+  method: 'cash' | 'upi' | 'bank' | 'razorpay' | 'wallet'
   amount: number
   reason: string
   reference: string
@@ -176,7 +176,7 @@ export async function settleOrderEdit(input: {
         orderId: z.string().uuid(),
         requestKey: z.string().uuid(),
         kind: z.enum(['payment', 'refund']),
-        method: z.enum(['cash', 'upi', 'bank', 'razorpay']),
+        method: z.enum(['cash', 'upi', 'bank', 'razorpay', 'wallet']),
         amount: z.number().finite().positive().max(100000000),
         reason: z.string().trim().min(3).max(1000),
         reference: z.string().trim().max(200),

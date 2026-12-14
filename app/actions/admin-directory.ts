@@ -90,7 +90,7 @@ export async function getCustomer360Insights(id: string) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null
 
     const db = await createAdminClient()
-    const [profileRes, loyaltyRes, referralsRes, voucherRes, addressesRes, cartRes, pushRes] = await Promise.all([
+    const [profileRes, loyaltyRes, referralsRes, voucherRes, addressesRes, cartRes, pushRes, walletAccRes, walletTxRes] = await Promise.all([
         db.from('profiles').select('referral_code').eq('id', id).maybeSingle(),
         db.from('loyalty_points').select('balance, lifetime_earned, tier').eq('user_id', id).maybeSingle(),
         db.from('referrals').select('status').eq('referrer_id', id),
@@ -111,6 +111,12 @@ export async function getCustomer360Insights(id: string) {
             .select('id', { count: 'exact', head: true })
             .eq('user_id', id)
             .not('fcm_token', 'is', null),
+        db.from('wallet_accounts').select('balance, updated_at').eq('user_id', id).maybeSingle(),
+        db.from('wallet_transactions')
+            .select('id, kind, source, amount, balance_before, balance_after, reference_type, reference_id, note, created_at')
+            .eq('user_id', id)
+            .order('created_at', { ascending: false })
+            .limit(10),
     ])
 
     const referrals = referralsRes.data || []
@@ -165,5 +171,21 @@ export async function getCustomer360Insights(id: string) {
             items: cartItems,
         },
         pushDevicesCount: pushRes.count ?? 0,
+        wallet: {
+            balance: Number(walletAccRes.data?.balance || 0),
+            updatedAt: walletAccRes.data?.updated_at || null,
+            transactions: (walletTxRes.data || []).map((t) => ({
+                id: t.id as string,
+                kind: (t.kind === 'debit' ? 'debit' : 'credit') as 'credit' | 'debit',
+                source: String(t.source),
+                amount: Number(t.amount || 0),
+                balance_before: Number(t.balance_before || 0),
+                balance_after: Number(t.balance_after || 0),
+                reference_type: (t.reference_type as string | null) ?? null,
+                reference_id: (t.reference_id as string | null) ?? null,
+                note: (t.note as string | null) ?? null,
+                created_at: String(t.created_at),
+            })),
+        },
     }
 }

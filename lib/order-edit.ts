@@ -129,7 +129,7 @@ export interface EditSettlement {
   id: string
   request_key: string
   kind: 'payment' | 'refund'
-  method: 'cash' | 'upi' | 'bank' | 'razorpay'
+  method: 'cash' | 'upi' | 'bank' | 'razorpay' | 'wallet'
   amount: number
   status: 'reserved' | 'complete'
   reference: string | null

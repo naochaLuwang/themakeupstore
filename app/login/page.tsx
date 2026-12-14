@@ -13,7 +13,7 @@ import { discoveryEvent } from "@/lib/storefront-events"
 import { PENDING_REFERRAL_COOKIE, PENDING_REFERRAL_STORAGE_KEY, normalizeReferralCode } from "@/lib/growth-rewards"
 import {
     Mail, Lock, User, Phone, ArrowRight,
-    Loader2, Eye, EyeOff, Gift, CheckCircle2
+    Loader2, Eye, EyeOff, Gift, Check
 } from "lucide-react"
 
 type CapacitorBridge = {
@@ -335,30 +335,32 @@ export default function AuthPage() {
                 >
                     <div className="relative w-full max-w-[400px] mx-auto bg-white rounded-[1.75rem] border border-pink-50/70 p-5 shadow-[0_24px_80px_-24px_rgba(252,39,121,0.25)] md:p-6 overflow-hidden">
                         {redirectDest && (
-                            <div
+                            <motion.div
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                transition={{ duration: 0.2 }}
                                 role="status"
                                 aria-live="polite"
                                 data-auth-redirecting
-                                className="absolute inset-0 z-20 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center space-y-4"
+                                className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-white/95 p-6 text-center backdrop-blur-md"
                             >
-                                <div className="w-12 h-12 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-                                    <CheckCircle2 className="w-6 h-6" />
+                                <div className="relative flex h-12 w-12 items-center justify-center rounded-full bg-gradient-to-br from-[#fc2779] to-[#d91d64] text-white shadow-md shadow-pink-200/80 ring-4 ring-pink-50">
+                                    <Check className="h-5 w-5 stroke-[2.75]" />
                                 </div>
-                                <div className="space-y-1">
-                                    <p className="text-base font-black tracking-tight text-slate-900">Signed in!</p>
-                                    <p className="text-xs text-slate-500">Taking you back now…</p>
-                                </div>
-                                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#fc2779]">
-                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                    Opening store…
+                                <p className="mt-4 text-base font-black tracking-tight text-slate-900">
+                                    Signed in!
+                                </p>
+                                <div className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#fc2779]" />
+                                    Returning to store…
                                 </div>
                                 <Link
                                     href={redirectDest}
-                                    className="text-xs font-semibold text-slate-500 underline hover:text-slate-800"
+                                    className="mt-5 inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-[11px] font-semibold text-slate-600 transition-colors hover:border-[#fc2779]/40 hover:text-[#fc2779]"
                                 >
-                                    Tap here if not redirected
+                                    Continue <ArrowRight className="h-3 w-3" />
                                 </Link>
-                            </div>
+                            </motion.div>
                         )}
 
                         {/* MODE TOGGLE */}

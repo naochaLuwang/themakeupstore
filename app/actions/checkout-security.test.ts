@@ -121,3 +121,24 @@ it('blocks home delivery COD when MRP exceeds 19999 even after heavy discounts, 
   const capAllowed = await placeOrder(address, [{ variantId: key, quantity: 1, price: 19999 }], capShipping, undefined, undefined, undefined, undefined, undefined, undefined, '00000000-0000-4000-8000-000000000003')
   expect(capAllowed).toMatchObject({ success: true, orderId: 'committed-order' })
 })
+it('commits ₹0 orders paid in full via Store Wallet with payment_method=wallet and payment_status=paid', async () => {
+  const walletQuote = { ...quote, walletDiscount: 250, total: 0 }
+  const walletShipping = {
+    ...shipping,
+    walletAmount: 250,
+    quoteFingerprint: quoteFingerprint(walletQuote as unknown as Parameters<typeof quoteFingerprint>[0], { shippingMethodId: key, pincode: '795001' }),
+  }
+  mocks.quote.mockResolvedValueOnce(walletQuote)
+
+  const res = await placeOrder(address, items, walletShipping, undefined, undefined, undefined, undefined, undefined, undefined, '00000000-0000-4000-8000-000000000004')
+  expect(res).toMatchObject({ success: true, orderId: 'committed-order' })
+  expect(mocks.verify).not.toHaveBeenCalled()
+  expect(mocks.rpc).toHaveBeenCalledWith('commit_secure_checkout', expect.objectContaining({
+    p_order: expect.objectContaining({
+      payment_method: 'wallet',
+      payment_status: 'paid',
+      wallet_discount_amount: 250,
+      total: 0,
+    }),
+  }))
+})

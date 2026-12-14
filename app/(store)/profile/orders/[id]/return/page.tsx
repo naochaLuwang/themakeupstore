@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react"
 import { useParams, useRouter, useSearchParams } from "next/navigation"
 import { createClient } from "@/utils/supabase/client"
-import { ArrowLeft, Package, Upload, X, Loader2, CheckCircle2, RotateCcw, RefreshCw, Store, Truck } from "lucide-react"
+import { ArrowLeft, Package, Upload, X, Loader2, CheckCircle2, RotateCcw, RefreshCw, Store, Truck, Wallet, Banknote } from "lucide-react"
 import { submitReturnRequest } from "@/app/actions/customer-return"
 import { toast } from "sonner"
 
@@ -19,6 +19,7 @@ export default function ReturnRequestPage() {
     const [existingReturns, setExistingReturns] = useState<string[]>([])
     const [selectedItemId, setSelectedItemId] = useState<string>(preselectedItem || "")
     const [requestType, setRequestType] = useState<"return" | "exchange">("return")
+    const [preferredRefundMethod, setPreferredRefundMethod] = useState<"wallet" | "original">("wallet")
     const [returnMethod, setReturnMethod] = useState<"pickup" | "store">("pickup")
     const [exchangeVariantId, setExchangeVariantId] = useState("")
     const [exchangeVariants, setExchangeVariants] = useState<any[]>([])
@@ -139,6 +140,7 @@ export default function ReturnRequestPage() {
             formData.append("order_item_id", selectedItemId)
             formData.append("request_type", requestType)
             formData.append("return_method", returnMethod)
+            if (requestType === "return") formData.append("preferred_refund_method", preferredRefundMethod)
             if (requestType === "exchange") formData.append("exchange_variant_id", exchangeVariantId)
             formData.append("reason", reason.trim())
             imageFiles.forEach(f => formData.append("images", f))
@@ -282,6 +284,47 @@ export default function ReturnRequestPage() {
                         </button>
                     </div>
                 </div>
+
+                {requestType === "return" && (
+                    <div>
+                        <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
+                            Refund Destination
+                        </label>
+                        <div className="mt-2 grid grid-cols-2 gap-2">
+                            <button
+                                type="button"
+                                onClick={() => setPreferredRefundMethod("wallet")}
+                                className={`rounded-xl border-2 p-3 text-left transition-all ${
+                                    preferredRefundMethod === "wallet"
+                                        ? "border-[#FC2779] bg-pink-50"
+                                        : "border-gray-200 bg-white"
+                                }`}
+                            >
+                                <div className="flex items-center justify-between gap-1">
+                                    <Wallet className={`w-4 h-4 ${preferredRefundMethod === "wallet" ? "text-[#FC2779]" : "text-gray-400"}`} />
+                                    <span className="rounded-full bg-emerald-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-emerald-700">
+                                        Instant
+                                    </span>
+                                </div>
+                                <p className="mt-2 text-sm font-bold text-gray-900">M Wallet</p>
+                                <p className="text-[11px] text-gray-500 mt-0.5">Instant M Cash credit, never expires</p>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setPreferredRefundMethod("original")}
+                                className={`rounded-xl border-2 p-3 text-left transition-all ${
+                                    preferredRefundMethod === "original"
+                                        ? "border-[#FC2779] bg-pink-50"
+                                        : "border-gray-200 bg-white"
+                                }`}
+                            >
+                                <Banknote className={`w-4 h-4 ${preferredRefundMethod === "original" ? "text-[#FC2779]" : "text-gray-400"}`} />
+                                <p className="mt-2 text-sm font-bold text-gray-900">Original Method</p>
+                                <p className="text-[11px] text-gray-500 mt-0.5">Bank / UPI (3–5 business days)</p>
+                            </button>
+                        </div>
+                    </div>
+                )}
 
                 {requestType === "exchange" && (
                     <div>

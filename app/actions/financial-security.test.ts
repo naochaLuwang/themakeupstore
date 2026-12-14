@@ -5,12 +5,13 @@ import { getAvailableBalance, releasePendingPoints } from './loyalty'
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), requireAdmin: vi.fn(), from: vi.fn(), insert: vi.fn(), single: vi.fn(), rpc: vi.fn(),
-  createPaymentOrder: vi.fn(), verifyCapturedPayment: vi.fn(),
+  createPaymentOrder: vi.fn(), verifyCapturedPayment: vi.fn(), sendGiftCardEmail: vi.fn(),
 }))
 vi.mock('@/utils/supabase/server', () => ({ createClient: async () => ({ auth: { getUser: mocks.getUser } }) }))
 vi.mock('@/utils/supabase/admin', () => ({ createAdminClient: async () => ({ from: mocks.from, rpc: mocks.rpc }) }))
 vi.mock('@/lib/admin', () => ({ requireAdmin: mocks.requireAdmin }))
 vi.mock('@/lib/verified-payment', () => ({ paymentClient: () => ({ orders: { create: mocks.createPaymentOrder } }), verifyCapturedPayment: mocks.verifyCapturedPayment }))
+vi.mock('@/lib/resend', () => ({ sendGiftCardEmail: mocks.sendGiftCardEmail }))
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -24,6 +25,7 @@ beforeEach(() => {
   mocks.createPaymentOrder.mockResolvedValue({ id: 'order_test', amount: 50000 })
   mocks.verifyCapturedPayment.mockResolvedValue(undefined)
   mocks.rpc.mockResolvedValue({ data: { id: 'card', code: 'PAID-CARD' }, error: null })
+  mocks.sendGiftCardEmail.mockResolvedValue({ success: true })
   mocks.requireAdmin.mockResolvedValue({ user: { id: 'admin' }, supabase: { rpc: mocks.rpc } })
 })
 afterEach(() => vi.restoreAllMocks())
@@ -63,4 +65,35 @@ it('delegates authorized release to the fulfillment-checking database transactio
 it('rejects reading another user’s loyalty balance', async () => {
   await expect(getAvailableBalance('someone-else')).rejects.toThrow('own M Coin balance')
   expect(mocks.from).not.toHaveBeenCalled()
+})
+it('sends the gift card email via edge function when recipient_email is stored on activation', async () => {
+  mocks.getUser.mockResolvedValue({ data: { user: { id: 'customer', user_metadata: { full_name: 'Sana' } } } })
+  mocks.single.mockResolvedValue({
+    data: {
+      id: '00000000-0000-4000-8000-000000000001',
+      amount: 1000,
+      provider_order_id: 'order_test',
+      gift_card_id: null,
+      recipient_email: 'linthoi@example.test',
+      recipient_name: 'Linthoi',
+      message: 'Happy birthday!',
+    },
+    error: null,
+  })
+  const res = await completeGiftCardPurchase({
+    purchaseId: '00000000-0000-4000-8000-000000000001',
+    paymentId: 'pay_test',
+    signature: 'sig',
+  })
+  expect(res).toMatchObject({ success: true, emailSent: true, giftCard: { code: 'PAID-CARD' } })
+  expect(mocks.sendGiftCardEmail).toHaveBeenCalledWith(
+    expect.objectContaining({
+      email: 'linthoi@example.test',
+      recipientName: 'Linthoi',
+      senderName: 'Sana',
+      amount: 1000,
+      code: 'PAID-CARD',
+      message: 'Happy birthday!',
+    })
+  )
 })

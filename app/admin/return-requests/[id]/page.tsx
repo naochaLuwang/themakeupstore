@@ -10,6 +10,7 @@ import {
     Banknote,
     ExternalLink,
     Clock,
+    Wallet,
 } from "lucide-react"
 import { updateReturnStatus, markRefunded } from "../actions"
 import { Badge } from "@/components/ui/badge"
@@ -171,6 +172,17 @@ export default async function ReturnRequestDetailPage({
                                     <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-slate-600">
                                         {req.return_method === "store" ? "Drop at store" : "Home pickup"}
                                     </span>
+                                    {!isExchange && (
+                                        <span className={`rounded-full border px-2 py-0.5 ${
+                                            req.preferred_refund_method === "wallet"
+                                                ? "border-pink-200 bg-pink-50 text-pink-700"
+                                                : "border-slate-200 bg-white text-slate-600"
+                                        }`}>
+                                            {req.preferred_refund_method === "wallet"
+                                                ? "Refund to: M Wallet"
+                                                : "Refund to: Original method"}
+                                        </span>
+                                    )}
                                 </div>
                                 {isExchange && (
                                     <p className="mt-2 text-sm text-slate-600">
@@ -337,10 +349,41 @@ export default async function ReturnRequestDetailPage({
                     )}
 
                     {req.status === "approved" && !isExchange && (
-                        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm">
-                            <h2 className="text-xs font-semibold tracking-normal text-slate-500 mb-4">Initiate Refund</h2>
+                        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm space-y-5">
+                            <div>
+                                <h2 className="text-xs font-semibold tracking-normal text-slate-500 mb-1">Initiate Refund</h2>
+                                {req.preferred_refund_method === "wallet" && (
+                                    <p className="text-xs font-medium text-pink-700">
+                                        Customer requested an instant M Wallet refund.
+                                    </p>
+                                )}
+                            </div>
+                            <form action={markRefunded} className="space-y-2">
+                                <input type="hidden" name="id" value={req.id} />
+                                <input type="hidden" name="refund_to" value="wallet" />
+                                <Button
+                                    type="submit"
+                                    variant="default"
+                                    className="w-full bg-[#FC2779] hover:bg-[#e11d6b] text-white gap-2"
+                                >
+                                    <Wallet className="w-4 h-4 stroke-[1.5]" />
+                                    Refund to M Wallet (Instant)
+                                </Button>
+                                <p className="text-[11px] text-slate-500">
+                                    Credits net item amount to customer&apos;s M Wallet and restores stock automatically.
+                                </p>
+                            </form>
+                            <div className="relative py-1">
+                                <div className="absolute inset-0 flex items-center">
+                                    <span className="w-full border-t border-slate-200" />
+                                </div>
+                                <div className="relative flex justify-center text-[10px] uppercase tracking-wider">
+                                    <span className="bg-white px-2 text-slate-400 font-semibold">or record external refund</span>
+                                </div>
+                            </div>
                             <form action={markRefunded} className="space-y-4">
                                 <input type="hidden" name="id" value={req.id} />
+                                <input type="hidden" name="refund_to" value="original" />
                                 <div>
                                     <label className="text-xs font-medium text-slate-500 mb-1.5 block">
                                         Transaction ID <span className="text-rose-400">*</span>
@@ -352,7 +395,7 @@ export default async function ReturnRequestDetailPage({
                                         className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-200 focus:border-rose-300 transition-colors"
                                     />
                                 </div>
-                                <Button type="submit" variant="default" className="w-full bg-slate-900 hover:bg-slate-900 text-white gap-2">
+                                <Button type="submit" variant="outline" className="w-full border-slate-200 text-slate-800 hover:bg-slate-50 gap-2">
                                     <Banknote className="w-4 h-4 stroke-[1.5]" />
                                     Mark as Refunded
                                 </Button>

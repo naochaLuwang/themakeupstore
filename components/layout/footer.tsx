@@ -4,9 +4,10 @@ import Link from "next/link"
 import { useEffect, useState } from "react"
 import { createClient } from "@/utils/supabase/client"
 import {
-    Lock, Instagram, Facebook, MessageCircle, MapPin, ArrowUpRight
+    Lock, Instagram, Facebook, MessageCircle, MapPin, ArrowUpRight, Phone, Mail
 } from "lucide-react"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
+import { STORE_IDENTITY } from "@/lib/site-agent-metadata"
 
 export function Footer() {
     const supabase = createClient()
@@ -97,8 +98,8 @@ export function Footer() {
                             <h4 className="text-[11px] font-black uppercase tracking-[0.18em] text-slate-900 mb-5">Support</h4>
                             <ul className="space-y-3.5">
                                 {[
+                                    { label: "About Us", href: "/about-us" },
                                     { label: "Contact Us", href: "/contact" },
-                                    { label: "Order Support", href: "/contact" },
                                     { label: "Rewards", href: "/rewards" },
                                     { label: "Careers", href: "/careers" },
                                     { label: "Return Policy", href: "/legal/return_policy" },
@@ -122,6 +123,16 @@ export function Footer() {
                                     Michael Plaza 1st Floor,<br />Wangkhei Angom Leikai,<br />Imphal
                                 </p>
                             </a>
+                            <div className="mt-4 space-y-2">
+                                <a href={STORE_IDENTITY.telephoneHref} className="flex items-center gap-2.5 text-sm text-slate-500 hover:text-[#fc2779] transition-colors">
+                                    <Phone className="w-3.5 h-3.5 text-[#fc2779] shrink-0" />
+                                    {STORE_IDENTITY.telephone}
+                                </a>
+                                <a href={`mailto:${STORE_IDENTITY.email}`} className="flex items-center gap-2.5 text-sm text-slate-500 hover:text-[#fc2779] transition-colors break-all">
+                                    <Mail className="w-3.5 h-3.5 text-[#fc2779] shrink-0" />
+                                    {STORE_IDENTITY.email}
+                                </a>
+                            </div>
                         </div>
                     </div>
 
@@ -180,6 +191,7 @@ export function Footer() {
                         <div>
                             <h4 className="text-[10px] font-black uppercase tracking-[0.15em] text-slate-900 mb-4">Help</h4>
                             <ul className="space-y-2.5">
+                                <li><Link href="/about-us" className="text-[13px] text-slate-400 hover:text-[#fc2779]">About Us</Link></li>
                                 <li><Link href="/contact" className="text-[13px] text-slate-400 hover:text-[#fc2779]">Contact Us</Link></li>
                                 <li><Link href="/rewards" className="text-[13px] text-slate-400 hover:text-[#fc2779]">Rewards</Link></li>
                                 <li><Link href="/careers" className="text-[13px] text-slate-400 hover:text-[#fc2779]">Careers</Link></li>

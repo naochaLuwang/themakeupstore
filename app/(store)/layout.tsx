@@ -6,6 +6,7 @@ import { FlashSalesProvider } from "@/components/store/flash-sales-provider"
 import { QuickBagDrawer } from "@/components/store/quick-bag-drawer"
 import { BeautyAdvisorWidget } from "@/components/store/beauty-advisor-widget"
 import { PullToRefresh } from "@/components/store/pull-to-refresh"
+import { WebMcpProvider } from "@/components/store/webmcp-provider"
 
 export default function StoreLayout({ children }: { children: React.ReactNode }) {
     return (
@@ -27,6 +28,7 @@ export default function StoreLayout({ children }: { children: React.ReactNode })
                 <div className="hidden md:block"><Footer /></div>
                 <QuickBagDrawer />
                 <BeautyAdvisorWidget />
+                <WebMcpProvider />
             </FlashSalesProvider>
             </PromotionBadgeProvider>
         </div>

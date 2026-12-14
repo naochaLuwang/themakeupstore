@@ -94,6 +94,18 @@ it('submits a plain return with no replacement variant', async () => {
     expect(mocks.inserted[0]).toMatchObject({
         request_type: 'return',
         return_method: 'store',
+        preferred_refund_method: 'original',
+        exchange_variant_id: null,
+    })
+})
+
+it('records instant Store Wallet preference on a return request', async () => {
+    const data = form('return')
+    data.set('preferred_refund_method', 'wallet')
+    await expect(submitReturnRequest(data)).resolves.toEqual({ id: 'return-1', requestType: 'return' })
+    expect(mocks.inserted[0]).toMatchObject({
+        request_type: 'return',
+        preferred_refund_method: 'wallet',
         exchange_variant_id: null,
     })
 })

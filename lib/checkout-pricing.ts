@@ -10,7 +10,7 @@ export { positiveQuantity, uuidPattern } from '@/lib/cart-quote'
 export type { PricedItem, FreeItem } from '@/lib/cart-quote'
 export interface PricingInput {
   shippingMethodId?: string; pincode: string; promoCode?: string
-  giftCardCode?: string; coinAmount?: number; fulfillmentType?: 'delivery' | 'pickup'
+  giftCardCode?: string; walletAmount?: number; coinAmount?: number; fulfillmentType?: 'delivery' | 'pickup'
   isNativeApp?: boolean
 }
 export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems: unknown, input: PricingInput) {
@@ -65,17 +65,31 @@ export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems
     if (cardError || !card || card.status !== 'active' || (card.expires_at && new Date(card.expires_at) <= new Date())) throw new Error('Gift card is no longer available')
     giftCardDiscount = Math.min(monetaryAmount(card.remaining_balance), beforeBalances)
   }
+  const requestedWallet = Number(input.walletAmount || 0)
+  if (!Number.isFinite(requestedWallet) || requestedWallet < 0 || roundMoney(requestedWallet) !== requestedWallet) {
+    throw new Error('Invalid M Wallet amount')
+  }
+  let walletDiscount = 0
+  if (requestedWallet > 0) {
+    const { data: walletAccount, error: walletError } = await db.from('wallet_accounts').select('balance').eq('user_id', userId).maybeSingle()
+    if (walletError) throw new Error('Could not verify M Wallet balance')
+    const availableWallet = roundMoney(Number(walletAccount?.balance || 0))
+    const remainingAfterCard = Math.max(0, roundMoney(beforeBalances - giftCardDiscount))
+    walletDiscount = roundMoney(Math.min(requestedWallet, remainingAfterCard))
+    if (walletDiscount > availableWallet) throw new Error('Insufficient M Wallet balance')
+  }
   const requestedCoins = input.coinAmount || 0
   if (!Number.isSafeInteger(requestedCoins) || requestedCoins < 0) throw new Error('Invalid M Coin amount')
   let coinDiscount = 0
   if (requestedCoins) {
     const { data: points, error: pointsError } = await db.from('loyalty_points').select('balance').eq('user_id', userId).maybeSingle()
     if (pointsError) throw new Error('Could not verify M Coins')
-    coinDiscount = Math.min(requestedCoins, Math.floor(Math.max(0, beforeBalances - giftCardDiscount)))
+    coinDiscount = Math.min(requestedCoins, Math.floor(Math.max(0, beforeBalances - giftCardDiscount - walletDiscount)))
     if (coinDiscount > Number(points?.balance || 0)) throw new Error('Insufficient M Coins')
   }
   return { ...merchandise, promoDiscount, promoId,promoEligibleVariantIds,couponDefinition,
     fulfillmentType: (isPickup ? 'pickup' : 'delivery') as 'delivery' | 'pickup',
     shippingBasePrice, shippingPrice, shippingLabel, deliveryTimeLabel,
-    giftCardDiscount, coinDiscount, total: Math.max(0, roundMoney(beforeBalances - giftCardDiscount - coinDiscount)) }
+    giftCardDiscount, walletDiscount, coinDiscount,
+    total: Math.max(0, roundMoney(beforeBalances - giftCardDiscount - walletDiscount - coinDiscount)) }
 }

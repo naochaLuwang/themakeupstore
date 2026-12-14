@@ -6,12 +6,13 @@ import CheckoutClient from './checkout-client'
 import { useCart, type CartItem } from '@/components/store/use-cart'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
 
-const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn(),deleteAddress:vi.fn()}))
+const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn(),walletBalance:vi.fn(),deleteAddress:vi.fn()}))
 vi.mock('@/app/actions/offer-quote',()=>({getCheckoutQuote:mocks.checkout}))
 vi.mock('@/app/actions/orders',()=>({placeOrder:mocks.place}))
 vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn()}))
 vi.mock('@/app/actions/gift-cards',()=>({validateGiftCard:mocks.gift}))
 vi.mock('@/app/actions/loyalty',()=>({getAvailableBalance:async()=>100}))
+vi.mock('@/app/actions/wallet',()=>({getAvailableWalletBalance:mocks.walletBalance}))
 vi.mock('@/app/actions/addresses',()=>({deleteSavedAddress:mocks.deleteAddress}))
 vi.mock('next/navigation',()=>({useRouter:()=>({push:mocks.push})}))
 vi.mock('sonner',()=>({toast:{success:vi.fn(),error:mocks.error,info:mocks.info}}))
@@ -37,6 +38,7 @@ beforeEach(()=>{
   useCart.getState().clearCart();useCart.setState({offerCatalog:null});useCart.getState().applyOfferQuote(quote([item(),item('milani',1600)]))
   useCart.getState().setShippingMethod({id:'ship',name:'Delivery',price:50,delivery_time_label:'Tomorrow'});useCart.getState().setShippingPincode('795001')
   mocks.checkout.mockImplementation(async()=>result());mocks.place.mockResolvedValue({success:true,orderId:'placed'})
+  mocks.walletBalance.mockResolvedValue(500)
   mocks.deleteAddress.mockResolvedValue({ok:true,nextDefaultId:null})
   mocks.fetch.mockImplementation(async()=>({ok:true,json:async()=>result()}))
   container=document.createElement('div');document.body.appendChild(container);root=createRoot(container)
@@ -303,4 +305,46 @@ it('keeps home delivery COD enabled at exactly ₹19,999 MRP',async()=>{
 
   const codBtn=button('Cash on Delivery')
   expect(codBtn).toBeEnabled()
+})
+it('surfaces available gift cards on checkout for one-tap apply',async()=>{
+  const savedCard={id:'gc-1',code:'GC-SAVED500',remaining_balance:500,original_balance:500,expires_at:null}
+  mocks.gift.mockResolvedValue({success:true,giftCard:savedCard})
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} availableGiftCards={[savedCard]}/>))
+
+  expect(container.querySelector('[data-available-gift-cards]')?.textContent).toContain('GC-SAVED500')
+  expect(container.textContent).toContain('1 available')
+
+  const useBtn=button('Use gift card GC-SAVED500')
+  await act(async()=>useBtn.click())
+
+  expect(mocks.gift).toHaveBeenCalledWith('GC-SAVED500')
+  expect(container.textContent).toContain('Applied')
+  expect(container.textContent).toContain('Balance: ₹500')
+})
+it('combines M Wallet with M Coins on checkout and passes canonical walletAmount to order placement',async()=>{
+  mocks.walletBalance.mockResolvedValue(2000)
+  await act(async()=>root.render(<CheckoutClient profile={{id:'customer',email:'test@example.invalid'}} initialAddresses={[address]} initialWalletBalance={2000}/>))
+
+  const walletToggle=container.querySelector('button[aria-label="Toggle M Wallet payment"]') as HTMLButtonElement
+  await act(async()=>walletToggle.click())
+  expect(walletToggle.getAttribute('aria-pressed')).toBe('true')
+  expect(container.textContent).toContain('M Wallet')
+  expect(button('Pay ₹1,100')).toBeEnabled()
+
+  // Partial M Wallet amount selection via quick chip / custom input leaves remaining balance in wallet
+  const chip500 = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === '₹500') as HTMLButtonElement
+  await act(async () => chip500.click())
+  expect(container.textContent).toContain('Using ₹500 · ₹1,500 stays in M Wallet')
+  expect(button('Pay ₹2,600')).toBeEnabled()
+
+  // Switch back to Max before testing ₹0 full-wallet coverage
+  const maxBtn = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Max') as HTMLButtonElement
+  await act(async () => maxBtn.click())
+  expect(button('Pay ₹1,100')).toBeEnabled()
+
+  // Full-wallet coverage when order total is ₹1,550
+  await act(async()=>{useCart.getState().applyOfferQuote(quote([item('dior',1500)]));useCart.getState().setShippingMethod({id:'ship',name:'Delivery',price:50,delivery_time_label:'Tomorrow'});useCart.getState().setShippingPincode('795001')})
+  mocks.checkout.mockResolvedValueOnce({success:true,quote:{...quote([item('dior',1500)]),shippingBasePrice:50,shippingPrice:50,walletDiscount:1550,total:0},fingerprint:'wallet-fp'})
+  await act(async()=>button('Place Order • Paid in Full').click());await settle()
+  expect(mocks.place).toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.objectContaining({walletAmount:1550,total:0}),undefined,undefined,undefined,undefined,undefined,undefined,expect.any(String))
 })

@@ -261,6 +261,10 @@ export async function finishEditSettlement(
     // The preflight runs before reservation. A reserved refund must always retry
     // the same provider key, including after a successful send with a lost reply.
     reference = await refundPaymentOnce(record.payment_id, Number(record.amount), record.id)
+  } else if (record.method === 'wallet') {
+    if (record.kind !== 'refund')
+      throw new Error('Store Wallet cannot be used to record an incoming balance collection.')
+    reference = `WALLET-${record.id}`
   }
   const { error } = await db.rpc('finish_order_edit_settlement', { p_id: record.id, p_reference: reference })
   if (error) throw new Error(error.message)

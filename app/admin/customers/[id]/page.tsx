@@ -5,6 +5,7 @@ import { getCustomer360Insights, getCustomerHistory } from '@/app/actions/admin-
 import { customerStatus, directoryDateLabel, directoryHref } from '@/lib/admin-directory'
 import { STATUS_LABELS } from '@/lib/order-status'
 import { CustomerNotifyDialog } from '@/components/admin/customers/customer-notify-dialog'
+import { CustomerWalletCard } from '@/components/admin/customers/customer-wallet-card'
 
 export default async function CustomerHistoryPage({ params, searchParams }: {
     params: Promise<{ id: string }>; searchParams: Promise<{ page?: string }>
@@ -123,6 +124,15 @@ export default async function CustomerHistoryPage({ params, searchParams }: {
                         )}
                     </div>
                 </div>
+            )}
+
+            {insights && (
+                <CustomerWalletCard
+                    userId={id}
+                    customerName={customer.full_name || 'Customer'}
+                    balance={insights.wallet.balance}
+                    transactions={insights.wallet.transactions}
+                />
             )}
 
             <p className="text-xs text-slate-500">History includes cancelled orders. Summary values exclude them. View individual orders for payment and refund balances. Dates use IST.</p>

@@ -68,8 +68,9 @@ export async function updateReturnStatus(formData: FormData) {
 }
 
 export async function markRefunded(formData: FormData) {
-    const { supabase } = await requireAdmin()
+    const { supabase, user } = await requireAdmin()
     const id = formData.get("id") as string
+    const refundTo = (formData.get("refund_to") as string) || "original"
 
     const { data: req } = await supabase
         .from("return_requests")
@@ -77,6 +78,7 @@ export async function markRefunded(formData: FormData) {
             order_id,
             status,
             request_type,
+            preferred_refund_method,
             orders!inner(payment_method, razorpay_payment_id)
         `)
         .eq("id", id)
@@ -85,6 +87,24 @@ export async function markRefunded(formData: FormData) {
     // Exchanges reserve replacement stock on approval. Money never goes back,
     // so they must not reach the refunded status or start a Razorpay refund.
     if (!req || req.status !== "approved" || req.request_type !== "return") return
+
+    if (refundTo === "wallet") {
+        const { error: walletError } = await supabase.rpc("refund_return_request_to_wallet", {
+            p_return_id: id,
+            p_actor: user.id,
+        })
+        if (walletError) {
+            console.error("Wallet return refund error:", walletError.message)
+            return
+        }
+        revalidatePath("/admin/return-requests")
+        revalidatePath(`/admin/return-requests/${id}`)
+        revalidatePath("/admin/orders")
+        revalidatePath(`/admin/orders/${req.order_id}`)
+        revalidatePath(`/profile/orders/${req.order_id}`)
+        revalidatePath("/wallet")
+        return
+    }
 
     const orderData = Array.isArray(req.orders) ? req.orders[0] : req.orders
     let transactionId: string | null = null

@@ -4,6 +4,7 @@ import { ProfileContent } from "./profile-content"
 import { getMyGiftCards } from "@/app/actions/gift-cards"
 import { getLoyaltyData } from "@/app/actions/loyalty"
 import { getMyStockAlerts } from "@/app/actions/stock-alerts"
+import { readUserWalletBalance } from "@/lib/gift-cards-server"
 import type { BeautyProfileData } from "@/lib/beauty-profile"
 
 export default async function ProfileData() {
@@ -23,10 +24,10 @@ export default async function ProfileData() {
   }
   if (!user) redirect("/login")
 
-  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any, stockAlerts: any[] = [], vouchersRes: any
+  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any, stockAlerts: any[] = [], vouchersRes: any, walletBalance = 0
   const nowIso = new Date().toISOString()
   try {
-    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData, stockAlerts, vouchersRes] = await Promise.all([
+    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData, stockAlerts, vouchersRes, walletBalance] = await Promise.all([
       supabase.from("profiles").select("full_name, created_at, is_admin").eq("id", user.id).single(),
       supabase.from("orders").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("wishlist").select("id", { count: "exact", head: true }).eq("user_id", user.id),
@@ -48,6 +49,7 @@ export default async function ProfileData() {
         .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
         .order("expires_at", { ascending: true, nullsFirst: false })
         .limit(8),
+      readUserWalletBalance(user.id),
     ])
   } catch {
     profileRes = { data: null }
@@ -121,6 +123,7 @@ export default async function ProfileData() {
       thumbMap={thumbMap}
       giftCards={giftCards}
       loyaltyData={loyaltyData}
+      walletBalance={walletBalance}
       beautyProfile={beautyProfile}
     />
   )

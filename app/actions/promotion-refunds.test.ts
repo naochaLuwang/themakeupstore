@@ -44,3 +44,11 @@ it('authorizes the administrator before any financial access',async()=>{
  await expect(processPartialRefund(id,[{itemId:id,quantity:1}],'','gpay','txn',key)).rejects.toThrow('Admin required')
  expect(mocks.rpc).not.toHaveBeenCalled()
 })
+it('completes a Store Wallet partial refund without calling Razorpay or requiring a manual transaction ID',async()=>{
+ expect(await processPartialRefund(id,[{itemId:id,quantity:2}],'Damaged shade','wallet',undefined,key)).toMatchObject({success:true,amount:1600})
+ expect(mocks.rpc).toHaveBeenNthCalledWith(1,'reserve_promotion_refund',{
+  p_order_id:id,p_key:key,p_items:[{itemId:id,quantity:2}],p_method:'wallet',p_actor:'admin',p_reason:'Damaged shade'
+ })
+ expect(mocks.refund).not.toHaveBeenCalled()
+ expect(mocks.rpc).toHaveBeenLastCalledWith('finish_promotion_refund',{p_request_id:'refund-request',p_transaction_id:'WALLET-refund-request'})
+})

@@ -21,6 +21,7 @@ export async function POST(req: NextRequest) {
             shippingMethodId: isPickup ? '' : raw.shippingMethodId,
             pincode: isPickup ? '795005' : String(raw.pincode || ''),
             promoCode: raw.promoCode || undefined, giftCardCode: raw.giftCardCode || undefined,
+            walletAmount: Number(raw.walletDiscount || 0),
             coinAmount: raw.coinDiscount || 0,
             isNativeApp: Boolean(raw.isNativeApp),
         }

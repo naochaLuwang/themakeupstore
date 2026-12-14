@@ -66,7 +66,14 @@ export function NavSearch() {
   }
   const allHref = query.trim().length >= 2 ? '/search?' + new URLSearchParams({ q: query.trim() }) : '/search'
   return <div ref={root} className="relative w-full" onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false) }}>
-    <form role="search" onSubmit={event => { event.preventDefault(); navigate(active >= 0 && suggestions[active] ? suggestions[active].href : allHref) }}>
+    <form
+      role="search"
+      {...({
+        toolname: "search_products",
+        tooldescription: "Search makeup and skincare products by name, brand, or shade.",
+      } as Record<string, string>)}
+      onSubmit={event => { event.preventDefault(); navigate(active >= 0 && suggestions[active] ? suggestions[active].href : allHref) }}
+    >
       <div className="flex h-11 items-center gap-2 rounded-full border border-pink-50/50 bg-slate-100/40 px-4 backdrop-blur-sm transition-all focus-within:bg-white focus-within:border-[#fc2779]/30 focus-within:ring-2 focus-within:ring-pink-100">
         <Search className="h-4 w-4 shrink-0 text-pink-600" aria-hidden="true" />
         <input ref={field} role="combobox" aria-label="Search products, brands and shades" aria-autocomplete="list"

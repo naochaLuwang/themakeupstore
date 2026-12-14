@@ -13,7 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 import {
     ArrowUpRight, Bell, Check, ChevronRight, Clock, Copy, Crown, ExternalLink, Gift, Heart, History,
-    Loader2, LogOut, MapPin, Package, Pencil, Settings, ShieldCheck, Ticket, User, UserPlus, X,
+    Loader2, LogOut, MapPin, Package, Pencil, Settings, ShieldCheck, Ticket, User, UserPlus, Wallet, X,
 } from "lucide-react"
 
 function formatPrice(amount: number) {
@@ -74,7 +74,7 @@ type GiftRedemption = {
 }
 
 export function ProfileContent({
-    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, stockAlerts = [], personalVouchers = [], totalSpent, recentOrders, thumbMap, giftCards, loyaltyData, beautyProfile = null,
+    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, stockAlerts = [], personalVouchers = [], totalSpent, recentOrders, thumbMap, giftCards, loyaltyData, walletBalance = 0, beautyProfile = null,
 }: {
     profile: any
     user: { email: string; id: string }
@@ -89,6 +89,7 @@ export function ProfileContent({
     thumbMap: Record<string, string>
     giftCards: any[]
     loyaltyData: any
+    walletBalance?: number
     beautyProfile?: BeautyProfileData | null
 }) {
     const [showConfirm, setShowConfirm] = useState(false)
@@ -262,6 +263,29 @@ export function ProfileContent({
                         />
                     </div>
                 </section>
+
+                {/* M Wallet Bar */}
+                <Link
+                    href="/wallet"
+                    className="mt-3 flex items-center justify-between gap-3 rounded-2xl border border-[#E7E1DA] bg-white px-4 py-3 shadow-2xs transition-colors hover:border-[#fc2779]/40"
+                >
+                    <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-pink-50 text-[#fc2779]">
+                            <Wallet className="h-4 w-4" strokeWidth={1.8} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-xs font-black tracking-tight text-slate-900">M Wallet</p>
+                            <p className="text-[11px] font-medium text-slate-500">
+                                {walletBalance > 0
+                                    ? `${formatPrice(walletBalance)} M Cash available · Instant refunds`
+                                    : "Add money or redeem a gift card"}
+                            </p>
+                        </div>
+                    </div>
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#f7f5f2] px-3 py-1 text-[11px] font-bold text-[#fc2779]">
+                        Open <ChevronRight className="h-3.5 w-3.5" />
+                    </span>
+                </Link>
 
                 {/* 3. Compact 4-Tile Action Strip (4-up on mobile for zero extra vertical height) */}
                 <nav aria-label="Account shortcuts" className="mt-3 grid grid-cols-4 gap-2 sm:gap-2.5">

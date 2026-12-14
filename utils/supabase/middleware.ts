@@ -27,39 +27,26 @@ export async function updateSession(request: NextRequest) {
     )
 
     const path = request.nextUrl.pathname;
-    const isPublicRoute =
-        path === '/' ||
-        path.startsWith('/login') ||
-        path === '/403' ||
-        path.startsWith('/forgot-password') ||
-        path.startsWith('/signup') ||
-        path.startsWith('/auth') ||
-        path.startsWith('/product') ||
-        path.startsWith('/offers') ||
-        path.startsWith('/shop') ||
-        path.startsWith('/categories') ||
-        path.startsWith('/category') ||
-        path.startsWith('/fun-size') ||
-        path.startsWith('/exclusive') ||
-        path.startsWith('/essentials') ||
-        path.startsWith('/skincare-accessories') ||
-        path.startsWith('/brands') ||
-        path === '/new-arrivals' ||
-        path === '/contact' ||
-        path === '/cart' ||
-        path.startsWith('/welcome') ||
-        path.startsWith('/invite/') ||
-        path === '/routine-builder' ||
-        path.startsWith('/legal/') ||
-        path.startsWith('/concern/') ||
-        path.startsWith('/search') ||
-        path.startsWith('/careers') ||
-        path.startsWith('/labels') ||
-        path.startsWith('/api/labels-verify') ||
+    const isPublicApi =
         path === '/api/cart/quote' ||
         path === '/api/cart/shared' ||
         path === '/api/webhooks/razorpay' ||
-        path.startsWith('/wholesale/register');
+        path === '/api/products/search' ||
+        path === '/api/mcp' ||
+        path === '/api/markdown' ||
+        path.startsWith('/api/labels-verify') ||
+        /^\/api\/offers\/[^/]+\/products$/.test(path);
+
+    const requiresAuth =
+        path.startsWith('/admin') ||
+        (path.startsWith('/wholesale') && !path.startsWith('/wholesale/register')) ||
+        path.startsWith('/profile') ||
+        path.startsWith('/checkout') ||
+        path.startsWith('/rewards') ||
+        path.startsWith('/wallet') ||
+        path.startsWith('/pos') ||
+        path.startsWith('/track') ||
+        (path.startsWith('/api/') && !isPublicApi);
 
     const loginUrl = () => {
         const url = new URL('/login', request.url)
@@ -73,7 +60,7 @@ export async function updateSession(request: NextRequest) {
         user = data.user
     } catch {
         // A stale session must not block public browsing or erase unrelated cookies.
-        const response = isPublicRoute ? supabaseResponse : NextResponse.redirect(loginUrl())
+        const response = requiresAuth ? NextResponse.redirect(loginUrl()) : supabaseResponse
         request.cookies.getAll().forEach(({ name }) => {
             if (name.startsWith('sb-')) response.cookies.set(name, '', { maxAge: 0 })
         })
@@ -110,7 +97,7 @@ export async function updateSession(request: NextRequest) {
 
 
 
-    if (!user && !isPublicRoute) {
+    if (!user && requiresAuth) {
         return NextResponse.redirect(loginUrl())
     }
 

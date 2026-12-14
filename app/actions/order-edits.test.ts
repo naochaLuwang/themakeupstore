@@ -172,3 +172,27 @@ it('retries a reserved gateway refund without rechecking the now-reduced provide
   expect(mocks.fetchPayment).not.toHaveBeenCalled()
   expect(mocks.finish).toHaveBeenCalledWith(db, { id: 'reserved', status: 'reserved' })
 })
+it('reserves and completes a Store Wallet refund settlement without Razorpay lookup', async () => {
+  mocks.rpc.mockResolvedValue({ data: { id: 'reserved-wallet', status: 'reserved', method: 'wallet', kind: 'refund', amount: 150 }, error: null })
+  expect(
+    (
+      await settleOrderEdit({
+        orderId: id,
+        requestKey: key,
+        kind: 'refund',
+        method: 'wallet',
+        amount: 150,
+        reason: 'Item removed in edit',
+        reference: '',
+      })
+    ).success
+  ).toBe(true)
+  expect(mocks.fetchPayment).not.toHaveBeenCalled()
+  expect(mocks.rpc).toHaveBeenCalledWith('reserve_order_edit_settlement', expect.objectContaining({
+    p_order_id: id,
+    p_method: 'wallet',
+    p_kind: 'refund',
+    p_amount: 150,
+  }))
+  expect(mocks.finish).toHaveBeenCalledWith(db, { id: 'reserved-wallet', status: 'reserved', method: 'wallet', kind: 'refund', amount: 150 })
+})

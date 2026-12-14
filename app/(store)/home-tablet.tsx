@@ -79,11 +79,11 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
           <span className="inline-block bg-[#fc2779] text-white text-xs font-black uppercase tracking-[0.25em] px-3 py-1.5 rounded-full mb-4 self-start">
             NEW COLLECTION
           </span>
-          <h1 className="text-5xl font-black text-white uppercase tracking-tight leading-[0.95]">
+          <h2 className="text-5xl font-black text-white uppercase tracking-tight leading-[0.95]">
             THE MAKEUP
             <br />
             <span className="text-[#fc2779]">STORE</span>
-          </h1>
+          </h2>
           <p className="text-white/80 text-sm font-medium mt-3 max-w-md leading-relaxed">
             Luxury Makeup, Skin Care from the worlds most coveted brand
           </p>

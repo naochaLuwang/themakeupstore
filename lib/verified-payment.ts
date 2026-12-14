@@ -17,7 +17,13 @@ export function quoteFingerprint(quote: Awaited<ReturnType<typeof checkoutQuote>
     fulfillment: isPickup ? 'pickup' : 'delivery',
     shipping: isPickup ? 'pickup' : (input.shippingMethodId || ''), pincode: isPickup ? '795005' : input.pincode,
     promo: input.promoCode?.toUpperCase() || null, gift: input.giftCardCode?.toUpperCase() || null,
-    discounts: [quote.promoDiscount, quote.bxgyDiscount, quote.giftCardDiscount, quote.coinDiscount],
+    discounts: [
+      quote.promoDiscount,
+      quote.bxgyDiscount,
+      quote.giftCardDiscount,
+      quote.coinDiscount,
+      ...(quote.walletDiscount ? [quote.walletDiscount] : []),
+    ],
     total: quote.total,
   })).digest('hex')
 }
@@ -34,7 +40,7 @@ export function verifyPaymentSignature(orderId: string, paymentId: string, signa
 }
 export async function verifyCapturedPayment(input: {
   orderId: string; paymentId: string; signature: string; userId: string
-  amountPaise: number; purpose: 'checkout' | 'gift_card'; fingerprint: string
+  amountPaise: number; purpose: 'checkout' | 'gift_card' | 'wallet_topup'; fingerprint: string
 }) {
   verifyPaymentSignature(input.orderId, input.paymentId, input.signature)
   const client = paymentClient()

@@ -91,7 +91,8 @@ export async function placeOrder(
         shipping_method_id?: string | null;
         order_type?: 'delivery' | 'pickup';
         quoteFingerprint?: string;
-        isNativeApp?: boolean
+        isNativeApp?: boolean;
+        walletAmount?: number
     },
     promoDetails?: { code: string; discount: number; id?: string },
     bxgyDetails?: { discount: number; appliedRuleIds?: string[]; freeItems?: { variantId: string; productId: string; ruleId?: string; quantity: number }[] },
@@ -113,10 +114,12 @@ export async function placeOrder(
     void bxgyDetails
     void giftDetails
     const isPickup = shippingDetails.order_type === 'pickup'
+    const walletRequested = Number(shippingDetails.walletAmount || 0)
     const requestHash = requestFingerprint({
         address: formData, items: cartItems.map(i => ({ variantId: i.variantId, quantity: i.quantity, gift: !!i.is_gift, bxgy: !!i.is_bxgy_free })),
         shipping: isPickup ? 'pickup' : shippingDetails.shipping_method_id, promo: promoDetails?.code || null,
         giftCard: giftCardDetails?.code || null, coins: coinRedemption?.amount || 0,
+        ...(walletRequested > 0 ? { wallet: walletRequested } : {}),
         payment: paymentDetails?.payment_id || null, quote: shippingDetails.quoteFingerprint || null,
     })
     try {
@@ -133,7 +136,9 @@ export async function placeOrder(
             fulfillmentType: (isPickup ? 'pickup' : 'delivery') as 'delivery' | 'pickup',
             shippingMethodId: isPickup ? '' : (shippingDetails.shipping_method_id || ''),
             pincode: isPickup ? '795005' : String(formData.pincode || ''),
-            promoCode: promoDetails?.code, giftCardCode: giftCardDetails?.code, coinAmount: coinRedemption?.amount,
+            promoCode: promoDetails?.code, giftCardCode: giftCardDetails?.code,
+            ...(walletRequested > 0 ? { walletAmount: walletRequested } : {}),
+            coinAmount: coinRedemption?.amount,
             isNativeApp: Boolean(shippingDetails.isNativeApp),
         }
         const quote = await checkoutQuote(supabase, user.id, cartItems, pricingInput)
@@ -159,6 +164,9 @@ export async function placeOrder(
                 purpose: 'checkout', fingerprint: quoteFingerprint(quote, pricingInput) })
             paymentMethod = 'razorpay'
             paymentStatus = 'paid'
+        } else if (quote.total === 0 && (Number(quote.walletDiscount || 0) > 0 || Number(quote.giftCardDiscount || 0) > 0 || Number(quote.coinDiscount || 0) > 0)) {
+            paymentMethod = 'wallet'
+            paymentStatus = 'paid'
         } else if (
             isCodDisabledByMrp({
                 mrpTotal: quoteMrpTotal,
@@ -180,6 +188,7 @@ export async function placeOrder(
                     : { ...formData, delivery_label: quote.deliveryTimeLabel || quote.shippingLabel },
                 promo_code: pricingInput.promoCode || null, promo_discount_amount: quote.promoDiscount,
                 bxgy_discount_amount: quote.bxgyDiscount, gift_card_discount: quote.giftCardDiscount, coin_discount_amount: quote.coinDiscount,
+                ...(Number(quote.walletDiscount || 0) > 0 ? { wallet_discount_amount: Number(quote.walletDiscount) } : {}),
                 offer_snapshot:{version:2,qualifying_subtotal:quote.qualifyingSubtotal,discounts:quote.discounts,gifts:quote.freeItems,bxgy_allocations:quote.bxgyAllocations,
                     coupon_discount:quote.promoDiscount,merchandise_subtotal:quote.subtotal,fingerprint,
                     pricing_context: quote.previewCatalog ? {
@@ -210,6 +219,7 @@ export async function placeOrder(
         }
         revalidatePath('/admin/orders')
         revalidatePath('/profile')
+        revalidatePath('/wallet')
         return { success: true, orderId }
     } catch (error) {
         console.error('ORDER_PLACEMENT_ERROR:', error)
@@ -336,7 +346,7 @@ export async function getPendingOrderRefund(orderId:string) {
 }
 
 export async function processPartialRefund(
-    orderId:string,items:{itemId:string;quantity:number}[],reason:string,refundMethod:'razorpay'|'gpay',transactionId?:string,requestKey?:string
+    orderId:string,items:{itemId:string;quantity:number}[],reason:string,refundMethod:'razorpay'|'gpay'|'wallet',transactionId?:string,requestKey?:string
 ) {
     const {supabase,user}=await requireAdmin()
     try {
@@ -353,11 +363,13 @@ export async function processPartialRefund(
             if(refundMethod==='razorpay'){
                 if(!reserved.payment_id)throw new Error('No Razorpay payment is attached to this order')
                 confirmation=await refundPaymentOnce(reserved.payment_id,amount,reserved.id)
+            }else if(refundMethod==='wallet'){
+                confirmation=`WALLET-${reserved.id}`
             }else if(!confirmation)throw new Error('Enter the GPay transaction ID')
         }
         const {error}=await withRestockNotifications(supabase,orderId,()=>supabase.rpc('finish_promotion_refund',{p_request_id:reserved.id,p_transaction_id:confirmation}))
         if(error)throw new Error(error.message)
-        revalidatePath('/admin/orders');revalidatePath(`/admin/orders/${orderId}`);revalidatePath(`/profile/orders/${orderId}`)
+        revalidatePath('/admin/orders');revalidatePath(`/admin/orders/${orderId}`);revalidatePath(`/profile/orders/${orderId}`);revalidatePath('/wallet')
         return {success:true,amount}
     }catch(error){
         console.error('ORDER_REFUND_ERROR:',error)

@@ -70,7 +70,7 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
   const [searching, setSearching] = useState(false)
   const [searchError, setSearchError] = useState('')
   const [settling, setSettling] = useState(false)
-  const [method, setMethod] = useState<'cash' | 'upi' | 'bank' | 'razorpay'>('upi')
+  const [method, setMethod] = useState<'cash' | 'upi' | 'bank' | 'razorpay' | 'wallet'>('upi')
   const [amount, setAmount] = useState('')
   const [reference, setReference] = useState('')
   const [settlementReason, setSettlementReason] = useState('')
@@ -820,7 +820,7 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
             {pending
               ? 'An earlier settlement is awaiting confirmation. Retry it to finish without creating another transaction.'
               : kind === 'refund'
-              ? 'Issue a refund to the original Razorpay payment, or record money already returned by another method.'
+              ? 'Issue an instant M Wallet credit, refund the original Razorpay payment, or record money already returned by another method.'
               : 'Record an actual payment received from the customer. This does not charge a card or create a payment link.'}
           </p>
           {dirty && (
@@ -853,6 +853,9 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
                   <option value="upi">UPI</option>
                   <option value="cash">Cash</option>
                   <option value="bank">Bank transfer</option>
+                  {kind === 'refund' && order.user_id && (
+                    <option value="wallet">M Wallet (Instant)</option>
+                  )}
                   {kind === 'refund' && order.razorpay_payment_id && (
                     <option value="razorpay">Original Razorpay payment</option>
                   )}
@@ -882,8 +885,8 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
                   id="settlement-reference"
                   value={reference}
                   onChange={(e) => setReference(e.target.value)}
-                  disabled={busy || dirty || method === 'razorpay'}
-                  placeholder={method === 'razorpay' ? 'Recorded automatically' : 'Required'}
+                  disabled={busy || dirty || method === 'razorpay' || method === 'wallet'}
+                  placeholder={method === 'razorpay' || method === 'wallet' ? 'Recorded automatically' : 'Required'}
                   maxLength={200}
                   className="mt-2 h-10"
                 />
@@ -913,7 +916,8 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
                 (settlementReason.trim().length < 3 ||
                   Number(amount || due) <= 0 ||
                   Number(amount || due) > due ||
-                  (method !== 'razorpay' && reference.trim().length < 3)))
+                  (kind === 'payment' && (method === 'razorpay' || method === 'wallet')) ||
+                  (method !== 'razorpay' && method !== 'wallet' && reference.trim().length < 3)))
             }
             onClick={() => setSettlementOpen(true)}
           >
@@ -921,6 +925,8 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
               ? 'Confirming…'
               : pending
               ? 'Retry pending settlement'
+              : method === 'wallet' && kind === 'refund'
+              ? 'Review M Wallet refund'
               : method === 'razorpay' && kind === 'refund'
               ? 'Review Razorpay refund'
               : kind === 'refund'
@@ -1094,12 +1100,16 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {(pending?.method || method) === 'razorpay'
+              {(pending?.method || method) === 'wallet'
+                ? 'Credit refund to M Wallet?'
+                : (pending?.method || method) === 'razorpay'
                 ? 'Issue Razorpay refund?'
                 : 'Confirm recorded transaction'}
             </DialogTitle>
             <DialogDescription>
-              {(pending?.method || method) === 'razorpay'
+              {(pending?.method || method) === 'wallet'
+                ? "This immediately credits M Cash (₹) to the customer's M Wallet."
+                : (pending?.method || method) === 'razorpay'
                 ? 'This sends an actual refund to the original payment method.'
                 : 'Confirm that this money has already been received or returned. Recording it updates the outstanding balance.'}
             </DialogDescription>
@@ -1114,6 +1124,8 @@ export function OrderEditor({ initialContext }: { initialContext: OrderEditConte
             <Button disabled={settling} onClick={() => void settle()} className="bg-slate-900">
               {settling
                 ? 'Confirming…'
+                : (pending?.method || method) === 'wallet'
+                ? 'Credit M Wallet'
                 : (pending?.method || method) === 'razorpay'
                 ? 'Issue refund'
                 : 'Confirm transaction'}

@@ -8,6 +8,8 @@ import { rateLimit } from "@/lib/rate-limit"
 import { randomBytes, randomUUID } from "node:crypto"
 import { paymentClient, verifyCapturedPayment } from "@/lib/verified-payment"
 import { uuidPattern } from "@/lib/checkout-pricing"
+import { sendGiftCardEmail } from "@/lib/resend"
+import { SITE_URL } from "@/lib/site-agent-metadata"
 
 const giftCardLimiter = rateLimit("gift-card", { windowMs: 60_000, max: 10 })
 
@@ -55,7 +57,7 @@ export async function completeGiftCardPurchase(input: { purchaseId: string; paym
     if (purchase.gift_card_id && purchase.provider_payment_id === input.paymentId) {
       const { data: card, error: cardError } = await db.from('gift_cards').select('id,code').eq('id', purchase.gift_card_id).single()
       if (cardError || !card) throw new Error('Gift card not found')
-      return { success: true as const, giftCard: card as { id: string; code: string } }
+      return { success: true as const, giftCard: card as { id: string; code: string }, emailSent: false }
     }
     await verifyCapturedPayment({ orderId: purchase.provider_order_id, paymentId: input.paymentId, signature: input.signature,
       userId: user.id, amountPaise: Number(purchase.amount) * 100, purpose: 'gift_card', fingerprint: purchase.id })
@@ -63,8 +65,28 @@ export async function completeGiftCardPurchase(input: { purchaseId: string; paym
       p_purchase_id: purchase.id, p_user_id: user.id, p_payment_id: input.paymentId, p_code: generateCode(),
     })
     if (activateError || !data?.code) throw new Error(activateError?.message || 'Gift card activation failed')
+
+    let emailSent = false
+    if (purchase.recipient_email) {
+      const senderName = typeof user.user_metadata?.full_name === 'string'
+        ? user.user_metadata.full_name
+        : typeof user.user_metadata?.name === 'string'
+          ? user.user_metadata.name
+          : null
+      const emailResult = await sendGiftCardEmail({
+        email: purchase.recipient_email,
+        recipientName: purchase.recipient_name,
+        senderName,
+        amount: Number(purchase.amount),
+        code: data.code,
+        message: purchase.message,
+        redeemUrl: `${SITE_URL}/checkout`,
+      }).catch(() => ({ success: false as const }))
+      emailSent = Boolean(emailResult.success)
+    }
+
     revalidatePath('/profile')
-    return { success: true as const, giftCard: data as { id: string; code: string } }
+    return { success: true as const, giftCard: data as { id: string; code: string }, emailSent }
   } catch (error) {
     console.error('Gift card payment confirmation failed:', error)
     return { success: false as const, message: error instanceof Error ? error.message : 'Could not confirm payment. Please retry confirmation; do not pay again.' }
@@ -245,8 +267,9 @@ export async function createGiftCard(formData: FormData) {
 
   if (!amount || amount < 100) return { success: false, message: "Minimum ₹100" }
 
+  const code = generateCode()
   const { error } = await supabase.from("gift_cards").insert({
-    code: generateCode(),
+    code,
     original_balance: amount,
     remaining_balance: amount,
     recipient_email: recipientEmail || null,
@@ -257,6 +280,15 @@ export async function createGiftCard(formData: FormData) {
   })
 
   if (error) return { success: false, message: error.message }
+  if (recipientEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipientEmail.trim())) {
+    await sendGiftCardEmail({
+      email: recipientEmail.trim(),
+      recipientName: recipientName || null,
+      amount,
+      code,
+      redeemUrl: `${SITE_URL}/checkout`,
+    }).catch(() => {})
+  }
   revalidatePath("/admin/gift-cards")
   return { success: true }
 }

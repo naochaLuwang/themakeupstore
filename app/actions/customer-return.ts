@@ -19,6 +19,7 @@ export async function submitReturnRequest(formData: FormData) {
     const reason = ((formData.get("reason") as string) || "").trim()
     const requestType = formData.get("request_type") === "exchange" ? "exchange" : "return"
     const returnMethod = formData.get("return_method") === "store" ? "store" : "pickup"
+    const preferredRefundMethod = requestType === "return" && formData.get("preferred_refund_method") === "wallet" ? "wallet" : "original"
     const exchangeVariantId = (formData.get("exchange_variant_id") as string) || null
     const imageFiles = (formData.getAll("images") as File[]).filter(f => f.size > 0)
 
@@ -97,6 +98,7 @@ export async function submitReturnRequest(formData: FormData) {
             product_variant_id: orderItem.product_variant_id,
             request_type: requestType,
             return_method: returnMethod,
+            preferred_refund_method: preferredRefundMethod,
             exchange_variant_id: requestType === "exchange" ? exchangeVariantId : null,
             reason,
             images: imageUrls,

@@ -11,11 +11,12 @@ import { placeOrder } from "@/app/actions/orders"
 import { validatePromoCode } from "@/app/actions/promo"
 import { validateGiftCard } from "@/app/actions/gift-cards"
 import { getAvailableBalance } from "@/app/actions/loyalty"
+import { getAvailableWalletBalance } from "@/app/actions/wallet"
 import { deleteSavedAddress } from "@/app/actions/addresses"
 import { useRouter } from "next/navigation"
 import {
     Plus, Loader2, Check, ChevronRight,
-    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2, ExternalLink, Lock,
+    MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2, ExternalLink, Lock, Wallet,
 } from "lucide-react"
 import { checkPromoEligibility } from "@/lib/promo-helper"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -36,14 +37,17 @@ import { formatEstimatedDeliveryDate } from "@/lib/pincode-delivery"
 import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { Capacitor } from "@capacitor/core"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo, isPersonalWelcomePromo } from "@/lib/app-coupon"
+import type { AvailableGiftCard } from "@/lib/gift-cards-server"
 
 interface CheckoutClientProps {
     profile: any
     initialAddresses: any[]
     allPromos?: any[]
+    availableGiftCards?: AvailableGiftCard[]
+    initialWalletBalance?: number
 }
 
-export default function CheckoutClient({ profile, initialAddresses, allPromos = [] }: CheckoutClientProps) {
+export default function CheckoutClient({ profile, initialAddresses, allPromos = [], availableGiftCards = [], initialWalletBalance = 0 }: CheckoutClientProps) {
     const { checking: checkingOffers, error: offerError, refresh: refreshOffers } = usePromotions()
     const supabase = useMemo(() => createClient(), [])
     const router = useRouter()
@@ -102,6 +106,10 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const [useCoins, setUseCoins] = useState(false)
     const [showCoinInfo, setShowCoinInfo] = useState(false)
     const [loadingCoins, setLoadingCoins] = useState(false)
+    const [walletBalance, setWalletBalance] = useState(initialWalletBalance)
+    const [useWallet, setUseWallet] = useState(false)
+    const [walletAmountInput, setWalletAmountInput] = useState<string | null>(null)
+    const [loadingWallet, setLoadingWallet] = useState(false)
     const [checkoutNotice, setCheckoutNotice] = useState<{ type: "error" | "info" | "success"; text: string } | null>(null)
     const [promoNotice, setPromoNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [pendingPaidOrder, setPendingPaidOrder] = useState<{ userId: string; args: Parameters<typeof placeOrder> } | null>(null)
@@ -220,8 +228,24 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
     const giftItems = mounted ? getGiftItems() : []
     const total = mounted ? getFinalTotal() : 0
     const giftCardDiscount = giftCard ? Math.min(Number(giftCard.remaining_balance), total) : 0
-    const coinDiscount = useCoins && coinBalance > 0 ? Math.min(coinBalance, Math.floor(Math.max(0, total - giftCardDiscount))) : 0
-    const adjustedTotal = Math.max(0, roundMoney(total - giftCardDiscount - coinDiscount))
+    const maxUsableWallet = walletBalance > 0 ? roundMoney(Math.min(walletBalance, Math.max(0, total - giftCardDiscount))) : 0
+    const parsedWalletInput = walletAmountInput === null ? null : Number(walletAmountInput)
+    const desiredWalletAmount =
+        parsedWalletInput === null
+            ? maxUsableWallet
+            : Number.isFinite(parsedWalletInput) && parsedWalletInput >= 0
+            ? roundMoney(parsedWalletInput)
+            : 0
+    const walletDiscount = useWallet && maxUsableWallet > 0 ? roundMoney(Math.min(desiredWalletAmount, maxUsableWallet)) : 0
+    const remainingWalletAfterOrder = roundMoney(Math.max(0, walletBalance - walletDiscount))
+    const walletQuickChips = useMemo(() => {
+        const candidates = [100, 250, 500, 1000, 2000].filter((amt) => amt < maxUsableWallet)
+        if (candidates.length > 0) return candidates.slice(0, 3)
+        const half = Math.floor(maxUsableWallet / 2)
+        return half >= 1 ? [half] : []
+    }, [maxUsableWallet])
+    const coinDiscount = useCoins && coinBalance > 0 ? Math.min(coinBalance, Math.floor(Math.max(0, total - giftCardDiscount - walletDiscount))) : 0
+    const adjustedTotal = Math.max(0, roundMoney(total - giftCardDiscount - walletDiscount - coinDiscount))
     const cartMrpTotal = useMemo(
         () =>
             roundMoney(
@@ -355,19 +379,23 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         setPromoNotice(null)
     }
 
-    const handleApplyGiftCard = async () => {
-        if (loading) return
-        if (!giftCardCode.trim()) return
+    const applyGiftCardByCode = async (rawCode: string, clearInput = false) => {
+        const trimmed = rawCode.trim()
+        if (loading || !trimmed) return
         setApplyingGiftCard(true)
         setGiftCardError("")
-        const res = await validateGiftCard(giftCardCode.trim())
+        const res = await validateGiftCard(trimmed)
         if (res.success) {
             setGiftCard(res.giftCard)
-            setGiftCardCode("")
+            if (clearInput) setGiftCardCode("")
         } else {
             setGiftCardError(res.message || "Invalid gift card")
         }
         setApplyingGiftCard(false)
+    }
+
+    const handleApplyGiftCard = async () => {
+        await applyGiftCardByCode(giftCardCode, true)
     }
 
     const handleRemoveGiftCard = () => {
@@ -395,6 +423,31 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
         setLoadingCoins(false)
     }
 
+    const handleToggleWallet = async () => {
+        if (stockControlLocked) return
+        if (useWallet) {
+            setUseWallet(false)
+            return
+        }
+        setLoadingWallet(true)
+        try {
+            if (profile?.id) {
+                const liveBalance = await getAvailableWalletBalance(profile.id)
+                setWalletBalance(liveBalance)
+                if (liveBalance <= 0) {
+                    setCheckoutNotice({ type: "info", text: "No M Wallet balance available" })
+                    return
+                }
+                setWalletAmountInput(null)
+                setUseWallet(true)
+            }
+        } catch {
+            setCheckoutNotice({ type: "error", text: "Could not verify M Wallet balance" })
+        } finally {
+            setLoadingWallet(false)
+        }
+    }
+
     const checkCurrentCheckout = async () => {
         const inputKey = paidCartKey(items)
         const quoteRevision = useCart.getState().offerQuoteRevision
@@ -404,7 +457,10 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
             fulfillmentType,
             shippingMethodId: isPickup ? "" : selectedShippingId!,
             pincode: isPickup ? "795005" : String(selectedAddress.pincode),
-            promoCode: appliedPromo?.code, giftCardCode: giftCard?.code, coinAmount: coinDiscount,
+            promoCode: appliedPromo?.code,
+            giftCardCode: giftCard?.code,
+            ...(walletDiscount > 0 ? { walletAmount: walletDiscount } : {}),
+            coinAmount: coinDiscount,
             isNativeApp,
         })
         if (paidCartKey(useCart.getState().items) !== inputKey) throw new Error('Your basket changed. Please review it before placing your order.')
@@ -504,6 +560,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     order_type: fulfillmentType,
                     quoteFingerprint: checked.fingerprint,
                     isNativeApp,
+                    ...(Number(quote.walletDiscount || 0) > 0 ? { walletAmount: Number(quote.walletDiscount) } : {}),
                 },
                 appliedPromo ? { code: appliedPromo.code, discount: quote.promoDiscount } : undefined,
                 undefined, undefined,
@@ -566,6 +623,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                         bxgyDiscount,
                         giftCardCode: giftCard?.code || null,
                         giftCardDiscount,
+                        walletDiscount: Number(quote.walletDiscount || 0),
                         coinDiscount,
                         isNativeApp,
                     }),
@@ -1073,12 +1131,18 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
 
                     {/* Gift Card + Reward Coupon collapsibles */}
                     <div className="space-y-2 mt-2">
-                        <details className="group bg-white border border-gray-200 rounded-xl overflow-hidden">
+                        <details open={availableGiftCards.length > 0 || undefined} className="group bg-white border border-gray-200 rounded-xl overflow-hidden">
                             <summary className="flex items-center gap-2 px-4 py-3 cursor-pointer list-none text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors">
                                 <ChevronRight className="w-4 h-4 text-gray-400 transition-transform group-open:rotate-90" />
                                 <Gift className="w-4 h-4 text-gray-500" />
                                 Gift Card
-                                {giftCard && <span className="text-[10px] font-bold text-blue-600 ml-auto">Applied</span>}
+                                {giftCard ? (
+                                    <span className="text-[10px] font-bold text-blue-600 ml-auto">Applied</span>
+                                ) : availableGiftCards.length > 0 ? (
+                                    <span className="ml-auto rounded-full bg-pink-50 px-2 py-0.5 text-[10px] font-bold text-[#fc2779]">
+                                        {availableGiftCards.length} available
+                                    </span>
+                                ) : null}
                             </summary>
                             <div className="px-4 pb-4">
                                 {giftCard ? (
@@ -1095,31 +1159,172 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                         </button>
                                     </div>
                                 ) : (
-                                    <div className="bg-white border border-gray-200 rounded-xl p-3 mt-2">
-                                        <div className="flex items-center gap-2">
-                                            <input
-                                                type="text"
-                                                aria-label="Gift card code"
-                                                placeholder="Enter gift card code"
-                                                value={giftCardCode}
-                                                onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
-                                                className="flex-1 h-10 px-3 rounded-lg border border-gray-200 text-sm font-medium text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] transition-colors placeholder:text-gray-400"
-                                            />
-                                            <button
-                                                onClick={handleApplyGiftCard}
-                                                disabled={applyingGiftCard || !giftCardCode.trim()}
-                                                className="h-10 px-4 bg-pink-600 text-white text-xs font-bold rounded-lg disabled:opacity-40 hover:bg-pink-700 transition-colors shrink-0"
-                                            >
-                                                {applyingGiftCard ? <Loader2 className="w-4 h-4 animate-spin" /> : "Apply"}
-                                            </button>
-                                        </div>
-                                        {giftCardError && (
-                                            <p className="text-[11px] font-medium text-red-500 mt-2">{giftCardError}</p>
+                                    <div className="space-y-2.5 mt-2">
+                                        {availableGiftCards.length > 0 && (
+                                            <div data-available-gift-cards className="space-y-1.5">
+                                                <p className="text-[11px] font-semibold text-gray-500">Available on your account</p>
+                                                <div className="space-y-1.5">
+                                                    {availableGiftCards.map((card) => (
+                                                        <div
+                                                            key={card.id}
+                                                            className="flex items-center justify-between gap-2 rounded-xl border border-pink-100 bg-pink-50/40 px-3 py-2"
+                                                        >
+                                                            <div className="min-w-0">
+                                                                <p className="truncate font-mono text-xs font-bold text-gray-900">
+                                                                    {card.code}
+                                                                </p>
+                                                                <p className="text-[11px] font-semibold text-[#fc2779]">
+                                                                    Balance: {currency(Number(card.remaining_balance))}
+                                                                </p>
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                aria-label={`Use gift card ${card.code}`}
+                                                                disabled={applyingGiftCard}
+                                                                onClick={() => void applyGiftCardByCode(card.code)}
+                                                                className="h-8 shrink-0 rounded-lg bg-[#fc2779] px-3 text-xs font-bold text-white hover:bg-[#e01567] disabled:opacity-40 transition-colors"
+                                                            >
+                                                                {applyingGiftCard ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Use"}
+                                                            </button>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
                                         )}
+                                        <div className="bg-white border border-gray-200 rounded-xl p-3">
+                                            <div className="flex items-center gap-2">
+                                                <input
+                                                    type="text"
+                                                    aria-label="Gift card code"
+                                                    placeholder="Enter gift card code"
+                                                    value={giftCardCode}
+                                                    onChange={(e) => setGiftCardCode(e.target.value.toUpperCase())}
+                                                    className="flex-1 h-10 px-3 rounded-lg border border-gray-200 text-sm font-medium text-gray-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] transition-colors placeholder:text-gray-400"
+                                                />
+                                                <button
+                                                    onClick={handleApplyGiftCard}
+                                                    disabled={applyingGiftCard || !giftCardCode.trim()}
+                                                    className="h-10 px-4 bg-pink-600 text-white text-xs font-bold rounded-lg disabled:opacity-40 hover:bg-pink-700 transition-colors shrink-0"
+                                                >
+                                                    {applyingGiftCard ? <Loader2 className="w-4 h-4 animate-spin" /> : "Apply"}
+                                                </button>
+                                            </div>
+                                            {giftCardError && (
+                                                <p className="text-[11px] font-medium text-red-500 mt-2">{giftCardError}</p>
+                                            )}
+                                        </div>
                                     </div>
                                 )}
                             </div>
                         </details>
+
+                        {walletBalance > 0 && (
+                            <div data-checkout-wallet-toggle className="bg-white border border-gray-200 rounded-xl overflow-hidden">
+                                <div className="flex items-center justify-between px-4 py-3">
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                        <Wallet className="w-4 h-4 text-[#fc2779] shrink-0" />
+                                        <span className="text-sm font-semibold text-gray-900">Use M Wallet</span>
+                                        <span className="text-xs font-bold text-[#fc2779] bg-pink-50 px-2 py-0.5 rounded-full">
+                                            {currency(walletBalance)}
+                                        </span>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        aria-label="Toggle M Wallet payment"
+                                        aria-pressed={useWallet}
+                                        onClick={handleToggleWallet}
+                                        disabled={loadingWallet || stockControlLocked}
+                                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${useWallet ? "bg-[#fc2779]" : "bg-gray-200"}`}
+                                    >
+                                        <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${useWallet ? "translate-x-6" : "translate-x-1"}`} />
+                                    </button>
+                                </div>
+
+                                {useWallet && maxUsableWallet > 0 && (
+                                    <div className="border-t border-gray-100 bg-[#FCFBF9] px-4 py-3 space-y-2.5">
+                                        <div className="flex items-center gap-2">
+                                            <label htmlFor="checkout-wallet-amount" className="text-xs font-medium text-gray-600 shrink-0">
+                                                Amount to use
+                                            </label>
+                                            <div className="relative flex-1 min-w-0">
+                                                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs font-bold text-gray-400">
+                                                    ₹
+                                                </span>
+                                                <input
+                                                    id="checkout-wallet-amount"
+                                                    aria-label="M Wallet amount to use"
+                                                    type="number"
+                                                    inputMode="decimal"
+                                                    min={0}
+                                                    max={maxUsableWallet}
+                                                    step="0.01"
+                                                    disabled={stockControlLocked}
+                                                    value={walletAmountInput === null ? String(walletDiscount) : walletAmountInput}
+                                                    onChange={(e) => {
+                                                        const raw = e.target.value
+                                                        if (raw === "") {
+                                                            setWalletAmountInput("")
+                                                            return
+                                                        }
+                                                        const parsed = Number(raw)
+                                                        if (!Number.isFinite(parsed) || parsed < 0) return
+                                                        setWalletAmountInput(parsed > maxUsableWallet ? String(maxUsableWallet) : raw)
+                                                    }}
+                                                    onBlur={() => {
+                                                        if (walletAmountInput === "" || walletDiscount === maxUsableWallet) {
+                                                            if (walletDiscount === maxUsableWallet) setWalletAmountInput(null)
+                                                            return
+                                                        }
+                                                        setWalletAmountInput(String(walletDiscount))
+                                                    }}
+                                                    className="h-9 w-full rounded-lg border border-gray-200 bg-white pl-6 pr-2.5 text-sm font-bold tabular-nums text-gray-900 outline-none focus:border-[#fc2779]"
+                                                />
+                                            </div>
+                                            <button
+                                                type="button"
+                                                disabled={stockControlLocked || walletDiscount === maxUsableWallet}
+                                                onClick={() => setWalletAmountInput(null)}
+                                                className="h-9 shrink-0 rounded-lg border border-pink-200 bg-pink-50 px-2.5 text-xs font-bold text-[#fc2779] hover:bg-pink-100 disabled:opacity-50"
+                                            >
+                                                Max
+                                            </button>
+                                        </div>
+
+                                        {walletQuickChips.length > 0 && (
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                {walletQuickChips.map((chip) => {
+                                                    const active = walletDiscount === chip
+                                                    return (
+                                                        <button
+                                                            key={chip}
+                                                            type="button"
+                                                            disabled={stockControlLocked}
+                                                            onClick={() => setWalletAmountInput(String(chip))}
+                                                            className={`rounded-full border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                                                                active
+                                                                    ? "border-[#fc2779] bg-[#fc2779] text-white"
+                                                                    : "border-gray-200 bg-white text-gray-700 hover:border-gray-300"
+                                                            }`}
+                                                        >
+                                                            ₹{chip.toLocaleString("en-IN")}
+                                                        </button>
+                                                    )
+                                                })}
+                                            </div>
+                                        )}
+
+                                        <p className="text-[11px] font-medium text-gray-500">
+                                            Using{" "}
+                                            <span className="font-bold text-gray-800">
+                                                ₹{walletDiscount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                                            </span>
+                                            {" · "}
+                                            ₹{remainingWalletAfterOrder.toLocaleString("en-IN", { maximumFractionDigits: 2 })} stays in M Wallet
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        )}
 
                         {coinBalance > 0 && (
                             <div className="flex items-center justify-between px-4 py-3 bg-white border border-gray-200 rounded-xl">
@@ -1262,6 +1467,15 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                         </div>
                                     </>
                                 )}
+                                {walletDiscount > 0 && (
+                                    <>
+                                        <div className="h-px bg-gray-50 mx-5" />
+                                        <div className="px-5 py-2 flex justify-between bg-pink-50/50">
+                                            <span className="text-sm font-medium text-[#fc2779]">M Wallet</span>
+                                            <span className="text-sm font-bold text-[#fc2779]">−₹{walletDiscount.toLocaleString("en-IN", { maximumFractionDigits: 2 })}</span>
+                                        </div>
+                                    </>
+                                )}
                                 {coinDiscount > 0 && (
                                     <>
                                         <div className="h-px bg-gray-50 mx-5" />
@@ -1312,7 +1526,7 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                     <p className="text-[10px] font-black tracking-wider text-gray-400 uppercase">Total</p>
                     <p className="text-xl font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>
                     <p className="text-[10px] text-gray-500">
-                        {fulfillmentType === "pickup" ? "Store Pickup" : "Delivery"} · {effectivePaymentMethod === "razorpay" && adjustedTotal > 0 ? "Online Pay" : fulfillmentType === "pickup" ? "Pay at Store" : "COD"}
+                        {fulfillmentType === "pickup" ? "Store Pickup" : "Delivery"} · {effectivePaymentMethod === "razorpay" && adjustedTotal > 0 ? "Online Pay" : adjustedTotal === 0 ? "Paid in Full" : fulfillmentType === "pickup" ? "Pay at Store" : "COD"}
                     </p>
                 </div>
                 <div className="flex-1">
@@ -1343,6 +1557,8 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                 <span>Checking availability</span>
                             ) : reviewRequired ? (
                                 <span>Review updated total</span>
+                            ) : adjustedTotal === 0 ? (
+                                <span>Place Order • Paid in Full</span>
                             ) : effectivePaymentMethod === "razorpay" && adjustedTotal > 0 ? (
                                 <span>Pay ₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                             ) : fulfillmentType === "pickup" ? (

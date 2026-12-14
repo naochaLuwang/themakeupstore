@@ -9,7 +9,7 @@ import { isAiChatEnabled, openBeautyAdvisor } from '@/components/store/beauty-ad
 
 const browse = [{ label: 'Home', href: '/' }, { label: 'Brands', href: '/brands' }, { label: 'Categories', href: '/categories' }, { label: 'Shop all products', href: '/shop' }, { label: 'Routine Builder', href: '/routine-builder' }, { label: 'New arrivals', href: '/new-arrivals' }, { label: 'Offers', href: '/offers' }]
 const account = [{ label: 'My account', href: '/profile' }, { label: 'My orders', href: '/profile/orders' }, { label: 'Wishlist', href: '/wishlist' }]
-const help = [{ label: 'Contact us', href: '/contact' }, { label: 'Returns', href: '/legal/return_policy' }, { label: 'Privacy', href: '/legal/privacy_policy' }, { label: 'Terms', href: '/legal/terms_and_conditions' }]
+const help = [{ label: 'About us', href: '/about-us' }, { label: 'Contact us', href: '/contact' }, { label: 'Returns', href: '/legal/return_policy' }, { label: 'Privacy', href: '/legal/privacy_policy' }, { label: 'Terms', href: '/legal/terms_and_conditions' }]
 export function StoreMenu() {
   const [openPath, setOpenPath] = useState<string | null>(null)
   const pathname = usePathname()

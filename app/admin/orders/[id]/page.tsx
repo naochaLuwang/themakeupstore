@@ -31,7 +31,7 @@ export default function OrderInvoicePage() {
     const [showRefundModal, setShowRefundModal] = useState(false)
     const [refundSelections, setRefundSelections] = useState<Record<string, number>>({})
     const [refundReason, setRefundReason] = useState("")
-    const [refundMethod, setRefundMethod] = useState<"razorpay" | "gpay">("razorpay")
+    const [refundMethod, setRefundMethod] = useState<"razorpay" | "gpay" | "wallet">("razorpay")
     const [refundTransactionId, setRefundTransactionId] = useState("")
     const [processingRefund, setProcessingRefund] = useState(false)
     const refundAttempt=useRef<{fingerprint:string;key:string}|null>(null)
@@ -730,8 +730,22 @@ export default function OrderInvoicePage() {
                                             : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"
                                     }`}
                                 ><Wallet className="w-4 h-4 inline mr-1 stroke-[1.5]" /> GPay</button>
+                                <button
+                                    onClick={() => setRefundMethod("wallet")}
+                                    className={`flex-1 h-10 rounded-xl border text-xs font-semibold tracking-normal transition-colors ${
+                                        refundMethod === "wallet"
+                                            ? "bg-pink-50 text-pink-700 border-pink-200"
+                                            : "bg-white text-slate-500 border-slate-200 hover:border-slate-300"
+                                    }`}
+                                ><Wallet className="w-4 h-4 inline mr-1 stroke-[1.5]" /> M Wallet</button>
                             </div>
                         </div>
+
+                        {refundMethod === "wallet" && (
+                            <p className="rounded-xl border border-pink-200 bg-pink-50/70 px-3 py-2 text-xs text-pink-800">
+                                Credits the refund instantly to the customer&apos;s M Wallet balance (M Cash `₹`) and restores item inventory.
+                            </p>
+                        )}
 
                         {refundMethod === "gpay" && (
                             <div className="space-y-1.5">

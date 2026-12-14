@@ -181,3 +181,46 @@ it('restores current stock and availability after an out-of-stock item is restoc
  expect(useCart.getState().offerError).toBe('')
  expect(useCart.getState().offerStatus).toBe('ready')
 })
+it('skips 30s background polling and duplicate remount calls when the cart is empty, while still honoring closer promo boundaries',async()=>{
+ useCart.getState().clearCart()
+ mocks.fetch.mockResolvedValue(response({success:true,previewCatalog:catalog()}))
+ await renderHook()
+ expect(mocks.fetch).toHaveBeenCalledTimes(1)
+
+ // Route remount + 2 minutes idle on an empty cart should NOT re-poll every 30s
+ cleanup()
+ await renderHook()
+ await settle(120_000)
+ expect(mocks.fetch).toHaveBeenCalledTimes(1)
+
+ // Adding an item triggers live verification right away
+ act(()=>useCart.getState().addItem(item))
+ mocks.fetch.mockResolvedValue(response(result()))
+ await settle(120)
+ expect(mocks.fetch).toHaveBeenCalledTimes(2)
+})
+it('refreshes an empty browsing cart at an upcoming flash-sale boundary within 5 minutes',async()=>{
+ useCart.getState().clearCart()
+ const upcoming=catalog()
+ upcoming.flashSales=[{id:'fs1',name:'Flash',product_id:null,category_id:null,brand:null,scope:'all',discount_type:'percentage',discount_value:10,label:'10% OFF',starts_at:new Date(Date.now()+12_000).toISOString(),ends_at:new Date(Date.now()+3_600_000).toISOString(),is_active:true}]
+ upcoming.expiresAt=Date.now()+12_000
+ mocks.fetch.mockResolvedValue(response({success:true,previewCatalog:upcoming}))
+ await renderHook()
+ expect(mocks.fetch).toHaveBeenCalledTimes(1)
+ await settle(12_000)
+ expect(mocks.fetch).toHaveBeenCalledTimes(2)
+})
+it('pauses background polling while the tab is hidden and refreshes immediately when visible again',async()=>{
+ const stateProp=Object.getOwnPropertyDescriptor(document,'visibilityState')
+ Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'hidden'})
+ await renderHook()
+ await settle(30_000)
+ expect(mocks.fetch).toHaveBeenCalledTimes(1)
+
+ Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'visible'})
+ act(()=>document.dispatchEvent(new Event('visibilitychange')))
+ await settle()
+ expect(mocks.fetch).toHaveBeenCalledTimes(2)
+ if(stateProp)Object.defineProperty(document,'visibilityState',stateProp)
+ else delete (document as unknown as Record<string,unknown>).visibilityState
+})
