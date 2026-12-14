@@ -16,6 +16,17 @@ import {
     Loader2, Eye, EyeOff, Gift, CheckCircle2
 } from "lucide-react"
 
+type CapacitorBridge = {
+    isNativePlatform?: () => boolean
+    getPlatform?: () => string
+    isPluginAvailable?: (name: string) => boolean
+}
+
+function getCapacitor(): CapacitorBridge | undefined {
+    if (typeof window === "undefined") return undefined
+    return (window as Window & { Capacitor?: CapacitorBridge }).Capacitor
+}
+
 export default function AuthPage() {
     const [mode, setMode] = useState<'login' | 'signup'>('login')
     const [referralCode, setReferralCode] = useState('')
@@ -39,9 +50,7 @@ export default function AuthPage() {
         setRedirectDest(target)
         setSocialStatus('Signed in! Opening store…')
 
-        const cap = (window as unknown as {
-            Capacitor?: { isNativePlatform?: () => boolean; isPluginAvailable?: (name: string) => boolean }
-        }).Capacitor
+        const cap = getCapacitor()
         try {
             if (cap?.isPluginAvailable?.('Haptics')) {
                 void import('@capacitor/haptics')
@@ -95,7 +104,8 @@ export default function AuthPage() {
                 document.cookie = `${PENDING_REFERRAL_COOKIE}=${encodeURIComponent(resolvedRef)}; Path=/; Max-Age=${60 * 60 * 24 * 7}; SameSite=Lax`
             } catch { /* ignore */ }
         }
-        setMounted(true); document.title = "Sign In | THE MAKEUP STORE WANGKHEI"
+        setMounted(true)
+        document.title = "Sign In | THE MAKEUP STORE WANGKHEI"
     }, [router])
 
     const persistReferralInput = useCallback((raw: string) => {
@@ -112,7 +122,7 @@ export default function AuthPage() {
     }, [])
 
     useEffect(() => {
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((event: any, session: any) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event: string, session: unknown) => {
             if (event === 'SIGNED_IN' && session) {
                 completeSignInRedirect()
             }
@@ -120,16 +130,13 @@ export default function AuthPage() {
         return () => subscription.unsubscribe()
     }, [supabase, completeSignInRedirect])
 
-    const isCapacitor = typeof window !== 'undefined' && (window as any).Capacitor?.isNativePlatform()
-    const capPlatform = typeof window !== 'undefined'
-        ? (window as unknown as { Capacitor?: { getPlatform?: () => string } }).Capacitor?.getPlatform?.()
-        : undefined
-
-const handleGoogleLogin = useCallback(async () => {
+    const handleGoogleLogin = useCallback(async () => {
         rememberReturnPath(pendingReturnPath(new URLSearchParams(window.location.search).get('next')))
-        if (isCapacitor) {
+        const cap = getCapacitor()
+        const isNative = Boolean(cap?.isNativePlatform?.())
+        if (isNative) {
             // Detect platform: use Google One Tap only on Android; use web OAuth on iOS
-            const isAndroid = (window as any).Capacitor?.getPlatform()?.toLowerCase() === 'android'
+            const isAndroid = cap?.getPlatform?.()?.toLowerCase() === 'android'
             if (isAndroid) {
                 try {
                     const { nativeGoogleSignIn } = await import('@/lib/capacitor-google-auth')
@@ -149,8 +156,8 @@ const handleGoogleLogin = useCallback(async () => {
                         return
                     }
                     completeSignInRedirect()
-                } catch (err: any) {
-                    toast.error(err?.message || 'Google sign-in failed')
+                } catch (err: unknown) {
+                    toast.error(err instanceof Error ? err.message : 'Google sign-in failed')
                 }
             } else {
                 const { signInIOSGoogle } = await import('@/lib/ios-auth')
@@ -168,14 +175,17 @@ const handleGoogleLogin = useCallback(async () => {
             })
             if (error) toast.error(error.message)
         }
-    }, [isCapacitor, supabase, completeSignInRedirect])
+    }, [supabase, completeSignInRedirect])
 
-const handleAppleLogin = useCallback(async () => {
+    const handleAppleLogin = useCallback(async () => {
         rememberReturnPath(pendingReturnPath(new URLSearchParams(window.location.search).get('next')))
+        const cap = getCapacitor()
+        const isNative = Boolean(cap?.isNativePlatform?.())
+        const capPlatform = cap?.getPlatform?.()?.toLowerCase()
         try {
-            if (isCapacitor) {
+            if (isNative) {
                 // Native Apple sign-in (iOS only) — Android has no native Apple login
-                if (capPlatform?.toLowerCase() !== 'ios') return
+                if (capPlatform !== 'ios') return
                 const { SignInWithApple } = await import('@capacitor-community/apple-sign-in')
                 const bytes = new Uint8Array(32)
                 crypto.getRandomValues(bytes)
@@ -227,7 +237,7 @@ const handleAppleLogin = useCallback(async () => {
             if (isAppleSignInCancelled(err)) return
             toast.error('Sign in with Apple failed. Please try again.')
         }
-    }, [isCapacitor, capPlatform, supabase])
+    }, [supabase])
 
     const handleAuth = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
@@ -256,20 +266,22 @@ const handleAppleLogin = useCallback(async () => {
                 const { error } = await supabase.auth.signInWithPassword({ email, password })
                 if (error) throw error
             }
-        } catch (error: any) {
-            toast.error(error.message)
+        } catch (error: unknown) {
+            toast.error(error instanceof Error ? error.message : 'Unable to complete request')
             setLoading(false)
         }
     }
 
-    if (!mounted) return null
+    const cap = mounted ? getCapacitor() : undefined
+    const isCapacitor = Boolean(cap?.isNativePlatform?.())
+    const capPlatform = cap?.getPlatform?.()?.toLowerCase()
 
     return (
-        <div className="min-h-[100dvh] w-full bg-white relative overflow-hidden">
+        <div className="min-h-[100dvh] w-full bg-white relative overflow-x-hidden">
             {/* SOFT PINK WASHES */}
             <div
                 aria-hidden
-                className="pointer-events-none absolute inset-0"
+                className="pointer-events-none absolute inset-0 overflow-hidden"
                 style={{
                     backgroundImage: [
                         "radial-gradient(1100px 700px at 90% -10%, rgba(252,39,121,0.09), transparent 60%)",
@@ -283,7 +295,7 @@ const handleAppleLogin = useCallback(async () => {
                 aria-hidden
                 animate={reduceMotion ? undefined : { y: [0, -10, 0] }}
                 transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-                className="pointer-events-none absolute inset-0 md:right-[60%] flex items-center justify-center"
+                className="pointer-events-none absolute inset-0 overflow-hidden md:right-[60%] flex items-center justify-center"
             >
                 <span
                     className="font-daciana text-[46vw] md:text-[26vw] xl:text-[360px] 2xl:text-[420px] leading-none select-none bg-clip-text text-transparent"
@@ -295,21 +307,21 @@ const handleAppleLogin = useCallback(async () => {
                 </span>
             </motion.div>
 
-            <div className="relative flex flex-col min-h-[100dvh] max-w-md mx-auto w-full md:max-w-none md:mx-0 md:grid md:grid-cols-[2fr_3fr]">
-                {/* BRAND HEADER — top on mobile, left panel on md+ */}
+            <div className="relative flex flex-col items-center min-h-[100dvh] max-w-md mx-auto w-full px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] md:items-stretch md:max-w-none md:mx-0 md:p-0 md:grid md:grid-cols-[2fr_3fr]">
+                {/* BRAND HEADER — top of centered mobile stack, left panel on md+ */}
                 <motion.div
                     initial={{ opacity: 0, y: 16 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-                    className="px-6 pt-16 pb-9 text-center flex flex-col items-center md:justify-center md:py-12 md:px-6 lg:px-10"
+                    className="mt-auto md:mt-0 w-full px-2 pb-4 text-center flex flex-col items-center md:justify-center md:py-10 md:px-6 lg:px-10"
                 >
-                    <div className="w-14 h-14 md:w-16 md:h-16 rounded-2xl bg-gradient-to-br from-[#fc2779] to-[#d91d64] shadow-lg shadow-pink-200 flex items-center justify-center mb-5 md:mb-6">
-                        <span className="font-daciana text-[26px] md:text-[30px] text-white leading-none pt-0.5">M</span>
+                    <div className="w-11 h-11 md:w-14 md:h-14 rounded-2xl bg-gradient-to-br from-[#fc2779] to-[#d91d64] shadow-lg shadow-pink-200 flex items-center justify-center mb-3 md:mb-4">
+                        <span className="font-daciana text-[22px] md:text-[26px] text-white leading-none pt-0.5">M</span>
                     </div>
-                    <h1 className="text-2xl md:text-[26px] lg:text-3xl xl:text-4xl font-daciana text-slate-950 tracking-tight leading-none md:leading-tight">
+                    <h1 className="text-xl md:text-2xl lg:text-3xl xl:text-4xl font-daciana text-slate-950 tracking-tight leading-none md:leading-tight">
                         THE MAKEUP STORE
                     </h1>
-                    <p className="text-[10px] font-black uppercase tracking-[0.45em] text-[#fc2779] mt-1.5">
+                    <p className="text-[10px] font-black uppercase tracking-[0.42em] text-[#fc2779] mt-1">
                         Wangkhei
                     </p>
                 </motion.div>
@@ -319,9 +331,9 @@ const handleAppleLogin = useCallback(async () => {
                     initial={{ opacity: 0, y: 24 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.6, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex-1 flex flex-col px-6 md:px-8 md:py-12 lg:px-10 md:justify-center"
+                    className="mb-auto md:mb-0 w-full flex flex-col items-center md:items-stretch md:px-8 md:py-8 lg:px-10 md:justify-center"
                 >
-                    <div className="relative bg-white rounded-[2rem] border border-pink-50/70 p-6 pb-8 shadow-[0_24px_80px_-24px_rgba(252,39,121,0.25)] md:max-w-[440px] md:w-full md:mx-auto md:p-8 overflow-hidden">
+                    <div className="relative w-full max-w-[400px] mx-auto bg-white rounded-[1.75rem] border border-pink-50/70 p-5 shadow-[0_24px_80px_-24px_rgba(252,39,121,0.25)] md:p-6 overflow-hidden">
                         {redirectDest && (
                             <div
                                 role="status"
@@ -348,14 +360,22 @@ const handleAppleLogin = useCallback(async () => {
                                 </Link>
                             </div>
                         )}
+
                         {/* MODE TOGGLE */}
-                        <div className="flex bg-slate-50/80 rounded-2xl p-1 mb-7 border border-slate-100">
+                        <div
+                            role="tablist"
+                            aria-label="Account access mode"
+                            className="flex bg-slate-50/80 rounded-2xl p-1 mb-4 border border-slate-100"
+                        >
                             {(['login', 'signup'] as const).map((m) => (
                                 <button
                                     key={m}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={mode === m}
                                     onClick={() => setMode(m)}
                                     disabled={loading}
-                                    className={`flex-1 py-2.5 text-[11px] font-black uppercase tracking-widest rounded-xl transition-all ${
+                                    className={`flex-1 py-2 text-[11px] font-black uppercase tracking-widest rounded-xl transition-all ${
                                         mode === m
                                             ? 'bg-[#fc2779] text-white shadow-sm shadow-pink-200'
                                             : 'text-slate-400 hover:text-slate-600'
@@ -366,55 +386,62 @@ const handleAppleLogin = useCallback(async () => {
                             ))}
                         </div>
 
-                        <form onSubmit={handleAuth} className="space-y-3">
+                        <form onSubmit={handleAuth} className="space-y-2.5">
                             {mode === 'signup' && (
                                 <motion.div
                                     initial={{ opacity: 0, height: 0 }}
                                     animate={{ opacity: 1, height: 'auto' }}
-                                    className="space-y-3"
+                                    className="space-y-2.5"
                                 >
                                     <div className="relative">
-                                        <User className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                                        <Input name="fullName" placeholder="Full name" className="h-12 pl-11 rounded-2xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all" required />
+                                        <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                                        <Input name="fullName" autoComplete="name" placeholder="Full name" className="h-11 pl-10 rounded-xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all" required />
                                     </div>
                                     <div className="relative">
-                                        <Phone className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                                        <Input name="phone" type="tel" placeholder="Phone number" className="h-12 pl-11 rounded-2xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all" required />
+                                        <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                                        <Input name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="Phone number" className="h-11 pl-10 rounded-xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all" required />
                                     </div>
                                     <div className="relative">
-                                        <Gift className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                                        <Gift className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                                         <Input
                                             name="referralCode"
+                                            autoComplete="off"
                                             value={referralCode}
                                             onChange={(e) => persistReferralInput(e.target.value)}
                                             placeholder="Referral code (optional)"
-                                            className="h-12 pl-11 rounded-2xl border-slate-200 bg-white text-[13px] font-medium uppercase placeholder:normal-case placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all"
+                                            className="h-11 pl-10 rounded-xl border-slate-200 bg-white text-[13px] font-medium uppercase placeholder:normal-case placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all"
                                         />
                                     </div>
                                 </motion.div>
                             )}
 
                             <div className="relative">
-                                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-                                <Input name="email" type="email" placeholder="Email address" className="h-12 pl-11 rounded-2xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all" required />
+                                <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                                <Input name="email" type="email" inputMode="email" autoComplete="email" placeholder="Email address" className="h-11 pl-10 rounded-xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all" required />
                             </div>
 
                             <div className="relative">
-                                <Lock className="absolute left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                                <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                                 <Input
                                     name="password"
                                     type={showPassword ? "text" : "password"}
+                                    autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                                     placeholder="Password"
-                                    className="h-12 pl-11 pr-11 rounded-2xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all"
+                                    className="h-11 pl-10 pr-10 rounded-xl border-slate-200 bg-white text-[13px] font-medium placeholder:text-slate-400 focus:border-[#fc2779] focus:ring-4 focus:ring-pink-100 transition-all"
                                     required
                                 />
-                                <button type="button" onClick={() => setShowPassword(!showPassword)} className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#fc2779] transition-colors">
+                                <button
+                                    type="button"
+                                    aria-label={showPassword ? "Hide password" : "Show password"}
+                                    onClick={() => setShowPassword(!showPassword)}
+                                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#fc2779] transition-colors"
+                                >
                                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                                 </button>
                             </div>
 
                             {mode === 'login' && (
-                                <div className="text-right -mt-1">
+                                <div className="text-right -mt-0.5">
                                     <Link href="/forgot-password" className="text-[11px] font-bold text-[#fc2779] hover:text-[#d91d64]">
                                         Forgot password?
                                     </Link>
@@ -424,7 +451,7 @@ const handleAppleLogin = useCallback(async () => {
                             <button
                                 type="submit"
                                 disabled={loading}
-                                className="w-full h-12 mt-2 rounded-2xl bg-[#fc2779] text-white hover:bg-[#d91d64] transition-all font-black uppercase tracking-widest text-[11px] flex items-center justify-center gap-2 shadow-lg shadow-pink-200/60 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="w-full h-11 mt-1 rounded-xl bg-[#fc2779] text-white hover:bg-[#d91d64] transition-all font-black uppercase tracking-widest text-[11px] flex items-center justify-center gap-2 shadow-lg shadow-pink-200/60 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
                             >
                                 {loading ? (
                                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -435,7 +462,7 @@ const handleAppleLogin = useCallback(async () => {
                         </form>
 
                         {/* DIVIDER */}
-                        <div className="flex items-center gap-4 my-7">
+                        <div className="flex items-center gap-3 my-4">
                             <div className="flex-1 h-px bg-slate-200" />
                             <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">or</span>
                             <div className="flex-1 h-px bg-slate-200" />
@@ -448,10 +475,10 @@ const handleAppleLogin = useCallback(async () => {
                                 onClick={() => runSocial('apple', handleAppleLogin)}
                                 disabled={loading || socialBusy !== null}
                                 aria-busy={socialBusy === 'apple'}
-                                className="w-full h-12 mb-3 rounded-2xl bg-black text-white hover:bg-slate-800 transition-all font-semibold text-[13px] flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
+                                className="w-full h-11 mb-2.5 rounded-xl bg-black text-white hover:bg-slate-800 transition-all font-semibold text-[13px] flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
                             >
-                                {socialBusy === 'apple' ? <Loader2 className="w-5 h-5 animate-spin" /> : (
-                                    <svg className="w-5 h-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                {socialBusy === 'apple' ? <Loader2 className="w-4 h-4 animate-spin" /> : (
+                                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                                         <path d="M17.05 20.28c-.98.95-2.05.88-3.08.4-1.09-.5-2.08-.48-3.24 0-1.44.62-2.2.44-3.06-.4C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.53 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z" />
                                     </svg>
                                 )}
@@ -463,10 +490,10 @@ const handleAppleLogin = useCallback(async () => {
                             onClick={() => runSocial('google', handleGoogleLogin)}
                             disabled={loading || socialBusy !== null}
                             aria-busy={socialBusy === 'google'}
-                            className="w-full h-12 rounded-2xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all font-semibold text-[13px] text-slate-700 flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
+                            className="w-full h-11 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 transition-all font-semibold text-[13px] text-slate-700 flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed"
                         >
-                            {socialBusy === 'google' ? <Loader2 className="w-5 h-5 animate-spin text-slate-500" /> : (
-                                <svg className="w-5 h-5" viewBox="0 0 24 24">
+                            {socialBusy === 'google' ? <Loader2 className="w-4 h-4 animate-spin text-slate-500" /> : (
+                                <svg className="w-4 h-4" viewBox="0 0 24 24">
                                     <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4" />
                                     <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853" />
                                     <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z" fill="#FBBC05" />
@@ -482,7 +509,7 @@ const handleAppleLogin = useCallback(async () => {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         transition={{ duration: 0.6, delay: 0.3 }}
-                        className="mt-auto md:mt-0 py-8 text-center text-[9px] font-bold text-slate-300 uppercase tracking-[0.4em] md:max-w-[440px] md:w-full md:mx-auto"
+                        className="mt-4 md:mt-0 py-1 md:py-5 text-center text-[9px] font-bold text-slate-300 uppercase tracking-[0.4em] w-full max-w-[400px] mx-auto"
                     >
                         The Makeup Store Wangkhei &copy; 2026
                     </motion.p>

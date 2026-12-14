@@ -62,4 +62,21 @@ it('hard-navigates once after Capacitor Android Google sign-in so server compone
   const callback = mocks.onAuth.mock.calls.at(-1)![0]
   await act(async () => callback('SIGNED_IN', { user: { id: 'customer' } }))
   expect(mocks.hardNavigate).toHaveBeenCalledTimes(1)
+  expect([...host.querySelectorAll('button')].find(b => b.textContent?.includes('Apple'))).toBeUndefined()
+})
+
+it('switches Login/Signup pill modes and populates referral code from query string', async () => {
+  window.history.replaceState(null, '', '/login?ref=glam20')
+  await act(async () => root.render(<AuthPage />))
+
+  const passwordInput = host.querySelector('input[name="password"]') as HTMLInputElement
+  expect(passwordInput.getAttribute('autocomplete')).toBe('current-password')
+
+  const signUpTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent === 'Sign Up') as HTMLButtonElement
+  await act(async () => signUpTab.click())
+
+  expect(host.querySelector('input[name="fullName"]')?.getAttribute('autocomplete')).toBe('name')
+  expect(host.querySelector('input[name="phone"]')?.getAttribute('autocomplete')).toBe('tel')
+  expect((host.querySelector('input[name="referralCode"]') as HTMLInputElement).value).toBe('GLAM20')
+  expect(host.querySelector('input[name="password"]')?.getAttribute('autocomplete')).toBe('new-password')
 })
