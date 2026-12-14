@@ -220,3 +220,46 @@ it('features the latest pickup order and shows gift cards as wallet cards', asyn
   expect(container.textContent).toContain('GIFT-1234')
   expect(container.textContent).toContain('₹500')
 })
+
+it('renders the 4-tile shortcut dock, Edit link, and copyable personal vouchers', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+
+  await act(async () => {
+    root.render(
+      <ProfileContent
+        profile={{ full_name: 'Bina Devi', created_at: '2026-01-01T00:00:00.000Z', is_admin: false }}
+        user={{ id: 'u1', email: 'bina@example.com' }}
+        ordersCount={2}
+        wishlistCount={3}
+        addressesCount={1}
+        personalVouchers={[{
+          id: 'pv1',
+          code: 'SPINABC123',
+          discount_type: 'fixed',
+          discount_value: 150,
+          min_order_amount: 1299,
+          expires_at: '2026-12-25T00:00:00.000Z',
+          welcome_source: 'wheel',
+        }]}
+        totalSpent={2500}
+        recentOrders={[]}
+        thumbMap={{}}
+        giftCards={[]}
+        loyaltyData={{ points: { balance: 100, tier: 'bronze' }, totalSpend: 1000, nextTier: null }}
+      />
+    )
+  })
+
+  expect(container.querySelector('a[href="/profile/settings/edit"]')).toBeTruthy()
+  const nav = container.querySelector('nav[aria-label="Account shortcuts"]')!
+  expect(nav.querySelectorAll('a')).toHaveLength(4)
+
+  const voucherSec = container.querySelector('section[aria-label="My vouchers"]')!
+  expect(voucherSec.textContent).toContain('SPINABC123')
+  expect(voucherSec.textContent).toContain('Spin Reward')
+  const copyBtn = voucherSec.querySelector('button[aria-label="Copy voucher SPINABC123"]') as HTMLButtonElement
+  await act(async () => { copyBtn.click() })
+  expect(writeText).toHaveBeenCalledWith('SPINABC123')
+  expect(copyBtn.textContent).toContain('Copied')
+})

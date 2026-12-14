@@ -36,8 +36,31 @@ it('uses only category records, including empty brands, with the original groups
     for (const name of ['Lipstick', 'FOUNDATION', 'Inactive Brand', 'Hidden child', 'Orphan', 'Cycle']) expect(host).not.toHaveTextContent(name)
     window.history.replaceState(null, '', '/brands?q=empty+brand')
     await act(async () => root.render(await BrandsPage()))
-    expect(host).toHaveTextContent('1 brands on The Makeup Store')
+    expect(host).toHaveTextContent('1 brand on The Makeup Store')
     expect(host.querySelectorAll('a')).toHaveLength(1)
+
+    // Filter pills + instant search + empty-state Clear search
+    const essentialsTab = [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Essentials'))!
+    expect(essentialsTab).toBeTruthy()
+    await act(async () => {
+      const clearBtn = host.querySelector('button[aria-label="Clear brand search"]') as HTMLButtonElement
+      clearBtn.click()
+    })
+    expect(host).toHaveTextContent('3 brands on The Makeup Store')
+
+    await act(async () => { essentialsTab.click() })
+    expect(host).toHaveTextContent('2 brands on The Makeup Store')
+    expect(host.querySelector('[aria-label="EXCLUSIVE"]')).toBeNull()
+
+    const input = host.querySelector('#brand-search') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'no-match-xyz')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(host).toHaveTextContent('No brands found')
+    const resetBtn = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Clear search')!
+    await act(async () => { resetBtn.click() })
+    expect(host).toHaveTextContent('3 brands on The Makeup Store')
   } finally {
     await act(async () => root.unmount())
     host.remove()

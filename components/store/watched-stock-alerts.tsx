@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react"
 import Link from "next/link"
-import { BellRing, ShoppingBag, Trash2 } from "lucide-react"
+import { BellRing, Check, ShoppingBag, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { useCart } from "@/components/store/use-cart"
 import { removeMyStockAlert, type WatchedStockAlert } from "@/app/actions/stock-alerts"
@@ -18,8 +18,10 @@ export function WatchedStockAlerts({
 }) {
     const [alerts, setAlerts] = useState<WatchedStockAlert[]>(initialAlerts)
     const [pendingId, setPendingId] = useState<string | null>(null)
+    const [addedMessage, setAddedMessage] = useState<string | null>(null)
     const [, startTransition] = useTransition()
     const addItem = useCart((state) => state.addItem)
+    const cartItems = useCart((state) => state.items)
 
     const handleAdd = (alert: WatchedStockAlert) => {
         if (alert.stock <= 0) return
@@ -39,7 +41,9 @@ export function WatchedStockAlerts({
             categoryId: alert.categoryId || "",
             categoryIds: alert.categoryIds,
         })
-        toast.success(`Added ${alert.productName} (${alert.variantTitle}) to bag`)
+        const msg = `Added ${alert.productName} (${alert.variantTitle}) to bag`
+        setAddedMessage(msg)
+        toast.success(msg)
     }
 
     const handleRemove = (alert: WatchedStockAlert) => {
@@ -93,6 +97,21 @@ export function WatchedStockAlerts({
                 )}
             </div>
 
+            {addedMessage && (
+                <div
+                    role="status"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800"
+                >
+                    <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                        <Check className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                        <span className="truncate">{addedMessage}</span>
+                    </span>
+                    <Link href="/cart" className="shrink-0 font-bold underline hover:text-emerald-950">
+                        View bag
+                    </Link>
+                </div>
+            )}
+
             {alerts.length === 0 ? (
                 <p className="rounded-2xl bg-zinc-50 px-4 py-5 text-xs text-zinc-500 text-center">
                     No active restock alerts. Tap <span className="font-semibold text-zinc-700">Notify Me</span> on any sold-out item to track it here.
@@ -101,6 +120,12 @@ export function WatchedStockAlerts({
                 <div className="divide-y divide-zinc-100">
                     {alerts.map((alert) => {
                         const inStock = alert.stock > 0
+                        const inBag = cartItems.some(
+                            (item) =>
+                                !item.is_gift &&
+                                !item.is_bxgy_free &&
+                                (item.variantId || item.id) === alert.variantId
+                        )
                         return (
                             <div key={alert.id} className="py-3.5 first:pt-1 last:pb-1 flex items-center justify-between gap-3">
                                 <Link href={`/products/${alert.productId}`} className="flex items-center gap-3 min-w-0 flex-1 group">
@@ -147,15 +172,25 @@ export function WatchedStockAlerts({
                                 </Link>
 
                                 <div className="flex items-center gap-1.5 shrink-0">
-                                    {inStock && (
-                                        <button
-                                            type="button"
-                                            onClick={() => handleAdd(alert)}
-                                            className="inline-flex items-center gap-1 rounded-full bg-[#fc2779] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#e0226b]"
+                                    {inBag ? (
+                                        <Link
+                                            href="/cart"
+                                            className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-[11px] font-bold text-emerald-700 hover:bg-emerald-100"
                                         >
-                                            <ShoppingBag className="w-3 h-3" />
-                                            Add
-                                        </button>
+                                            <Check className="w-3 h-3" />
+                                            In bag
+                                        </Link>
+                                    ) : (
+                                        inStock && (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleAdd(alert)}
+                                                className="inline-flex items-center gap-1 rounded-full bg-[#fc2779] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#e0226b]"
+                                            >
+                                                <ShoppingBag className="w-3 h-3" />
+                                                Add
+                                            </button>
+                                        )
                                     )}
                                     <button
                                         type="button"

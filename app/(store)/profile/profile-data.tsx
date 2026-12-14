@@ -23,9 +23,10 @@ export default async function ProfileData() {
   }
   if (!user) redirect("/login")
 
-  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any, stockAlerts: any[] = []
+  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any, stockAlerts: any[] = [], vouchersRes: any
+  const nowIso = new Date().toISOString()
   try {
-    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData, stockAlerts] = await Promise.all([
+    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData, stockAlerts, vouchersRes] = await Promise.all([
       supabase.from("profiles").select("full_name, created_at, is_admin").eq("id", user.id).single(),
       supabase.from("orders").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("wishlist").select("id", { count: "exact", head: true }).eq("user_id", user.id),
@@ -39,6 +40,14 @@ export default async function ProfileData() {
       getMyGiftCards(),
       getLoyaltyData(),
       getMyStockAlerts().catch(() => []),
+      supabase
+        .from("promo_codes")
+        .select("id, code, discount_type, discount_value, min_order_amount, expires_at, welcome_source, usage_limit, used_count")
+        .eq("assigned_user_id", user.id)
+        .eq("is_active", true)
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`)
+        .order("expires_at", { ascending: true, nullsFirst: false })
+        .limit(8),
     ])
   } catch {
     profileRes = { data: null }
@@ -51,6 +60,7 @@ export default async function ProfileData() {
     giftCards = []
     loyaltyData = null
     stockAlerts = []
+    vouchersRes = { data: [] }
   }
 
   const orders = recentOrdersRes.data || []
@@ -92,6 +102,9 @@ export default async function ProfileData() {
   const addressesCount = addressesRes.count ?? 0
   const unreadNotificationsCount = unreadNotificationsRes?.count ?? 0
   const totalSpent = totalSpentRes.data?.reduce((sum: number, o: any) => sum + Number(o.total), 0) ?? 0
+  const personalVouchers = (vouchersRes?.data || []).filter((v: any) =>
+    v.usage_limit == null || Number(v.used_count || 0) < Number(v.usage_limit)
+  )
 
   return (
     <ProfileContent
@@ -102,6 +115,7 @@ export default async function ProfileData() {
       addressesCount={addressesCount}
       unreadNotificationsCount={unreadNotificationsCount}
       stockAlerts={stockAlerts}
+      personalVouchers={personalVouchers}
       totalSpent={totalSpent}
       recentOrders={orders}
       thumbMap={thumbMap}

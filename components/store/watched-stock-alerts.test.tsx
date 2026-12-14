@@ -86,6 +86,10 @@ describe("WatchedStockAlerts", () => {
         })
 
         expect(useCart.getState().items.some((item) => item.variantId === "v1")).toBe(true)
+        expect(mocks.toastSuccess).toHaveBeenCalledWith("Added Velvet Lip Tint (Rose Fig) to bag")
+        expect(container.querySelector('[role="status"]')?.textContent).toContain("Added Velvet Lip Tint (Rose Fig) to bag")
+        const cartLinks = [...container.querySelectorAll('a[href="/cart"]')]
+        expect(cartLinks.some((a) => a.textContent?.includes("In bag"))).toBe(true)
 
         const removeBtn = container.querySelector(
             'button[aria-label="Remove restock alert for Snail Cream"]'

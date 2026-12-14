@@ -65,4 +65,15 @@ describe('BottomNav app behavior', () => {
     expect(mocks.hapticLight).toHaveBeenCalled()
     expect(mocks.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' })
   })
+
+  it('marks active tab pill for primary and nested routes', async () => {
+    mocks.pathname = '/exclusive/rare-beauty'
+    await act(async () => root.render(<BottomNav />))
+    expect(container.querySelector('a[href="/brands"]')?.getAttribute('aria-current')).toBe('page')
+    expect(container.querySelector('a[href="/"]')?.getAttribute('aria-current')).toBeNull()
+
+    mocks.pathname = '/categories'
+    await act(async () => root.render(<BottomNav />))
+    expect(container.querySelector('a[href="/categories"]')?.getAttribute('aria-current')).toBe('page')
+  })
 })

@@ -12,8 +12,8 @@ import Link from "next/link"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 import {
-    ArrowUpRight, Bell, ChevronRight, Clock, Crown, ExternalLink, Gift, Heart, History, Loader2,
-    LogOut, MapPin, Package, Settings, ShieldCheck, User, UserPlus, X,
+    ArrowUpRight, Bell, Check, ChevronRight, Clock, Copy, Crown, ExternalLink, Gift, Heart, History,
+    Loader2, LogOut, MapPin, Package, Pencil, Settings, ShieldCheck, Ticket, User, UserPlus, X,
 } from "lucide-react"
 
 function formatPrice(amount: number) {
@@ -51,6 +51,16 @@ type ProfileOrderItem = {
     product_name?: string | null
 }
 
+export type ProfileVoucher = {
+    id: string
+    code: string
+    discount_type: string
+    discount_value: number
+    min_order_amount?: number | null
+    expires_at?: string | null
+    welcome_source?: string | null
+}
+
 type GiftRedemption = {
     amount?: number | string | null
     redeemed_at?: string | null
@@ -64,7 +74,7 @@ type GiftRedemption = {
 }
 
 export function ProfileContent({
-    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, stockAlerts = [], totalSpent, recentOrders, thumbMap, giftCards, loyaltyData, beautyProfile = null,
+    profile, user, ordersCount, wishlistCount, addressesCount, unreadNotificationsCount = 0, stockAlerts = [], personalVouchers = [], totalSpent, recentOrders, thumbMap, giftCards, loyaltyData, beautyProfile = null,
 }: {
     profile: any
     user: { email: string; id: string }
@@ -73,6 +83,7 @@ export function ProfileContent({
     addressesCount: number
     unreadNotificationsCount?: number
     stockAlerts?: WatchedStockAlert[]
+    personalVouchers?: ProfileVoucher[]
     totalSpent: number
     recentOrders: any[]
     thumbMap: Record<string, string>
@@ -83,6 +94,7 @@ export function ProfileContent({
     const [showConfirm, setShowConfirm] = useState(false)
     const [signingOut, setSigningOut] = useState(false)
     const [signOutError, setSignOutError] = useState<string | null>(null)
+    const [copiedCode, setCopiedCode] = useState<string | null>(null)
     const supabase = createClient()
     const router = useRouter()
 
@@ -122,164 +134,255 @@ export function ProfileContent({
         ? new Date(profile.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })
         : null
 
+    const coinBalance = Number(loyaltyData?.points?.balance ?? 0)
+    const tierKey = loyaltyData?.points?.tier ?? "bronze"
+    const tierName = loyaltyTierLabel(tierKey)
+    const nextTier = loyaltyData?.nextTier
+    const totalSpendNum = Number(loyaltyData?.totalSpend ?? totalSpent ?? 0)
+    const progressPct = nextTier
+        ? Math.min(100, Math.round((totalSpendNum / Math.max(1, nextTier.minSpend)) * 100))
+        : 100
+    const awayAmount = nextTier ? Math.max(0, nextTier.minSpend - totalSpendNum) : 0
+
     return (
         <div className="min-h-screen bg-[#f7f5f2]">
             <div className="mx-auto max-w-6xl px-4 pb-28 pt-4 sm:px-6 lg:pt-8">
-                <header className="rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] p-4 shadow-sm sm:p-5">
-                    <div className="relative overflow-hidden">
-                        <div className="pointer-events-none absolute -right-5 -top-12 hidden font-daciana text-[150px] leading-none text-[#fc2779]/[0.04] sm:block">M</div>
-                        <div className="relative flex items-start gap-3">
-                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#fc2779] shadow-sm ring-4 ring-pink-50 sm:h-14 sm:w-14">
-                                <span className="font-daciana text-2xl leading-none text-white">{initial}</span>
-                            </div>
-                            <div className="min-w-0 flex-1 pt-0.5">
-                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                    <h1 className="truncate text-lg font-black tracking-tight text-slate-900 sm:text-xl">
-                                        {profile?.full_name || "My Account"}
-                                    </h1>
-                                    <span className="rounded-full bg-[#fc2779]/10 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-[#fc2779]">
-                                        {loyaltyTierLabel(loyaltyData?.points?.tier ?? "bronze")}
-                                    </span>
-                                </div>
-                                <p className="truncate text-[11px] text-slate-500">{user.email}</p>
-                                {memberSince && (
-                                    <p className="mt-0.5 text-[10px] text-slate-400">Member since {memberSince}</p>
-                                )}
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1.5">
+                {/* 1. Micro Top Member Bar (airy directly on warm linen canvas) */}
+                <header className="flex items-center justify-between gap-2.5 px-0.5 pb-3.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#fc2779] shadow-xs ring-2 ring-pink-100 sm:h-11 sm:w-11">
+                            <span className="font-daciana text-lg leading-none text-white sm:text-xl">{initial}</span>
+                        </div>
+                        <div className="min-w-0">
+                            <div className="flex items-center gap-1.5">
+                                <h1 className="truncate text-base font-black tracking-tight text-slate-900 sm:text-lg">
+                                    {profile?.full_name || "My Account"}
+                                </h1>
                                 <Link
-                                    href="/profile/notifications"
-                                    aria-label="Notifications"
-                                    className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#E7E1DA] bg-white text-slate-600 active:scale-95"
+                                    href="/profile/settings/edit"
+                                    aria-label="Edit profile"
+                                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E7E1DA] bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 hover:text-[#fc2779] transition-colors"
                                 >
-                                    <Bell className="h-4 w-4" />
-                                    {unreadNotificationsCount > 0 && (
-                                        <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#fc2779] px-1 text-center text-[10px] font-bold leading-4 text-white">
-                                            {unreadNotificationsCount}
-                                        </span>
-                                    )}
-                                </Link>
-                                <Link
-                                    href="/profile/settings"
-                                    aria-label="Account settings"
-                                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E7E1DA] bg-white text-slate-600 active:scale-95"
-                                >
-                                    <Settings className="h-4 w-4" />
+                                    <Pencil className="h-2.5 w-2.5" />
+                                    Edit
                                 </Link>
                             </div>
+                            <p className="truncate text-[11px] text-slate-500">
+                                {user.email}
+                                {memberSince ? <span className="hidden sm:inline"> · Since {memberSince}</span> : null}
+                            </p>
                         </div>
                     </div>
 
-                    <nav aria-label="Account shortcuts" className="mt-4 grid grid-cols-3 divide-x divide-[#E7E1DA] border-y border-[#E7E1DA]">
-                        <Link href="/profile/orders" className="flex items-center justify-center gap-1 px-1 py-2.5 active:bg-white/70">
-                            <Package className="h-4 w-4 shrink-0 text-[#fc2779]" strokeWidth={1.6} />
-                            <span className="text-[13px] font-black leading-none tabular-nums text-slate-900">{ordersCount}</span>
-                            <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500">Orders</span>
-                        </Link>
-                        <Link href="/profile/wishlist" className="flex items-center justify-center gap-1 px-1 py-2.5 active:bg-white/70">
-                            <Heart className="h-4 w-4 shrink-0 text-rose-500" strokeWidth={1.6} />
-                            <span className="text-[13px] font-black leading-none tabular-nums text-slate-900">{wishlistCount}</span>
-                            <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500">Wishlist</span>
-                        </Link>
-                        <Link href="/profile/addresses" className="flex items-center justify-center gap-1 px-1 py-2.5 active:bg-white/70">
-                            <MapPin className="h-4 w-4 shrink-0 text-amber-600" strokeWidth={1.6} />
-                            <span className="text-[13px] font-black leading-none tabular-nums text-slate-900">{addressesCount}</span>
-                            <span className="text-[9px] font-bold uppercase tracking-wide text-slate-500">Addresses</span>
-                        </Link>
-                    </nav>
-
-                    <div className="mt-3 flex items-center justify-between gap-2">
-                        <Link href="/profile/invite" className="inline-flex items-center gap-1 text-[11px] font-bold text-[#fc2779]">
-                            <UserPlus className="h-3.5 w-3.5" />
-                            Invite &amp; earn <span className="font-black">+100</span>
-                        </Link>
-                        <div className="flex items-center gap-2.5">
-                            {profile?.is_admin && (
-                                <Link href="/admin" className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                                    <ShieldCheck className="h-3.5 w-3.5" />
-                                    Admin
-                                </Link>
-                            )}
-                            <button
-                                type="button"
-                                onClick={() => setShowConfirm(true)}
-                                aria-label="Sign Out"
-                                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500"
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        {profile?.is_admin && (
+                            <Link
+                                href="/admin"
+                                aria-label="Admin dashboard"
+                                className="flex h-9 items-center gap-1 rounded-xl border border-[#E7E1DA] bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:border-slate-300"
                             >
-                                <LogOut className="h-3.5 w-3.5" />
-                                <span className="hidden sm:inline">Sign Out</span>
-                            </button>
-                        </div>
+                                <ShieldCheck className="h-3.5 w-3.5 text-[#fc2779]" />
+                                <span className="hidden sm:inline">Admin</span>
+                            </Link>
+                        )}
+                        <Link
+                            href="/profile/notifications"
+                            aria-label="Notifications"
+                            className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#E7E1DA] bg-white text-slate-600 shadow-2xs active:scale-95"
+                        >
+                            <Bell className="h-4 w-4" />
+                            {unreadNotificationsCount > 0 && (
+                                <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-[#fc2779] px-1 text-center text-[10px] font-bold leading-4 text-white">
+                                    {unreadNotificationsCount}
+                                </span>
+                            )}
+                        </Link>
+                        <Link
+                            href="/profile/settings"
+                            aria-label="Account settings"
+                            className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#E7E1DA] bg-white text-slate-600 shadow-2xs active:scale-95"
+                        >
+                            <Settings className="h-4 w-4" />
+                        </Link>
                     </div>
                 </header>
 
-                <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-                    <main className="min-w-0 space-y-4">
-                        {(() => {
-                            const coinBalance = Number(loyaltyData?.points?.balance ?? 0)
-                            const tierKey = loyaltyData?.points?.tier ?? "bronze"
-                            const tierName = loyaltyTierLabel(tierKey)
-                            const nextTier = loyaltyData?.nextTier
-                            const totalSpendNum = Number(loyaltyData?.totalSpend ?? totalSpent ?? 0)
-                            const progressPct = nextTier
-                                ? Math.min(100, Math.round((totalSpendNum / Math.max(1, nextTier.minSpend)) * 100))
-                                : 100
-                            const awayAmount = nextTier ? Math.max(0, nextTier.minSpend - totalSpendNum) : 0
-                            return (
-                                <section
-                                    aria-label="M Beauty Rewards"
-                                    className="relative overflow-hidden rounded-2xl border border-pink-400/25 bg-gradient-to-br from-[#1f1219] via-[#2d1423] to-[#41172f] p-4 text-white shadow-sm"
-                                >
-                                    <div className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-[#fc2779]/25 blur-2xl" />
-                                    <div className="relative flex items-start justify-between gap-3">
-                                        <div className="flex items-center gap-2.5">
-                                            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/10">
-                                                <Crown className="h-4 w-4 text-amber-300" />
-                                            </div>
-                                            <div>
-                                                <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-pink-200/80">M Beauty Rewards</p>
-                                                <p className="mt-0.5 text-sm font-black text-amber-200">{tierName}</p>
-                                            </div>
-                                        </div>
-                                        <Link
-                                            href="/rewards"
-                                            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#fc2779] px-3 py-1.5 text-[10px] font-bold text-white active:scale-95"
-                                        >
-                                            Rewards <ChevronRight className="h-3 w-3" />
-                                        </Link>
-                                    </div>
+                {/* 2. Wallet-Style Light Champagne M Beauty Rewards Pass */}
+                <section
+                    aria-label="M Beauty Rewards"
+                    className="relative overflow-hidden rounded-2xl border border-pink-200/80 bg-gradient-to-br from-[#FFF9F2] via-[#FFF3F7] to-[#FCE8F0] p-4 shadow-sm sm:p-5"
+                >
+                    <div className="pointer-events-none absolute -right-4 -top-8 font-daciana text-[125px] leading-none text-[#fc2779]/[0.07] sm:text-[150px]">
+                        M
+                    </div>
+                    <div className="relative flex items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2">
+                            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-pink-100 bg-white/90 text-[#fc2779] shadow-2xs">
+                                <Crown className="h-4 w-4" />
+                            </div>
+                            <div>
+                                <p className="text-[9px] font-bold uppercase tracking-[0.18em] text-[#fc2779]">M Beauty Rewards</p>
+                                <p className="text-xs font-black text-slate-900">{tierName}</p>
+                            </div>
+                        </div>
+                        <Link
+                            href="/rewards"
+                            className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-[#fc2779] px-3 py-1.5 text-[10px] font-bold text-white shadow-xs hover:bg-[#e0226b] active:scale-95"
+                        >
+                            Rewards <ChevronRight className="h-3 w-3" />
+                        </Link>
+                    </div>
 
-                                    <div className="relative mt-3 flex items-end justify-between gap-3">
-                                        <div>
-                                            <div className="flex items-baseline gap-1.5">
-                                                <span className="text-2xl font-black tracking-tight tabular-nums text-white">
-                                                    {coinBalance.toLocaleString("en-IN")}
-                                                </span>
-                                                <span className="text-[11px] font-bold text-pink-200">M Coins</span>
-                                            </div>
-                                            <p className="mt-0.5 text-[10px] text-white/70">
-                                                {coinBalance > 0
-                                                    ? `Worth ₹${coinBalance.toLocaleString("en-IN")} off at checkout`
-                                                    : "Earn 1 M Coin per ₹100 · 1 Coin = ₹1 off"}
-                                            </p>
-                                        </div>
-                                        <div className="text-right text-[10px] leading-4 text-white/75">
-                                            <p>{nextTier ? `Next tier: ${loyaltyTierLabel(nextTier.tier)}` : "Top tier benefits unlocked"}</p>
-                                            <p className="font-semibold text-amber-200">
-                                                {nextTier ? `₹${awayAmount.toLocaleString("en-IN")} away` : `₹${totalSpendNum.toLocaleString("en-IN")} spent`}
-                                            </p>
-                                        </div>
-                                    </div>
+                    <div className="relative mt-3 flex items-end justify-between gap-3">
+                        <div>
+                            <div className="flex items-baseline gap-1.5">
+                                <span className="text-2xl font-black tracking-tight tabular-nums text-slate-900 sm:text-3xl">
+                                    {coinBalance.toLocaleString("en-IN")}
+                                </span>
+                                <span className="text-xs font-bold text-[#fc2779]">M Coins</span>
+                            </div>
+                            <p className="mt-0.5 text-[10px] text-slate-600">
+                                {coinBalance > 0
+                                    ? `Worth ₹${coinBalance.toLocaleString("en-IN")} off at checkout`
+                                    : "Earn 1 M Coin per ₹100 · 1 Coin = ₹1 off"}
+                            </p>
+                        </div>
+                        <div className="text-right text-[10px] leading-4 text-slate-600">
+                            <p>{nextTier ? `Next tier: ${loyaltyTierLabel(nextTier.tier)}` : "Top tier benefits unlocked"}</p>
+                            <p className="font-bold text-[#fc2779]">
+                                {nextTier ? `₹${awayAmount.toLocaleString("en-IN")} away` : `₹${totalSpendNum.toLocaleString("en-IN")} spent`}
+                            </p>
+                        </div>
+                    </div>
 
-                                    <div className="relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-white/15">
-                                        <div
-                                            className="h-full rounded-full bg-gradient-to-r from-[#fc2779] to-amber-300 transition-all"
-                                            style={{ width: `${progressPct}%` }}
-                                        />
+                    <div className="relative mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-pink-200/50">
+                        <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#fc2779] to-amber-400 transition-all"
+                            style={{ width: `${progressPct}%` }}
+                        />
+                    </div>
+                </section>
+
+                {/* 3. Compact 4-Tile Action Strip (4-up on mobile for zero extra vertical height) */}
+                <nav aria-label="Account shortcuts" className="mt-3 grid grid-cols-4 gap-2 sm:gap-2.5">
+                    <Link
+                        href="/profile/orders"
+                        className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] px-1.5 py-2.5 text-center shadow-2xs hover:border-pink-200 transition-colors active:scale-[0.98] sm:flex-row sm:justify-start sm:gap-3 sm:px-3.5 sm:py-3 sm:text-left"
+                    >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-[#fc2779] sm:h-9 sm:w-9">
+                            <Package className="h-4 w-4" strokeWidth={1.7} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-slate-900 sm:text-xs">Orders</p>
+                            <p className="text-[10px] font-semibold tabular-nums text-slate-500 sm:text-[11px]">{ordersCount}</p>
+                        </div>
+                    </Link>
+                    <Link
+                        href="/profile/wishlist"
+                        className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] px-1.5 py-2.5 text-center shadow-2xs hover:border-pink-200 transition-colors active:scale-[0.98] sm:flex-row sm:justify-start sm:gap-3 sm:px-3.5 sm:py-3 sm:text-left"
+                    >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-500 sm:h-9 sm:w-9">
+                            <Heart className="h-4 w-4" strokeWidth={1.7} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-slate-900 sm:text-xs">Wishlist</p>
+                            <p className="text-[10px] font-semibold tabular-nums text-slate-500 sm:text-[11px]">{wishlistCount}</p>
+                        </div>
+                    </Link>
+                    <Link
+                        href="/profile/addresses"
+                        className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] px-1.5 py-2.5 text-center shadow-2xs hover:border-pink-200 transition-colors active:scale-[0.98] sm:flex-row sm:justify-start sm:gap-3 sm:px-3.5 sm:py-3 sm:text-left"
+                    >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600 sm:h-9 sm:w-9">
+                            <MapPin className="h-4 w-4" strokeWidth={1.7} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-slate-900 sm:text-xs">Addresses</p>
+                            <p className="text-[10px] font-semibold tabular-nums text-slate-500 sm:text-[11px]">{addressesCount}</p>
+                        </div>
+                    </Link>
+                    <Link
+                        href="/profile/invite"
+                        className="flex flex-col items-center justify-center gap-1 rounded-2xl border border-pink-200/80 bg-pink-50/50 px-1.5 py-2.5 text-center shadow-2xs hover:border-[#fc2779]/40 transition-colors active:scale-[0.98] sm:flex-row sm:justify-start sm:gap-3 sm:px-3.5 sm:py-3 sm:text-left"
+                    >
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#fc2779]/10 text-[#fc2779] sm:h-9 sm:w-9">
+                            <UserPlus className="h-4 w-4" strokeWidth={1.7} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-[11px] font-bold text-slate-900 truncate sm:text-xs">Invite</p>
+                            <p className="text-[10px] font-bold text-[#fc2779] sm:text-[11px]">+100</p>
+                        </div>
+                    </Link>
+                </nav>
+
+                <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+                    <main className="min-w-0 space-y-5">
+                        {personalVouchers.length > 0 && (
+                            <section aria-label="My vouchers" className="rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] p-3.5 shadow-sm">
+                                <div className="flex items-center justify-between gap-2 pb-2.5">
+                                    <div className="flex items-center gap-2">
+                                        <Ticket className="h-4 w-4 text-[#fc2779]" />
+                                        <h2 className="text-sm font-black tracking-tight text-slate-900">Your Personal Vouchers</h2>
                                     </div>
-                                </section>
-                            )
-                        })()}
+                                    <Link href="/cart" className="text-[11px] font-bold text-[#fc2779] hover:underline">
+                                        Use in bag
+                                    </Link>
+                                </div>
+                                <div className="grid gap-2 sm:grid-cols-2">
+                                    {personalVouchers.map((voucher) => {
+                                        const copied = copiedCode === voucher.code
+                                        const discountText =
+                                            voucher.discount_type === "percentage"
+                                                ? `${voucher.discount_value}% OFF`
+                                                : `₹${Number(voucher.discount_value).toLocaleString("en-IN")} OFF`
+                                        const sourceTag =
+                                            voucher.welcome_source === "wheel"
+                                                ? "Spin Reward"
+                                                : voucher.welcome_source === "app_signup"
+                                                ? "App Welcome"
+                                                : voucher.welcome_source === "referral"
+                                                ? "Invite Gift"
+                                                : "Personal"
+                                        return (
+                                            <div
+                                                key={voucher.id}
+                                                className="flex items-center justify-between gap-2.5 rounded-xl border border-dashed border-pink-300/80 bg-white px-3 py-2.5"
+                                            >
+                                                <div className="min-w-0">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className="font-mono text-xs font-black tracking-wider text-slate-900 truncate">
+                                                            {voucher.code}
+                                                        </span>
+                                                        <span className="rounded bg-pink-50 px-1.5 py-0.5 text-[9px] font-bold text-[#fc2779] shrink-0">
+                                                            {sourceTag}
+                                                        </span>
+                                                    </div>
+                                                    <p className="mt-0.5 text-[11px] font-semibold text-slate-700">
+                                                        {discountText}
+                                                        {voucher.min_order_amount && Number(voucher.min_order_amount) > 0
+                                                            ? ` · Min ₹${Number(voucher.min_order_amount).toLocaleString("en-IN")}`
+                                                            : ""}
+                                                    </p>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    aria-label={`Copy voucher ${voucher.code}`}
+                                                    onClick={() => {
+                                                        navigator.clipboard?.writeText(voucher.code)?.catch(() => {})
+                                                        setCopiedCode(voucher.code)
+                                                        window.setTimeout(() => setCopiedCode((prev) => (prev === voucher.code ? null : prev)), 2000)
+                                                    }}
+                                                    className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                                                >
+                                                    {copied ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                                                    {copied ? "Copied" : "Copy"}
+                                                </button>
+                                            </div>
+                                        )
+                                    })}
+                                </div>
+                            </section>
+                        )}
 
                         <section aria-labelledby="recent-orders-heading">
                             <div className="flex items-center justify-between gap-3 pb-2">
@@ -384,7 +487,7 @@ export function ProfileContent({
                                         {giftCards.length > 0 ? `${giftCards.length} in wallet` : "No cards yet"}
                                     </span>
                                 </div>
-                                <Link href="/gift-cards" className="inline-flex h-7 shrink-0 items-center rounded-lg bg-[#fc2779] px-2.5 text-[10px] font-semibold text-white">
+                                <Link href="/gift-cards" className="inline-flex h-7 shrink-0 items-center rounded-lg border border-[#E7E1DA] bg-white px-2.5 text-[10px] font-semibold text-slate-700 hover:border-slate-300">
                                     Buy gift card
                                 </Link>
                             </div>
@@ -513,10 +616,21 @@ export function ProfileContent({
                     </aside>
                 </div>
 
-                <footer className="mt-6 flex flex-col items-center gap-2">
-                    <div className="h-px w-8 bg-slate-300" />
-                    <p className="text-[10px] text-slate-400">The Makeup Store Wangkhei</p>
-                </footer>
+                <div className="mt-6 flex flex-col items-center gap-3">
+                    <button
+                        type="button"
+                        onClick={() => setShowConfirm(true)}
+                        aria-label="Sign Out"
+                        className="inline-flex h-11 w-full max-w-xs items-center justify-center gap-2 rounded-2xl border border-rose-200/80 bg-[#FCFBF9] px-5 text-xs font-semibold text-rose-600 shadow-xs hover:bg-rose-50/70 transition-colors"
+                    >
+                        <LogOut className="h-3.5 w-3.5" />
+                        Sign Out
+                    </button>
+                    <footer className="flex flex-col items-center gap-2 pt-2">
+                        <div className="h-px w-8 bg-slate-300" />
+                        <p className="text-[10px] text-slate-400">The Makeup Store Wangkhei</p>
+                    </footer>
+                </div>
             </div>
 
             <Dialog open={showConfirm} onOpenChange={(open) => { if (!signingOut) { setShowConfirm(open); if (!open) setSignOutError(null) } }}>
