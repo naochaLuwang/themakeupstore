@@ -64,7 +64,7 @@ const getCachedProductDetail = cache(async (id: string) => {
             product_categories(category_id, category:category_id(slug, name)),
             product_images(*),
             product_variants(*, variant_images(*)),
-            product_reviews(id, rating, title, comment, created_at, user_name, is_approved, is_verified, variant_title, photo_urls, helpful_count)
+            product_reviews(id, rating, title, comment, created_at, user_name, is_approved, is_verified, variant_title, reviewer_skin_type, reviewer_skin_tone, photo_urls, helpful_count)
         `)
         .eq("status", "active")
         .eq("id", id)

@@ -207,6 +207,7 @@ export async function GET(request: Request) {
           q,
           categories: [],
           brands: [],
+          ingredients: [],
           price: "",
           inStock: false,
           onSale: false,

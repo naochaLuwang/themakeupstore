@@ -7,7 +7,8 @@ import { Star, ArrowLeft, X, Loader2, ChevronLeft, ChevronRight, Camera, CheckCi
 import { ReviewCard } from "./review-card"
 import { submitProductReview, toggleReviewHelpful } from "@/app/actions/reviews"
 import { compressImageForUpload } from "@/lib/image-compress"
-import { computeRatingDistribution, filterReviews, type ReviewFilterMode, type ReviewRow } from "@/lib/review-utils"
+import { computeRatingDistribution, doesReviewMatchProfile, filterReviews, type ReviewFilterMode, type ReviewRow } from "@/lib/review-utils"
+import type { BeautyProfileData } from "@/lib/beauty-profile"
 
 interface ReviewVariantOption {
     id: string
@@ -20,6 +21,8 @@ interface ReviewModalProps {
     variants?: ReviewVariantOption[]
     defaultOpenSubmit?: boolean
     defaultVariantTitle?: string | null
+    beautyProfile?: BeautyProfileData | null
+    initialFilterMode?: ReviewFilterMode
     onClose: () => void
 }
 
@@ -29,6 +32,8 @@ export function ReviewModal({
     variants = [],
     defaultOpenSubmit = false,
     defaultVariantTitle = null,
+    beautyProfile = null,
+    initialFilterMode = "all",
     onClose,
 }: ReviewModalProps) {
     const supabase = createClient()
@@ -63,7 +68,7 @@ export function ReviewModal({
         setTitle("")
         setComment("")
         setVariantTitle(matchedVariant)
-        setFilterMode("all")
+        setFilterMode(initialFilterMode || "all")
         setStarFilter(null)
         setPhotoFiles((prev) => {
             prev.forEach((p) => URL.revokeObjectURL(p.preview))
@@ -87,7 +92,7 @@ export function ReviewModal({
             setLoading(true)
             const { data, error } = await supabase
                 .from("product_reviews")
-                .select("id, user_name, rating, title, comment, is_verified, variant_title, photo_urls, helpful_count, created_at")
+                .select("id, user_name, rating, title, comment, is_verified, variant_title, reviewer_skin_type, reviewer_skin_tone, photo_urls, helpful_count, created_at")
                 .eq("product_id", productId)
                 .eq("is_approved", true)
                 .order("created_at", { ascending: false })
@@ -118,9 +123,15 @@ export function ReviewModal({
 
     const distribution = useMemo(() => computeRatingDistribution(reviews), [reviews])
 
+    const hasBeautyProfile = Boolean(beautyProfile && (beautyProfile.skinType || beautyProfile.skinTone))
+    const profileMatchCount = useMemo(
+        () => (hasBeautyProfile ? reviews.filter((r) => doesReviewMatchProfile(r, beautyProfile)).length : 0),
+        [reviews, hasBeautyProfile, beautyProfile]
+    )
+
     const filteredReviews = useMemo(
-        () => filterReviews(reviews, { mode: filterMode, star: starFilter }),
-        [reviews, filterMode, starFilter]
+        () => filterReviews(reviews, { mode: filterMode, star: starFilter, beautyProfile }),
+        [reviews, filterMode, starFilter, beautyProfile]
     )
 
     const handlePhotoPick = async (files: FileList | null) => {
@@ -360,6 +371,9 @@ export function ReviewModal({
                     <div className="flex flex-wrap items-center gap-2 px-4 mt-3">
                         {([
                             { id: "all", label: `All (${reviews.length})` },
+                            ...(hasBeautyProfile
+                                ? [{ id: "matches_me" as const, label: `Reviews Like Me (${profileMatchCount})` }]
+                                : []),
                             { id: "with_photos", label: `With Photos (${distribution.photoCount})` },
                             { id: "verified", label: `Verified Buyers (${distribution.verifiedCount})` },
                         ] as const).map((chip) => (
@@ -372,7 +386,11 @@ export function ReviewModal({
                                 }}
                                 className={`px-3 py-1 rounded-full text-xs font-semibold border transition-colors ${
                                     filterMode === chip.id
-                                        ? "bg-gray-900 text-white border-gray-900"
+                                        ? chip.id === "matches_me"
+                                            ? "bg-[#fc2779] text-white border-[#fc2779]"
+                                            : "bg-gray-900 text-white border-gray-900"
+                                        : chip.id === "matches_me"
+                                        ? "bg-pink-50 text-[#fc2779] border-pink-200 hover:bg-pink-100/70"
                                         : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
                                 }`}
                             >

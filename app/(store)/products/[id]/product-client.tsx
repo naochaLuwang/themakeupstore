@@ -24,7 +24,7 @@ import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { useFlashSaleClock } from "@/hooks/use-flash-sale-clock"
 import { useProductPromo } from "@/components/store/promotion-badge-context"
 import { outOfStockLast, productInStock } from "@/lib/product-stock"
-import { computeRatingDistribution } from "@/lib/review-utils"
+import { computeRatingDistribution, doesReviewMatchProfile, filterReviews, type ReviewFilterMode, type ReviewPhotoItem } from "@/lib/review-utils"
 import { isInGuestWishlist, toggleGuestWishlist } from "@/lib/guest-wishlist"
 import { hapticLight } from "@/lib/haptics"
 import { invalidateWishlistBatchCache } from "@/lib/product-card-batch"
@@ -338,6 +338,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [brandProducts, setBrandProducts] = useState<any[]>([])
     const [recsLoading, setRecsLoading] = useState(true)
     const [reviewsModalVisible, setReviewsModalVisible] = useState(false)
+    const [inlineReviewMode, setInlineReviewMode] = useState<ReviewFilterMode>("all")
+    const [activeReviewPhoto, setActiveReviewPhoto] = useState<ReviewPhotoItem | null>(null)
     const [onlyInStockShades, setOnlyInStockShades] = useState(false)
     const [reviewDeepLink, setReviewDeepLink] = useState<{ openSubmit: boolean; shade: string | null }>({
         openSubmit: false,
@@ -352,6 +354,15 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [averageRating, setAverageRating] = useState(initialAvgRating)
     const [totalReviews, setTotalReviews] = useState(productReviews.length)
     const reviewDistribution = useMemo(() => computeRatingDistribution(productReviews), [productReviews])
+    const hasBeautyProfileReviewFilter = Boolean(initialBeautyProfile && (initialBeautyProfile.skinType || initialBeautyProfile.skinTone))
+    const profileMatchingReviewsCount = useMemo(
+        () => (hasBeautyProfileReviewFilter ? productReviews.filter((r: any) => doesReviewMatchProfile(r, initialBeautyProfile)).length : 0),
+        [productReviews, hasBeautyProfileReviewFilter, initialBeautyProfile]
+    )
+    const inlineFilteredReviews = useMemo(
+        () => filterReviews(productReviews, { mode: inlineReviewMode, beautyProfile: initialBeautyProfile }),
+        [productReviews, inlineReviewMode, initialBeautyProfile]
+    )
     const [isWishlisted, setIsWishlisted] = useState(false)
     const [wishlistLoading, setWishlistLoading] = useState(false)
     const [user, setUser] = useState<any>(null)
@@ -1440,21 +1451,93 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     )
                                 })}
                                 {reviewDistribution.allPhotos.length > 0 && (
-                                    <div className="pt-2 border-t border-gray-200/70">
-                                        <p className="text-[11px] font-semibold text-gray-700 mb-1.5">Customer Photos ({reviewDistribution.allPhotos.length})</p>
-                                        <div className="flex gap-2 overflow-x-auto no-scrollbar">
-                                            {reviewDistribution.allPhotos.slice(0, 6).map((p, idx) => (
-                                                <button key={`${p.reviewId}-${idx}`} type="button" onClick={() => setReviewsModalVisible(true)} className="w-12 h-12 rounded-lg overflow-hidden border border-gray-200 shrink-0">
-                                                    <img src={p.url} alt="" className="w-full h-full object-cover" />
+                                    <div className="pt-2.5 border-t border-gray-200/70">
+                                        <div className="flex items-center justify-between mb-2">
+                                            <p className="text-[11px] font-bold text-gray-800">
+                                                Customer Photos &amp; Swatches ({reviewDistribution.allPhotos.length})
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    setInlineReviewMode("with_photos")
+                                                    setReviewsModalVisible(true)
+                                                }}
+                                                className="text-[11px] font-semibold text-[#fc2779]"
+                                            >
+                                                See all
+                                            </button>
+                                        </div>
+                                        <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                                            {reviewDistribution.allPhotos.slice(0, 10).map((p, idx) => (
+                                                <button
+                                                    key={`${p.reviewId}-${idx}`}
+                                                    type="button"
+                                                    onClick={() => setActiveReviewPhoto(p)}
+                                                    className="relative w-16 h-16 rounded-xl overflow-hidden border border-gray-200 bg-white shrink-0 group"
+                                                    aria-label={`View photo by ${p.userName}`}
+                                                >
+                                                    <img src={p.url} alt={`Customer photo by ${p.userName}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                                                    {p.variantTitle && (
+                                                        <span className="absolute inset-x-0 bottom-0 bg-black/65 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
+                                                            {p.variantTitle}
+                                                        </span>
+                                                    )}
                                                 </button>
                                             ))}
                                         </div>
                                     </div>
                                 )}
                             </div>
-                            {product.product_reviews.slice(0, 2).map((r: any) => (
-                                <ReviewCard key={r.id} review={r} />
-                            ))}
+                            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                                {([
+                                    { id: "all", label: `All (${totalReviews})` },
+                                    ...(hasBeautyProfileReviewFilter
+                                        ? [{ id: "matches_me" as const, label: `Reviews Like Me (${profileMatchingReviewsCount})` }]
+                                        : []),
+                                    ...(reviewDistribution.photoCount > 0
+                                        ? [{ id: "with_photos" as const, label: `With Photos (${reviewDistribution.photoCount})` }]
+                                        : []),
+                                    ...(reviewDistribution.verifiedCount > 0
+                                        ? [{ id: "verified" as const, label: `Verified (${reviewDistribution.verifiedCount})` }]
+                                        : []),
+                                ] as const).map((chip) => (
+                                    <button
+                                        key={chip.id}
+                                        type="button"
+                                        aria-pressed={inlineReviewMode === chip.id}
+                                        onClick={() => setInlineReviewMode(chip.id)}
+                                        className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold border transition-colors ${
+                                            inlineReviewMode === chip.id
+                                                ? chip.id === "matches_me"
+                                                    ? "bg-[#fc2779] text-white border-[#fc2779]"
+                                                    : "bg-gray-900 text-white border-gray-900"
+                                                : chip.id === "matches_me"
+                                                ? "bg-pink-50 text-[#fc2779] border-pink-200"
+                                                : "bg-white text-gray-600 border-gray-200"
+                                        }`}
+                                    >
+                                        {chip.id === "matches_me" && <Sparkles className="w-3 h-3" />}
+                                        {chip.label}
+                                    </button>
+                                ))}
+                                {!hasBeautyProfileReviewFilter && (
+                                    <Link
+                                        href="/profile"
+                                        className="shrink-0 text-[10px] font-semibold text-[#fc2779] px-2 py-1 underline underline-offset-2"
+                                    >
+                                        Set Beauty Profile
+                                    </Link>
+                                )}
+                            </div>
+                            {inlineFilteredReviews.length === 0 ? (
+                                <p className="text-xs text-gray-500 py-3 text-center">
+                                    No reviews match this filter yet.
+                                </p>
+                            ) : (
+                                inlineFilteredReviews.slice(0, 2).map((r: any) => (
+                                    <ReviewCard key={r.id} review={r} />
+                                ))
+                            )}
                             {product.product_reviews.length > 2 && (
                                 <button
                                     onClick={() => setReviewsModalVisible(true)}
@@ -2001,29 +2084,94 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     </div>
                                     {reviewDistribution.allPhotos.length > 0 && (
                                         <div>
-                                            <p className="text-xs font-bold text-gray-800 mb-2">
-                                                Customer Photos ({reviewDistribution.allPhotos.length})
-                                            </p>
+                                            <div className="flex items-center justify-between mb-2">
+                                                <p className="text-xs font-bold text-gray-800">
+                                                    Customer Photos &amp; Swatches ({reviewDistribution.allPhotos.length})
+                                                </p>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                        setInlineReviewMode("with_photos")
+                                                        setReviewsModalVisible(true)
+                                                    }}
+                                                    className="text-xs font-semibold text-[#fc2779] hover:underline"
+                                                >
+                                                    See all
+                                                </button>
+                                            </div>
                                             <div className="flex flex-wrap gap-2">
-                                                {reviewDistribution.allPhotos.slice(0, 8).map((p, idx) => (
+                                                {reviewDistribution.allPhotos.slice(0, 10).map((p, idx) => (
                                                     <button
                                                         key={`${p.reviewId}-${idx}`}
                                                         type="button"
-                                                        onClick={() => setReviewsModalVisible(true)}
-                                                        className="w-16 h-16 rounded-lg overflow-hidden border border-gray-200 hover:opacity-90"
+                                                        onClick={() => setActiveReviewPhoto(p)}
+                                                        className="relative w-16 h-16 rounded-xl overflow-hidden border border-gray-200 bg-white hover:opacity-95 group"
+                                                        aria-label={`View photo by ${p.userName}`}
                                                     >
-                                                        <img src={p.url} alt="" className="w-full h-full object-cover" />
+                                                        <img src={p.url} alt={`Customer photo by ${p.userName}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                                                        {p.variantTitle && (
+                                                            <span className="absolute inset-x-0 bottom-0 bg-black/65 text-white text-[9px] font-semibold px-1 py-0.5 truncate">
+                                                                {p.variantTitle}
+                                                            </span>
+                                                        )}
                                                     </button>
                                                 ))}
                                             </div>
                                         </div>
                                     )}
                                 </div>
-                                <div className="grid grid-cols-2 gap-4">
-                                    {product.product_reviews.slice(0, 4).map((r: any) => (
-                                        <ReviewCard key={r.id} review={r} />
+                                <div className="flex flex-wrap items-center gap-2">
+                                    {([
+                                        { id: "all", label: `All (${totalReviews})` },
+                                        ...(hasBeautyProfileReviewFilter
+                                            ? [{ id: "matches_me" as const, label: `Reviews Like Me (${profileMatchingReviewsCount})` }]
+                                            : []),
+                                        ...(reviewDistribution.photoCount > 0
+                                            ? [{ id: "with_photos" as const, label: `With Photos (${reviewDistribution.photoCount})` }]
+                                            : []),
+                                        ...(reviewDistribution.verifiedCount > 0
+                                            ? [{ id: "verified" as const, label: `Verified Buyers (${reviewDistribution.verifiedCount})` }]
+                                            : []),
+                                    ] as const).map((chip) => (
+                                        <button
+                                            key={chip.id}
+                                            type="button"
+                                            aria-pressed={inlineReviewMode === chip.id}
+                                            onClick={() => setInlineReviewMode(chip.id)}
+                                            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${
+                                                inlineReviewMode === chip.id
+                                                    ? chip.id === "matches_me"
+                                                        ? "bg-[#fc2779] text-white border-[#fc2779]"
+                                                        : "bg-gray-900 text-white border-gray-900"
+                                                    : chip.id === "matches_me"
+                                                    ? "bg-pink-50 text-[#fc2779] border-pink-200 hover:bg-pink-100/70"
+                                                    : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
+                                            }`}
+                                        >
+                                            {chip.id === "matches_me" && <Sparkles className="w-3.5 h-3.5" />}
+                                            {chip.label}
+                                        </button>
                                     ))}
+                                    {!hasBeautyProfileReviewFilter && (
+                                        <Link
+                                            href="/profile"
+                                            className="text-xs font-semibold text-[#fc2779] hover:underline ml-1"
+                                        >
+                                            Set Beauty Profile for tailored reviews →
+                                        </Link>
+                                    )}
                                 </div>
+                                {inlineFilteredReviews.length === 0 ? (
+                                    <p className="text-sm text-gray-500 py-4">
+                                        No reviews match this filter yet.
+                                    </p>
+                                ) : (
+                                    <div className="grid grid-cols-2 gap-4">
+                                        {inlineFilteredReviews.slice(0, 4).map((r: any) => (
+                                            <ReviewCard key={r.id} review={r} />
+                                        ))}
+                                    </div>
+                                )}
                             </div>
                         ) : (
                             <button onClick={() => setReviewsModalVisible(true)} className="text-sm text-gray-400 hover:text-gray-600">
@@ -2204,6 +2352,75 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 </div>
             )}
 
+            {/* Customer Review Photo Lightbox */}
+            {activeReviewPhoto && (
+                <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Customer review photo"
+                    className="fixed inset-0 z-[130] bg-black/85 flex items-center justify-center p-4"
+                    onClick={() => setActiveReviewPhoto(null)}
+                >
+                    <div
+                        className="relative max-w-md w-full rounded-2xl bg-white overflow-hidden shadow-2xl"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setActiveReviewPhoto(null)}
+                            aria-label="Close photo"
+                            className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 text-white flex items-center justify-center hover:bg-black/80"
+                        >
+                            <X className="w-4 h-4" />
+                        </button>
+                        <div className="bg-black flex items-center justify-center max-h-[60vh] overflow-hidden">
+                            <img src={activeReviewPhoto.url} alt={`Photo by ${activeReviewPhoto.userName}`} className="max-h-[60vh] w-full object-contain" />
+                        </div>
+                        <div className="p-4 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                                <p className="text-xs font-bold text-gray-900">{activeReviewPhoto.userName}</p>
+                                <div className="flex items-center gap-0.5">
+                                    {[1, 2, 3, 4, 5].map((s) => (
+                                        <Star
+                                            key={s}
+                                            className={`w-3 h-3 ${s <= activeReviewPhoto.rating ? "fill-yellow-400 text-yellow-400" : "text-gray-200"}`}
+                                        />
+                                    ))}
+                                </div>
+                            </div>
+                            {(activeReviewPhoto.variantTitle || activeReviewPhoto.reviewerSkinType || activeReviewPhoto.reviewerSkinTone) && (
+                                <div className="flex flex-wrap gap-1.5">
+                                    {activeReviewPhoto.variantTitle && (
+                                        <span className="text-[10px] font-medium bg-gray-100 text-gray-700 px-2 py-0.5 rounded-full">
+                                            Shade: {activeReviewPhoto.variantTitle}
+                                        </span>
+                                    )}
+                                    {(activeReviewPhoto.reviewerSkinType || activeReviewPhoto.reviewerSkinTone) && (
+                                        <span className="text-[10px] font-medium bg-pink-50 text-[#fc2779] px-2 py-0.5 rounded-full">
+                                            {[activeReviewPhoto.reviewerSkinType ? `${activeReviewPhoto.reviewerSkinType} skin` : null, activeReviewPhoto.reviewerSkinTone].filter(Boolean).join(" · ")}
+                                        </span>
+                                    )}
+                                </div>
+                            )}
+                            {activeReviewPhoto.comment && (
+                                <p className="text-xs text-gray-600 line-clamp-4 leading-relaxed">{activeReviewPhoto.comment}</p>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setActiveReviewPhoto(null)
+                                    setInlineReviewMode("with_photos")
+                                    setReviewsModalVisible(true)
+                                }}
+                                className="w-full mt-1 py-2 rounded-xl bg-gray-900 text-white text-xs font-semibold hover:bg-gray-800"
+                            >
+                                View All Photo Reviews
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
             {/* Review Modal */}
             <ReviewModal
                 visible={reviewsModalVisible}
@@ -2211,6 +2428,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 variants={product?.product_variants || []}
                 defaultOpenSubmit={reviewDeepLink.openSubmit}
                 defaultVariantTitle={reviewDeepLink.shade}
+                beautyProfile={initialBeautyProfile}
+                initialFilterMode={inlineReviewMode}
                 onClose={() => {
                     setReviewsModalVisible(false)
                     setReviewDeepLink({ openSubmit: false, shade: null })

@@ -4,13 +4,15 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/utils/supabase/client"
-import { ArrowLeft, Package, Clock, Truck, CheckCircle2, RefreshCw, XCircle, Store, MapPin, Star } from "lucide-react"
+import { ArrowLeft, Package, Clock, Truck, CheckCircle2, RefreshCw, XCircle, Store, MapPin, Star, CreditCard, Sparkles } from "lucide-react"
 import { useCart } from "@/components/store/use-cart"
 import { orderDiscounts } from "@/lib/order-discounts"
 import { classifyOrderPromo, resolveOrderBxgyLabel, type OrderPromoMeta } from "@/lib/order-promo-label"
 import { cancelOrderAndRestoreStock } from "@/app/actions/orders"
 import { getCustomerOrderPromoMeta } from "@/app/actions/order-promo"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
+import { loadRazorpayCheckout } from "@/lib/razorpay-checkout"
+import { COD_PREPAID_BONUS_COINS, isEligibleForCodPrepaid } from "@/lib/cod-prepaid"
 
 const STEP_MAP: Record<string, number> = {
   pending: 0, confirmed: 0,
@@ -50,6 +52,7 @@ export default function OrderDetailPage() {
     const [orderNotice, setOrderNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [cancelling, setCancelling] = useState(false)
     const [reordering, setReordering] = useState(false)
+    const [payingOnline, setPayingOnline] = useState(false)
     const [fallbackLabel, setFallbackLabel] = useState("")
     const [returnRequests, setReturnRequests] = useState<any[]>([])
     const [reviewedProductIds, setReviewedProductIds] = useState<Set<string>>(new Set())
@@ -232,6 +235,74 @@ export default function OrderDetailPage() {
             setOrderNotice({ type: "error", text: "Could not reorder items" })
         } finally {
             setReordering(false)
+        }
+    }
+
+    const handlePayOnline = async () => {
+        if (!order || payingOnline) return
+        setOrderNotice(null)
+        setPayingOnline(true)
+        try {
+            const createRes = await fetch(`/api/orders/${id}/create-prepaid-order`, { method: "POST" })
+            const createData = await createRes.json().catch(() => null)
+            if (!createRes.ok || !createData?.order_id) {
+                throw new Error(createData?.error || "Unable to start online payment")
+            }
+
+            const key = process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID
+            if (!key) {
+                throw new Error("Online payment is currently unavailable")
+            }
+
+            const Razorpay = await loadRazorpayCheckout()
+            const isNative = Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.())
+
+            await new Promise<void>((resolve, reject) => {
+                const rzp = new Razorpay({
+                    key,
+                    order_id: createData.order_id,
+                    amount: createData.amount,
+                    currency: createData.currency || "INR",
+                    name: "The Makeup Store",
+                    description: `Pay online for Order MUS-${order.id.slice(0, 8).toUpperCase()}`,
+                    ...(isNative ? { webview_intent: true } : {}),
+                    handler: async (response) => {
+                        try {
+                            const completeRes = await fetch(`/api/orders/${id}/complete-prepaid`, {
+                                method: "POST",
+                                headers: { "Content-Type": "application/json" },
+                                body: JSON.stringify(response),
+                            })
+                            const completeData = await completeRes.json().catch(() => null)
+                            if (!completeRes.ok || !completeData?.ok) {
+                                throw new Error(completeData?.error || "Payment verification failed")
+                            }
+                            await fetchOrder()
+                            const bonus = Number(completeData.bonusCoins || 0)
+                            setOrderNotice({
+                                type: "success",
+                                text: bonus > 0
+                                    ? `Paid online! Switched to prepaid and added +${bonus} bonus M Coins.`
+                                    : "Paid online! Your order is now prepaid.",
+                            })
+                            resolve()
+                        } catch (err) {
+                            reject(err)
+                        }
+                    },
+                    modal: {
+                        ondismiss: () => resolve(),
+                    },
+                })
+                rzp.open()
+            })
+        } catch (err: unknown) {
+            setOrderNotice({
+                type: "error",
+                text: err instanceof Error ? err.message : "Could not complete online payment",
+            })
+        } finally {
+            setPayingOnline(false)
         }
     }
 
@@ -652,6 +723,44 @@ export default function OrderDetailPage() {
                                 <span className="text-[9px] font-mono text-gray-300 ml-1">#{order.razorpay_payment_id.slice(-8)}</span>
                             )}
                         </div>
+                        {isEligibleForCodPrepaid(order) && (
+                            <div className="mt-3 rounded-xl border border-pink-100 bg-gradient-to-br from-pink-50/80 via-white to-amber-50/70 p-3.5 text-left space-y-2.5">
+                                <div className="flex items-start justify-between gap-2">
+                                    <div>
+                                        <p className="text-xs font-extrabold text-gray-900">
+                                            Switch to UPI / Pay Online Now
+                                        </p>
+                                        <p className="text-[11px] text-gray-600 mt-0.5 leading-snug">
+                                            Not home or prefer contactless delivery? Pay now to skip cash handling.
+                                        </p>
+                                    </div>
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                                        <Sparkles className="w-3 h-3" /> +{COD_PREPAID_BONUS_COINS} M Coins
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handlePayOnline}
+                                    disabled={payingOnline}
+                                    className="w-full py-2.5 px-4 rounded-xl bg-[#FC2779] text-white text-xs font-bold flex items-center justify-center gap-2 hover:bg-[#e41e6b] active:scale-[0.99] transition-all disabled:opacity-60"
+                                >
+                                    {payingOnline ? (
+                                        <>
+                                            <svg className="w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">
+                                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
+                                            </svg>
+                                            <span>Starting Razorpay...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <CreditCard className="w-4 h-4" />
+                                            <span>Pay ₹{Math.round(Number(order.total)).toLocaleString("en-IN")} Online (+{COD_PREPAID_BONUS_COINS} M Coins)</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        )}
                     </div>
 
                     <p className="text-[10px] tracking-wider text-gray-300 my-2.5 text-center">- - - - - - - - - - - - - - - -</p>

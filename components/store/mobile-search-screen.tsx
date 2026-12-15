@@ -4,7 +4,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Clock, MessageSquareText, Search, X } from 'lucide-react'
 import { isAiChatEnabled, openBeautyAdvisor } from './beauty-advisor-widget'
-import type { CatalogCategory } from '@/lib/storefront-catalog'
+import { ACTIVE_INGREDIENTS, type CatalogCategory } from '@/lib/storefront-catalog'
 import type { readDiscoveryHistory } from '@/lib/storefront-history'
 
 const TRENDING_TERMS = ['Lipstick', 'Sunscreen', 'Niacinamide', 'Concealer', 'Foundation', 'Moisturizer'] as const
@@ -64,6 +64,20 @@ export function SearchLanding({ history, categories, onSearch, onClear }: {
         >
           On Sale
         </Link>
+      </div>
+    </div>
+    <div className="px-4 pt-4">
+      <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-[0.14em] text-gray-400">Shop by active ingredient</h2>
+      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        {ACTIVE_INGREDIENTS.slice(0, 8).map(active => (
+          <Link
+            key={active.slug}
+            href={`/search?ingredient=${encodeURIComponent(active.slug)}`}
+            className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-pink-200 bg-pink-50/70 px-3.5 py-1.5 text-xs font-semibold text-[#fc2779] transition-colors hover:bg-pink-100/70"
+          >
+            {active.label}
+          </Link>
+        ))}
       </div>
     </div>
     {brands.length > 0 && <div className="pt-4">

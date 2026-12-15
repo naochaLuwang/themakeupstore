@@ -21,6 +21,7 @@ export default async function RoutineBuilderPage() {
     q: "",
     categories: [],
     brands: [],
+    ingredients: [],
     price: "",
     inStock: true,
     onSale: false,

@@ -49,7 +49,7 @@ async function loadCatalog() {
   const page = catalogReader()
   const [products, categories, flash, concerns] = await Promise.all([
     readCatalogPages<CatalogProduct>((from, to) => page('products', from, to,
-      'id,name,slug,description,brand,category_id,base_price,thumbnail_url,created_at,has_variants,tag,discount_type,discount_value,product_categories(category_id),product_concerns(concern_id),product_variants(id,title,price,stock,image_url,hex_code,discount_type,discount_value)', true), 250),
+      'id,name,slug,description,ingredients,brand,category_id,base_price,thumbnail_url,created_at,has_variants,tag,discount_type,discount_value,product_categories(category_id),product_concerns(concern_id),product_variants(id,title,price,stock,image_url,hex_code,discount_type,discount_value)', true), 250),
     readStoreCategories(),
     readCatalogPages<FlashSaleRow>((from, to) => page('flash_sales', from, to, 'id,name,product_id,category_id,brand,scope,discount_type,discount_value,label,starts_at,ends_at,is_active,lifecycle,target_config,early_access_config', true), 100),
     readCatalogPages<CatalogConcern>((from, to) => page('concerns', from, to, 'id,name,slug'), 100),

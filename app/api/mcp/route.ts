@@ -165,6 +165,7 @@ export async function POST(request: Request) {
             q: query,
             categories: [],
             brands: [],
+            ingredients: [],
             price: "",
             inStock: false,
             onSale: false,

@@ -3,10 +3,12 @@
 import * as React from "react"
 import Link from "next/link"
 import Image from "next/image"
+import { useRouter, useSearchParams } from "next/navigation"
 import { motion } from "framer-motion"
 import { Sparkles, ChevronRight } from "lucide-react"
 import { Breadcrumbs } from "@/components/store/breadcrumbs"
 import SkincareRoutineFinder from "@/components/store/skincare-routine-finder"
+import { ACTIVE_INGREDIENTS } from "@/lib/storefront-catalog"
 
 interface Props {
     initialSubcategories: { id: string; name: string; slug: string }[];
@@ -169,15 +171,20 @@ export default function SkincareAccessoriesClient({ initialSubcategories, childr
                 {/* Products Grid */}
                 <section className="pb-24 md:pb-32 bg-white">
                     <div className="max-w-7xl mx-auto px-6">
-                        <div className="pt-20 pb-12 flex items-end justify-between border-b border-stone-100">
-                            <div>
-                                <span className="text-[10px] font-medium uppercase tracking-[0.3em] text-stone-400 block mb-3">
-                                    The Collection
-                                </span>
-                                <h2 className="text-2xl md:text-3xl font-serif italic text-stone-900">
-                                    All Selections
-                                </h2>
+                        <div className="pt-20 pb-8 flex flex-col gap-4 border-b border-stone-100">
+                            <div className="flex items-end justify-between">
+                                <div>
+                                    <span className="text-[10px] font-medium uppercase tracking-[0.3em] text-stone-400 block mb-3">
+                                        The Collection
+                                    </span>
+                                    <h2 className="text-2xl md:text-3xl font-serif italic text-stone-900">
+                                        All Selections
+                                    </h2>
+                                </div>
                             </div>
+                            <React.Suspense fallback={null}>
+                                <SkincareIngredientChips />
+                            </React.Suspense>
                         </div>
                         {children}
                     </div>
@@ -190,4 +197,52 @@ export default function SkincareAccessoriesClient({ initialSubcategories, childr
             />
         </div>
     );
+}
+
+function SkincareIngredientChips() {
+    const router = useRouter()
+    const searchParams = useSearchParams()
+    const selected = searchParams.getAll("ingredient")
+
+    const toggleIngredient = (slug: string) => {
+        const next = new URLSearchParams(searchParams.toString())
+        const current = next.getAll("ingredient")
+        next.delete("ingredient")
+        const updated = current.includes(slug)
+            ? current.filter((item) => item !== slug)
+            : [...current, slug]
+        for (const item of updated) {
+            next.append("ingredient", item)
+        }
+        const qs = next.toString()
+        router.replace(qs ? `/skincare-accessories?${qs}` : "/skincare-accessories", { scroll: false })
+    }
+
+    return (
+        <div className="space-y-2">
+            <span className="text-[10px] font-medium uppercase tracking-[0.25em] text-stone-400 block">
+                Shop by Active Ingredient
+            </span>
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                {ACTIVE_INGREDIENTS.slice(0, 8).map((ing) => {
+                    const active = selected.includes(ing.slug)
+                    return (
+                        <button
+                            key={ing.slug}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleIngredient(ing.slug)}
+                            className={`shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                                active
+                                    ? "border-stone-900 bg-stone-900 text-white"
+                                    : "border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-400 hover:bg-white"
+                            }`}
+                        >
+                            {ing.label}
+                        </button>
+                    )
+                })}
+            </div>
+        </div>
+    )
 }

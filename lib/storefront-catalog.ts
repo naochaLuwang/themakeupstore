@@ -6,21 +6,37 @@ export type CatalogSort = 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 
 export interface CatalogCategory { id: string; name: string; slug: string; parent_id: string | null; is_active: boolean; image_url?: string | null }
 export interface CatalogConcern { id: string; name: string; slug: string }
 export interface CatalogProduct extends CatalogPricingProduct {
-  id: string; name: string; slug: string; description?: string | null; brand: string | null
+  id: string; name: string; slug: string; description?: string | null; ingredients?: string | null; brand: string | null
   thumbnail_url: string | null; created_at: string; has_variants: boolean; tag?: string | null
   product_variants: { id: string; price: number; stock: number; title: string; image_url?: string | null; hex_code?: string | null; discount_type?: string | null; discount_value?: number | null }[]
   product_categories: { category_id: string }[]
   product_concerns?: { concern_id: string }[]
 }
-export interface CatalogState { q: string; categories: string[]; brands: string[]; price: string; inStock: boolean; onSale: boolean; sort: CatalogSort }
+export interface CatalogState { q: string; categories: string[]; brands: string[]; ingredients: string[]; price: string; inStock: boolean; onSale: boolean; sort: CatalogSort }
 export interface CatalogScope { category?: string; extraCategories?: string[]; concern?: string }
+export interface CatalogIngredientFacet { slug: string; label: string; count: number }
 export interface CatalogResult {
   products: CatalogProduct[]; total: number
-  facets: { brands: string[]; categories: CatalogCategory[] }
+  facets: { brands: string[]; categories: CatalogCategory[]; ingredients?: CatalogIngredientFacet[] }
   suggestions: { name: string; slug: string }[]; sales: FlashSaleRow[]; validUntil: number
   userTier?: LoyaltyTier | null
   fallbackProducts?: CatalogProduct[]
 }
+export const ACTIVE_INGREDIENTS = [
+  { slug: 'hyaluronic', label: 'Hyaluronic Acid', terms: ['hyaluronic', 'sodium hyaluronate'] },
+  { slug: 'niacinamide', label: 'Niacinamide', terms: ['niacinamide'] },
+  { slug: 'spf', label: 'SPF 50 / Sun Care', terms: ['spf', 'sunscreen', 'sunblock'] },
+  { slug: 'ceramide', label: 'Ceramides', terms: ['ceramide', 'ceramides'] },
+  { slug: 'peptide', label: 'Peptides', terms: ['peptide', 'peptides'] },
+  { slug: 'centella', label: 'Centella / Cica', terms: ['centella', 'cica', 'madecassoside'] },
+  { slug: 'vitamin-c', label: 'Vitamin C', terms: ['vitamin c', 'vit c', 'ascorbic'] },
+  { slug: 'salicylic', label: 'Salicylic Acid', terms: ['salicylic', 'bha'] },
+  { slug: 'tea-tree', label: 'Tea Tree', terms: ['tea tree'] },
+  { slug: 'glycolic', label: 'Glycolic Acid', terms: ['glycolic', 'aha'] },
+  { slug: 'snail', label: 'Snail Mucin', terms: ['snail'] },
+  { slug: 'retinol', label: 'Retinol', terms: ['retinol', 'retinoid'] },
+] as const
+export type ActiveIngredientSlug = (typeof ACTIVE_INGREDIENTS)[number]['slug']
 export const CATALOG_PRICES = [
   { value: 'under-500', label: 'Under ₹500', min: 0, max: 500 },
   { value: '500-1000', label: '₹500–₹1,000', min: 500, max: 1000 },
@@ -36,6 +52,7 @@ export function readCatalogState(params: URLSearchParams, search = false): Catal
   const rawSort = params.get('sort')
   return { q: (params.get('q') || params.get('search') || '').trim().slice(0, 150),
     categories: list(params.getAll('category')), brands: list(params.getAll('brand')),
+    ingredients: list(params.getAll('ingredient')).filter(slug => ACTIVE_INGREDIENTS.some(a => a.slug === slug)),
     price: CATALOG_PRICES.some(p => p.value === params.get('price')) ? params.get('price')! : '',
     inStock: params.get('stock') === 'in',
     onSale: params.get('sale') === '1',
@@ -43,7 +60,7 @@ export function readCatalogState(params: URLSearchParams, search = false): Catal
   }
 }
 export function catalogFilterCount(state: CatalogState) {
-  return state.categories.length + state.brands.length + Number(!!state.price) + Number(state.inStock) + Number(state.onSale)
+  return state.categories.length + state.brands.length + state.ingredients.length + Number(!!state.price) + Number(state.inStock) + Number(state.onSale)
 }
 export function isIdleSearchState(state: CatalogState, search = false) {
   return search && state.q.trim().length < 2 && catalogFilterCount(state) === 0
@@ -64,6 +81,7 @@ export function catalogParams(state: CatalogState, search = false) {
   if (state.q) params.set('q', state.q)
   for (const value of list(state.categories)) params.append('category', value)
   for (const value of list(state.brands)) params.append('brand', value)
+  for (const value of list(state.ingredients)) params.append('ingredient', value)
   if (state.price) params.set('price', state.price)
   if (state.inStock) params.set('stock', 'in')
   if (state.onSale) params.set('sale', '1')
@@ -114,6 +132,16 @@ export function searchScore(product: CatalogProduct, query: string, categoryName
   return score
 }
 export const catalogInStock = productInStock
+export function productMatchedIngredients(product: CatalogProduct, categoryNames: string): Set<string> {
+  const haystack = ` ${normalizeSearch(`${product.name} ${product.description || ''} ${product.ingredients || ''} ${categoryNames}`)} `
+  const matched = new Set<string>()
+  for (const active of ACTIVE_INGREDIENTS) {
+    if (active.terms.some(term => haystack.includes(` ${term} `) || haystack.includes(` ${term}`))) {
+      matched.add(active.slug)
+    }
+  }
+  return matched
+}
 export function browseCategoryFacets(categories: CatalogCategory[]) {
   const byId = new Map(categories.map(c => [c.id, c]))
   return categories.filter(category => {
@@ -152,15 +180,19 @@ export function queryCatalog(products: CatalogProduct[], categories: CatalogCate
       let parent = byId.get(id)?.parent_id
       while (parent && !ancestors.has(parent)) { ancestors.add(parent); parent = byId.get(parent)?.parent_id }
     }
-    const score = searchScore(product, state.q, [...ancestors].map(id => byId.get(id)?.name || '').join(' '))
+    const categoryNames = [...ancestors].map(id => byId.get(id)?.name || '').join(' ')
+    const score = searchScore(product, state.q, categoryNames)
     if (!score) return []
     const pricing = productFlashPricing(product, sales, now, userTier)
-    return [{ product, score, price: pricing.salePrice, onSale: pricing.salePrice < pricing.mrp, stock: catalogInStock(product), ids, ancestors }]
+    const ingredientsMatched = productMatchedIngredients(product, categoryNames)
+    return [{ product, score, price: pricing.salePrice, onSale: pricing.salePrice < pricing.mrp, stock: catalogInStock(product), ids, ancestors, ingredientsMatched }]
   })
   const range = CATALOG_PRICES.find(p => p.value === state.price)
   const brands = new Set(state.brands.map(normalizeSearch))
   const filtered = rows.filter(row => (!state.categories.length || row.ids.some(id => selectedIds.has(id))) &&
-    (!state.brands.length || brands.has(normalizeSearch(row.product.brand || ''))) && (!state.inStock || row.stock) &&
+    (!state.brands.length || brands.has(normalizeSearch(row.product.brand || ''))) &&
+    (!state.ingredients.length || state.ingredients.some(slug => row.ingredientsMatched.has(slug))) &&
+    (!state.inStock || row.stock) &&
     (!state.onSale || row.onSale) &&
     (!range || (row.price >= range.min && row.price < range.max)))
   filtered.sort((a, b) => {
@@ -191,7 +223,15 @@ export function queryCatalog(products: CatalogProduct[], categories: CatalogCate
     : undefined
   return { products: filtered.slice(0, limit).map(({ product: p }) => serializeProduct(p)), total: filtered.length,
     facets: { brands: [...new Map(rows.map(r => r.product.brand).filter((b): b is string => !!b).map(b => [normalizeSearch(b), b])).values()].sort(),
-      categories: categories.filter(c => visible(c.id) && rows.some(r => r.ancestors.has(c.id))).sort((a, b) => a.name.localeCompare(b.name)) },
+      categories: categories.filter(c => visible(c.id) && rows.some(r => r.ancestors.has(c.id))).sort((a, b) => a.name.localeCompare(b.name)),
+      ingredients: ACTIVE_INGREDIENTS
+        .map(active => ({
+          slug: active.slug,
+          label: active.label,
+          count: rows.reduce((n, row) => n + Number(row.ingredientsMatched.has(active.slug)), 0),
+        }))
+        .filter(item => item.count > 0)
+        .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)) },
     suggestions: state.q.length >= 2 ? categories.filter(c => visible(c.id) && normalizeSearch(c.name).includes(normalizeSearch(state.q)))
       .slice(0, 4).map(c => ({ name: c.name, slug: c.slug })) : [], sales,
     userTier,

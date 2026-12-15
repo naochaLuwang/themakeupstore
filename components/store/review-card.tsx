@@ -12,6 +12,8 @@ interface ReviewCardProps {
         comment: string
         is_verified?: boolean | null
         variant_title?: string | null
+        reviewer_skin_type?: string | null
+        reviewer_skin_tone?: string | null
         photo_urls?: string[] | null
         helpful_count?: number | null
         created_at: string
@@ -63,6 +65,11 @@ export function ReviewCard({ review, voted = false, onToggleHelpful, onPhotoClic
                         {review.variant_title && (
                             <span className="text-[10px] font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
                                 Shade: {review.variant_title}
+                            </span>
+                        )}
+                        {(review.reviewer_skin_type || review.reviewer_skin_tone) && (
+                            <span className="text-[10px] font-medium text-[#fc2779] bg-pink-50 px-2 py-0.5 rounded-full">
+                                {[review.reviewer_skin_type ? `${review.reviewer_skin_type} skin` : null, review.reviewer_skin_tone].filter(Boolean).join(" · ")}
                             </span>
                         )}
                     </div>

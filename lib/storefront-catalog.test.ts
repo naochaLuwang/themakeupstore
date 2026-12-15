@@ -132,4 +132,12 @@ describe('storefront catalog discovery', () => {
     expect(emptySearch.total).toBe(0)
     expect(emptySearch.fallbackProducts?.map(p => p.id)).toEqual(['discounted', 'regular'])
   })
+  it('filters by active ingredients and returns matching ingredient facets', () => {
+    const serum = product('serum', { name: '10% Niacinamide Serum', ingredients: 'Aqua, Niacinamide, Zinc PCA' })
+    const cream = product('cream', { name: 'Ceramide Barrier Cream', description: 'Rich hyaluronic hydration' })
+    const res = queryCatalog([serum, cream], categories, [], state('ingredient=niacinamide'))
+    expect(res.products.map(p => p.id)).toEqual(['serum'])
+    expect(res.facets.ingredients?.map(i => i.slug)).toEqual(expect.arrayContaining(['niacinamide', 'ceramide', 'hyaluronic']))
+    expect(catalogParams(state('ingredient=niacinamide'), true).getAll('ingredient')).toEqual(['niacinamide'])
+  })
 })

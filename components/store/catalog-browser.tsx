@@ -7,7 +7,7 @@ import { Search, SlidersHorizontal, X, Loader2, MessageSquareText } from 'lucide
 import { isAiChatEnabled, openBeautyAdvisor } from './beauty-advisor-widget'
 import { ProductCard } from './product-card'
 import { useFlashSales } from './flash-sales-provider'
-import { CATALOG_PRICES, CATALOG_SORTS, browseCategoryFacets, catalogFilterCount, catalogParams, isIdleSearchState, readCatalogState, type CatalogResult, type CatalogScope, type CatalogState } from '@/lib/storefront-catalog'
+import { ACTIVE_INGREDIENTS, CATALOG_PRICES, CATALOG_SORTS, browseCategoryFacets, catalogFilterCount, catalogParams, isIdleSearchState, readCatalogState, type CatalogResult, type CatalogScope, type CatalogState } from '@/lib/storefront-catalog'
 import { clearDiscoveryHistory, readDiscoveryHistory, rememberSearch, rememberViewedProduct } from '@/lib/storefront-history'
 import { rememberBrowseOrigin, restoreBrowseScroll } from '@/lib/storefront-navigation'
 import { discoveryEvent } from '@/lib/storefront-events'
@@ -16,7 +16,7 @@ import { ShopMerchandising } from './shop-merchandising'
 import { ShopBackToTop } from './shop-back-to-top'
 
 const cache = new Map<string, { data: CatalogResult; expires: number }>()
-const clearFilters = (state: CatalogState): CatalogState => ({ ...state, categories: [], brands: [], price: '', inStock: false, onSale: false })
+const clearFilters = (state: CatalogState): CatalogState => ({ ...state, categories: [], brands: [], ingredients: [], price: '', inStock: false, onSale: false })
 export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all products', presentation = 'shop', initialResult }: { search?: boolean; scope?: CatalogScope; title?: string; presentation?: 'shop' | 'collection' | 'editorial' | 'fun-size'; initialResult?: CatalogResult }) {
   const pathname = usePathname(), params = useSearchParams()
   const { userTier: contextUserTier } = useFlashSales()
@@ -131,7 +131,7 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
     }
     return () => { current = false; controller.abort(); if (timer) clearTimeout(timer) }
   }, [key, effectiveTier, routeKey, stateJson, scopeJson, search, pathname, reload, initialResult])
-  const updateFilter = (name: 'brands' | 'categories', value: string) => setDraft(previous => ({ ...previous,
+  const updateFilter = (name: 'brands' | 'categories' | 'ingredients', value: string) => setDraft(previous => ({ ...previous,
     [name]: previous[name].includes(value) ? previous[name].filter(v => v !== value) : [...previous[name], value] }))
   function submit() {
     if (text.trim().length >= 2) { rememberSearch(text); discoveryEvent('search', { query: text.trim(), source: 'results' }) }
@@ -235,8 +235,21 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
                   <fieldset><legend className="mb-2 text-sm font-semibold">Categories</legend>
                     {browseCategoryFacets(result?.facets.categories || []).map(category => <label key={category.id} className="flex min-h-11 items-center gap-3 text-sm"><input type="checkbox" checked={draft.categories.includes(category.slug)} onChange={() => updateFilter('categories', category.slug)} className="h-5 w-5 shrink-0 accent-pink-600" />{category.name}</label>)}
                   </fieldset>
+                  {(result?.facets.ingredients?.length || 0) > 0 && (
+                    <fieldset><legend className="mb-2 text-sm font-semibold">Active Ingredients</legend>
+                      {(result?.facets.ingredients || []).map(ing => (
+                        <label key={ing.slug} className="flex min-h-11 items-center justify-between gap-3 text-sm">
+                          <span className="flex items-center gap-3">
+                            <input type="checkbox" checked={draft.ingredients.includes(ing.slug)} onChange={() => updateFilter('ingredients', ing.slug)} className="h-5 w-5 shrink-0 accent-pink-600" />
+                            {ing.label}
+                          </span>
+                          <span className="text-xs text-slate-400 tabular-nums">{ing.count}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
                 </div>
-                <div className="flex gap-3 border-t border-slate-100 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"><button className="min-h-11 rounded-xl border border-slate-200 px-5 text-sm font-semibold" onClick={() => setDraft(clearFilters(draft))}>Reset</button><button className="min-h-11 flex-1 rounded-xl bg-[#fc2779] px-4 text-sm font-semibold text-white" onClick={() => { navigate(draft); setFilterOpen(false); discoveryEvent('filter', { query: draft.q, count: draft.categories.length + draft.brands.length + Number(!!draft.price) + Number(draft.inStock) + Number(draft.onSale) }) }}>Show results</button></div>
+                <div className="flex gap-3 border-t border-slate-100 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]"><button className="min-h-11 rounded-xl border border-slate-200 px-5 text-sm font-semibold" onClick={() => setDraft(clearFilters(draft))}>Reset</button><button className="min-h-11 flex-1 rounded-xl bg-[#fc2779] px-4 text-sm font-semibold text-white" onClick={() => { navigate(draft); setFilterOpen(false); discoveryEvent('filter', { query: draft.q, count: draft.categories.length + draft.brands.length + draft.ingredients.length + Number(!!draft.price) + Number(draft.inStock) + Number(draft.onSale) }) }}>Show results</button></div>
               </Dialog.Content>
             </Dialog.Portal>
           </Dialog.Root>
@@ -268,6 +281,20 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
           >
             Under ₹500
           </button>
+          {(scope.category === 'skincare' || search) && (result?.facets.ingredients || []).slice(0, 6).map((ing) => {
+            const active = state.ingredients.includes(ing.slug)
+            return (
+              <button
+                key={ing.slug}
+                type="button"
+                aria-pressed={active}
+                onClick={() => navigate({ ...state, ingredients: active ? state.ingredients.filter((s) => s !== ing.slug) : [...state.ingredients, ing.slug] })}
+                className={`min-h-8 shrink-0 rounded-full border px-3 text-[11px] font-semibold transition-colors ${active ? 'border-[#fc2779] bg-[#fc2779] text-white' : 'border-stone-200 bg-stone-50 text-stone-700 hover:border-stone-400'}`}
+              >
+                {ing.label}
+              </button>
+            )
+          })}
           {(result?.facets.brands || []).slice(0, 4).map((brand) => {
             const active = state.brands.includes(brand)
             return (
@@ -286,6 +313,7 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
       )}
     </div>
     {count > 0 && <div className="flex flex-wrap gap-2 px-4 py-2" aria-label="Applied filters">
+      {state.ingredients.map(slug => <button key={slug} className="min-h-9 rounded-full border border-[#fc2779]/30 bg-[#fc2779]/10 px-3 text-[11px] font-medium text-[#fc2779]" aria-label={'Remove ingredient ' + slug} onClick={() => navigate({ ...state, ingredients: state.ingredients.filter(i => i !== slug) })}>{ACTIVE_INGREDIENTS.find(a => a.slug === slug)?.label || slug} ×</button>)}
       {state.brands.map(brand => <button key={brand} className="min-h-9 rounded-full border border-[#fc2779]/30 bg-[#fc2779]/10 px-3 text-[11px] font-medium text-[#fc2779]" aria-label={'Remove brand ' + brand} onClick={() => navigate({ ...state, brands: state.brands.filter(b => b !== brand) })}>{brand} ×</button>)}
       {state.categories.map(slug => <button key={slug} className="min-h-9 rounded-full border border-[#fc2779]/30 bg-[#fc2779]/10 px-3 text-[11px] font-medium text-[#fc2779]" aria-label={'Remove category ' + slug} onClick={() => navigate({ ...state, categories: state.categories.filter(c => c !== slug) })}>{result?.facets.categories.find(c => c.slug === slug)?.name || slug} ×</button>)}
       {state.price && <button className="min-h-9 rounded-full border border-[#fc2779]/30 bg-[#fc2779]/10 px-3 text-[11px] font-medium text-[#fc2779]" aria-label="Remove price filter" onClick={() => navigate({ ...state, price: '' })}>{CATALOG_PRICES.find(p => p.value === state.price)?.label} ×</button>}
