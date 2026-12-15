@@ -338,6 +338,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [brandProducts, setBrandProducts] = useState<any[]>([])
     const [recsLoading, setRecsLoading] = useState(true)
     const [reviewsModalVisible, setReviewsModalVisible] = useState(false)
+    const [reviewDeepLink, setReviewDeepLink] = useState<{ openSubmit: boolean; shade: string | null }>({
+        openSubmit: false,
+        shade: null,
+    })
 
     const productReviews = initialProduct.product_reviews || []
     const initialAvgRating = productReviews.length > 0
@@ -353,6 +357,18 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
 
     const scrollRef = useRef<HTMLDivElement>(null)
     const imageContainerRef = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        if (typeof window === "undefined") return
+        const params = new URLSearchParams(window.location.search)
+        if (params.get("review") === "1") {
+            setReviewDeepLink({
+                openSubmit: true,
+                shade: params.get("shade")?.trim() || null,
+            })
+            setReviewsModalVisible(true)
+        }
+    }, [initialProduct.id])
 
     useEffect(() => {
         addToRecentlyViewed({
@@ -2140,7 +2156,12 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 visible={reviewsModalVisible}
                 productId={product.id}
                 variants={product?.product_variants || []}
-                onClose={() => setReviewsModalVisible(false)}
+                defaultOpenSubmit={reviewDeepLink.openSubmit}
+                defaultVariantTitle={reviewDeepLink.shade}
+                onClose={() => {
+                    setReviewsModalVisible(false)
+                    setReviewDeepLink({ openSubmit: false, shade: null })
+                }}
             />
 
             {compareShadesOpen && (

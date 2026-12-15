@@ -68,16 +68,35 @@ export function NavSearch() {
   return <div ref={root} className="relative w-full" onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false) }}>
     <form
       role="search"
+      action="/search"
+      method="GET"
       {...({
         toolname: "search_products",
         tooldescription: "Search makeup and skincare products by name, brand, or shade.",
       } as Record<string, string>)}
-      onSubmit={event => { event.preventDefault(); navigate(active >= 0 && suggestions[active] ? suggestions[active].href : allHref) }}
+      onSubmit={event => {
+        event.preventDefault()
+        const submitEvt = event.nativeEvent as SubmitEvent & {
+          agentInvoked?: boolean
+          respondWith?: (promise: Promise<unknown>) => void
+        }
+        const trimmed = query.trim().slice(0, 150)
+        if (submitEvt?.agentInvoked && typeof submitEvt.respondWith === 'function') {
+          submitEvt.respondWith(
+            fetch('/api/products/search?' + new URLSearchParams({ q: trimmed, limit: '10' }))
+              .then(r => (r.ok ? r.json() : { total: 0, products: [] }))
+              .catch(() => ({ total: 0, products: [] }))
+          )
+          return
+        }
+        navigate(active >= 0 && suggestions[active] ? suggestions[active].href : allHref)
+      }}
     >
       <div className="flex h-11 items-center gap-2 rounded-full border border-pink-50/50 bg-slate-100/40 px-4 backdrop-blur-sm transition-all focus-within:bg-white focus-within:border-[#fc2779]/30 focus-within:ring-2 focus-within:ring-pink-100">
         <Search className="h-4 w-4 shrink-0 text-pink-600" aria-hidden="true" />
-        <input ref={field} role="combobox" aria-label="Search products, brands and shades" aria-autocomplete="list"
+        <input ref={field} name="q" role="combobox" aria-label="Search products, brands and shades" aria-autocomplete="list"
           aria-expanded={open} aria-controls={id + '-options'} aria-activedescendant={open && active >= 0 ? id + '-' + active : undefined}
+          {...({ toolparamdescription: "Search term, brand, or product shade" } as Record<string, string>)}
           value={query} placeholder="SHOP BY BRAND OR PRODUCT" type="search" enterKeyHint="search" autoComplete="off" maxLength={150}
           onFocus={() => setOpen(true)} onChange={event => { setQuery(event.target.value); setOpen(true); setActive(-1) }}
           onKeyDown={event => {

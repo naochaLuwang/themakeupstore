@@ -3,6 +3,7 @@
 import { revalidatePath, revalidateTag } from "next/cache"
 import { requireAdmin } from "@/lib/admin"
 import { uploadStoreImage, deleteStoreImage } from "@/lib/storage"
+import { getZeroStockVariantIds, notifyNewlyRestockedVariants } from "@/lib/restock-alerts"
 
 /**
  * CREATE PRODUCT
@@ -220,6 +221,7 @@ export async function updateProduct(productId: string, formData: FormData) {
                 .map((v: any) => v.id)
                 .filter((id: string) => id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
             const idsToRemove = existingIds.filter(id => !incomingIds.includes(id))
+            const zeroStockVariantIds = await getZeroStockVariantIds(supabase, incomingIds)
 
             if (idsToRemove.length > 0) {
                 await supabase.from("variant_images").delete().in("product_variant_id", idsToRemove)
@@ -259,13 +261,27 @@ export async function updateProduct(productId: string, formData: FormData) {
                     await supabase.from("variant_images").insert(variantImageLinks)
                 }
             }
+
+            await notifyNewlyRestockedVariants(supabase, zeroStockVariantIds)
         } else {
+            const { data: defaultVariant } = await supabase
+                .from("product_variants")
+                .select("id, stock")
+                .eq("product_id", productId)
+                .eq("is_default", true)
+                .maybeSingle()
+
+            const nextStock = Number(payload.stock ?? 0)
             await supabase.from("product_variants").update({
-                stock: Number(payload.stock ?? 0),
+                stock: nextStock,
                 price: Number(payload.base_price),
                 discount_type: payload.discount_type,
                 discount_value: Number(payload.discount_value),
             }).eq("product_id", productId).eq("is_default", true)
+
+            if (defaultVariant?.id && Number(defaultVariant.stock ?? 0) <= 0 && nextStock > 0) {
+                await notifyNewlyRestockedVariants(supabase, [defaultVariant.id])
+            }
         }
 
         revalidateTag("storefront-discovery-catalog", { expire: 0 })

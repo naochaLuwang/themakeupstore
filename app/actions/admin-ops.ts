@@ -2,6 +2,7 @@
 
 import { revalidatePath, revalidateTag } from "next/cache"
 import { requireAdmin } from "@/lib/admin"
+import { getZeroStockVariantIds, notifyNewlyRestockedVariants } from "@/lib/restock-alerts"
 
 const ALLOWED_LEGAL_KEYS = new Set([
   "terms_and_conditions",
@@ -145,6 +146,10 @@ export async function bulkUpdateVariantStock(
   }
 
   const { supabase } = await requireAdmin()
+  const zeroStockIds = await getZeroStockVariantIds(
+    supabase,
+    cleaned.filter((row) => row.stock > 0).map((row) => row.id)
+  )
 
   const batchSize = 25
   for (let i = 0; i < cleaned.length; i += batchSize) {
@@ -158,6 +163,10 @@ export async function bulkUpdateVariantStock(
     if (failed?.error) {
       return { ok: false as const, error: failed.error.message }
     }
+  }
+
+  if (zeroStockIds.length > 0) {
+    await notifyNewlyRestockedVariants(supabase, zeroStockIds)
   }
 
   revalidatePath("/admin/inventory")

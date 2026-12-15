@@ -6,12 +6,18 @@ import { logPageView } from "@/app/actions/traffic"
 
 function getOrCreateSessionId(): string {
   const key = "tmk_session_id"
-  let id = localStorage.getItem(key)
-  if (!id) {
-    id = crypto.randomUUID()
-    localStorage.setItem(key, id)
+  try {
+    let id = window.localStorage.getItem(key)
+    if (!id) {
+      id = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `sess-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+      window.localStorage.setItem(key, id)
+    }
+    return id
+  } catch {
+    return `ephemeral-${Date.now()}`
   }
-  return id
 }
 
 export function PageTracker() {
@@ -25,7 +31,7 @@ export function PageTracker() {
     const sessionId = getOrCreateSessionId()
     const device = navigator.userAgent || "unknown"
 
-    logPageView(sessionId, pathname, device)
+    Promise.resolve(logPageView(sessionId, pathname, device)).catch(() => {})
   }, [pathname])
 
   return null

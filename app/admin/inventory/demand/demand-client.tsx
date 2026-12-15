@@ -2,7 +2,7 @@
 
 import { useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
-import { markNotified, batchMarkNotified } from "@/app/actions/demand"
+import { markNotified, batchMarkNotified, notifyReadyRestockLeads } from "@/app/actions/demand"
 import { toast } from "sonner"
 import {
     Search, Package, Square, CheckSquare, Bell, BellOff,
@@ -24,6 +24,7 @@ export default function DemandPageClient({
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
     const [notifyingId, setNotifyingId] = useState<string | null>(null)
     const [isBatchNotifying, setIsBatchNotifying] = useState(false)
+    const [isNotifyingReady, setIsNotifyingReady] = useState(false)
     const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
     const filtered = useMemo(() => {
@@ -99,6 +100,7 @@ export default function DemandPageClient({
     const maxTrend = Math.max(...trend.map((w) => w.count), 1)
 
     const pendingCount = grouped.reduce((s, g) => s + g.count - g.notifiedCount, 0)
+    const readyVariants = grouped.filter((g) => g.stock > 0 && g.count - g.notifiedCount > 0)
     const totalLeads = initialData.length
 
     const toggleExpand = (id: string) => {
@@ -159,6 +161,23 @@ export default function DemandPageClient({
             toast.error(err.message || "Error")
         } finally {
             setIsBatchNotifying(false)
+        }
+    }
+
+    const handleNotifyReady = async () => {
+        setIsNotifyingReady(true)
+        try {
+            const res = await notifyReadyRestockLeads()
+            if (res.variants === 0) {
+                toast.info("No in-stock waiting alerts found")
+            } else {
+                toast.success(`Notified ${res.notified} lead${res.notified === 1 ? "" : "s"} across ${res.variants} restocked variant${res.variants === 1 ? "" : "s"}`)
+            }
+            router.refresh()
+        } catch (err: any) {
+            toast.error(err.message || "Could not send restock alerts")
+        } finally {
+            setIsNotifyingReady(false)
         }
     }
 
@@ -257,6 +276,16 @@ export default function DemandPageClient({
                         <Download className="w-4 h-4 stroke-[1.5]" />
                         Export
                     </button>
+                    {readyVariants.length > 0 && (
+                        <button
+                            onClick={handleNotifyReady}
+                            disabled={isNotifyingReady}
+                            className="h-9 px-3.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold tracking-normal flex items-center gap-1.5 hover:bg-emerald-700 transition-colors disabled:opacity-50"
+                        >
+                            {isNotifyingReady ? <Loader2 className="w-4 h-4 animate-spin stroke-[1.5]" /> : <Zap className="w-4 h-4 stroke-[1.5]" />}
+                            Notify Ready ({readyVariants.length})
+                        </button>
+                    )}
                     {selectedIds.size > 0 && (
                         <>
                             <Link

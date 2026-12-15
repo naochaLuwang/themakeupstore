@@ -4,7 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { useParams, useRouter } from "next/navigation"
 import Link from "next/link"
 import { createClient } from "@/utils/supabase/client"
-import { ArrowLeft, Package, Clock, Truck, CheckCircle2, RefreshCw, XCircle, Store, MapPin } from "lucide-react"
+import { ArrowLeft, Package, Clock, Truck, CheckCircle2, RefreshCw, XCircle, Store, MapPin, Star } from "lucide-react"
 import { useCart } from "@/components/store/use-cart"
 import { orderDiscounts } from "@/lib/order-discounts"
 import { classifyOrderPromo, resolveOrderBxgyLabel, type OrderPromoMeta } from "@/lib/order-promo-label"
@@ -52,6 +52,7 @@ export default function OrderDetailPage() {
     const [reordering, setReordering] = useState(false)
     const [fallbackLabel, setFallbackLabel] = useState("")
     const [returnRequests, setReturnRequests] = useState<any[]>([])
+    const [reviewedProductIds, setReviewedProductIds] = useState<Set<string>>(new Set())
     const [rewardPoints, setRewardPoints] = useState<any>(null)
     const [promoMeta, setPromoMeta] = useState<OrderPromoMeta | null>(null)
     const { addItem } = useCart()
@@ -123,7 +124,15 @@ export default function OrderDetailPage() {
 
         if (orderData) {
             setOrder(orderData)
-            const [{ data: returns }, { data: rewardPts }, fetchedPromoMeta] = await Promise.all([
+            const reviewableProductIds = Array.from(
+                new Set(
+                    (orderData.order_items || [])
+                        .filter((item: any) => !item.is_gift && item.product_id)
+                        .map((item: any) => item.product_id as string)
+                )
+            )
+            const isFulfilled = ["delivered", "picked_up"].includes(orderData.status?.toLowerCase())
+            const [{ data: returns }, { data: rewardPts }, fetchedPromoMeta, reviewsRes] = await Promise.all([
                 supabase
                     .from("return_requests")
                     .select(`
@@ -143,10 +152,18 @@ export default function OrderDetailPage() {
                 orderData.promo_code
                     ? getCustomerOrderPromoMeta(id).catch(() => null)
                     : Promise.resolve(null),
+                isFulfilled && orderData.user_id && reviewableProductIds.length > 0
+                    ? supabase
+                        .from("product_reviews")
+                        .select("product_id")
+                        .eq("user_id", orderData.user_id)
+                        .in("product_id", reviewableProductIds)
+                    : Promise.resolve({ data: [] }),
             ])
             if (returns) setReturnRequests(returns)
             if (rewardPts) setRewardPoints(rewardPts)
             setPromoMeta(fetchedPromoMeta)
+            setReviewedProductIds(new Set(((reviewsRes as { data?: Array<{ product_id?: string | null }> })?.data || []).map((r) => r.product_id).filter(Boolean) as string[]))
         }
         setLoading(false)
     }
@@ -454,6 +471,14 @@ export default function OrderDetailPage() {
                     {/* Items */}
                     <div className="mb-1">
                         <p className="text-[10px] font-bold tracking-widest text-gray-400 mb-3">ITEMS</p>
+                        {isDelivered && (order.order_items || []).some((item: any) => !item.is_gift && item.product_id && !reviewedProductIds.has(item.product_id)) && (
+                            <div className="mb-3 rounded-xl border border-pink-100 bg-pink-50/70 px-3 py-2 flex items-center gap-2">
+                                <Star className="w-3.5 h-3.5 text-[#FC2779] fill-[#FC2779] shrink-0" />
+                                <p className="text-[11px] font-semibold text-gray-800">
+                                    Loved your order? Share a quick review and earn <span className="text-[#FC2779] font-bold">20 M Coins</span> per product.
+                                </p>
+                            </div>
+                        )}
                         {order.order_items?.map((item: any) => {
                             const hasReturn = returnRequests.some(
                                 r => r.product_id === item.product_id && (!item.product_variant_id || r.product_variant_id === item.product_variant_id)
@@ -513,14 +538,34 @@ export default function OrderDetailPage() {
                                             <p className="text-[13px] font-semibold text-gray-900">₹{Math.max(0,Number(item.unit_price)*item.quantity-Number(item.line_discount_amount || 0)).toLocaleString('en-IN',{maximumFractionDigits:2})}</p>
                                         </div>
                                     </div>
-                                    {isDelivered && !hasReturn && (
-                                        <Link
-                                            href={`/profile/orders/${order.id}/return?item=${item.id}`}
-                                            className="w-full flex items-center justify-center gap-1.5 py-2 my-1 rounded-lg border border-gray-200 text-[#FC2779] text-xs font-bold"
-                                        >
-                                            <RefreshCw className="w-3.5 h-3.5" />
-                                            Return or Exchange
-                                        </Link>
+                                    {isDelivered && (
+                                        <div className="flex flex-wrap items-center gap-2 my-1">
+                                            {!item.is_gift && item.product_id && (
+                                                reviewedProductIds.has(item.product_id) ? (
+                                                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                                                        <CheckCircle2 className="w-3.5 h-3.5" />
+                                                        Reviewed · +20 M Coins
+                                                    </span>
+                                                ) : (
+                                                    <Link
+                                                        href={`/products/${item.product_id}?review=1${item.variant_title ? `&shade=${encodeURIComponent(item.variant_title)}` : ""}`}
+                                                        className="flex-1 min-w-[145px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg bg-[#FC2779]/10 border border-[#FC2779]/25 text-[#FC2779] text-xs font-bold hover:bg-[#FC2779]/15 transition-colors"
+                                                    >
+                                                        <Star className="w-3.5 h-3.5 fill-[#FC2779]" />
+                                                        Rate &amp; Earn 20 M Coins
+                                                    </Link>
+                                                )
+                                            )}
+                                            {!hasReturn && (
+                                                <Link
+                                                    href={`/profile/orders/${order.id}/return?item=${item.id}`}
+                                                    className="flex-1 min-w-[130px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-gray-200 text-gray-700 hover:text-[#FC2779] hover:border-gray-300 text-xs font-bold transition-colors"
+                                                >
+                                                    <RefreshCw className="w-3.5 h-3.5" />
+                                                    Return or Exchange
+                                                </Link>
+                                            )}
+                                        </div>
                                     )}
                                     {isDelivered && returnReq && (
                                         <div className="flex items-center gap-1.5 py-1.5 mb-1">

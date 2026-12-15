@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useMemo } from "react"
+import Link from "next/link"
 import { createClient } from "@/utils/supabase/client"
 import { Star, ArrowLeft, X, Loader2, ChevronLeft, ChevronRight, Camera, CheckCircle2 } from "lucide-react"
 import { ReviewCard } from "./review-card"
@@ -17,10 +18,19 @@ interface ReviewModalProps {
     visible: boolean
     productId: string
     variants?: ReviewVariantOption[]
+    defaultOpenSubmit?: boolean
+    defaultVariantTitle?: string | null
     onClose: () => void
 }
 
-export function ReviewModal({ visible, productId, variants = [], onClose }: ReviewModalProps) {
+export function ReviewModal({
+    visible,
+    productId,
+    variants = [],
+    defaultOpenSubmit = false,
+    defaultVariantTitle = null,
+    onClose,
+}: ReviewModalProps) {
     const supabase = createClient()
     const [reviews, setReviews] = useState<ReviewRow[]>([])
     const [votedIds, setVotedIds] = useState<Set<string>>(new Set())
@@ -43,13 +53,16 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
 
     useEffect(() => {
         if (!visible) return
+        const matchedVariant = defaultVariantTitle
+            ? variants.find((v) => v.title?.trim().toLowerCase() === defaultVariantTitle.trim().toLowerCase())?.title?.trim() || defaultVariantTitle.trim()
+            : ""
         setCurrentPage(0)
-        setShowSubmitForm(false)
+        setShowSubmitForm(Boolean(defaultOpenSubmit))
         setSubmittedPending(false)
         setRating(null)
         setTitle("")
         setComment("")
-        setVariantTitle("")
+        setVariantTitle(matchedVariant)
         setFilterMode("all")
         setStarFilter(null)
         setPhotoFiles((prev) => {
@@ -58,7 +71,7 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
         })
         fetchReviews()
         loadUserVotes()
-    }, [visible, productId])
+    }, [visible, productId, defaultOpenSubmit, defaultVariantTitle])
 
     useEffect(() => {
         if (!visible) return
@@ -379,7 +392,21 @@ export function ReviewModal({ visible, productId, variants = [], onClose }: Revi
                 )}
 
                 {/* Submit Form */}
-                {showSubmitForm && (
+                {showSubmitForm && !user?.id && (
+                    <div className="mx-4 mt-4 p-4 border border-pink-200 bg-pink-50/70 rounded-xl flex items-center justify-between gap-3">
+                        <p className="text-xs font-medium text-gray-800">
+                            Sign in to submit your review and earn <span className="font-bold text-[#fc2779]">20 M Coins</span>.
+                        </p>
+                        <Link
+                            href="/login"
+                            className="shrink-0 px-3.5 py-2 rounded-lg bg-[#fc2779] text-white text-xs font-bold hover:opacity-95"
+                        >
+                            Sign In
+                        </Link>
+                    </div>
+                )}
+
+                {showSubmitForm && user?.id && (
                     <div className="mx-4 mt-4 p-4 border border-gray-200 rounded-xl space-y-3 bg-white">
                         <div>
                             <label className="text-xs font-bold text-gray-700">Rating *</label>

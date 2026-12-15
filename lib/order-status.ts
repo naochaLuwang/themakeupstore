@@ -76,8 +76,8 @@ export const PUSH_MESSAGES: Record<string, string> = {
     packed: "Your order has been packed and is ready for dispatch! 📦",
     shipped: "Great news! Your order has been shipped. 🚚",
     out_for_delivery: "Your order is out for delivery! 📬",
-    delivered: "Your package has been delivered! Enjoy. 💖",
+    delivered: "Your package has been delivered! Rate your items on your order page to earn 20 M Coins each. 💖",
     ready_for_pickup: "Your order is ready for pickup! 🏪",
-    picked_up: "Thank you for picking up your order! 💖",
+    picked_up: "Your order has been picked up! Rate your items on your order page to earn 20 M Coins each. 💖",
     failed_delivery: "Delivery attempt failed. We'll try again soon.",
 }

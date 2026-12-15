@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { requireAdmin } from '@/lib/admin'
+import { notifyRestockedAfterIncrements } from '@/lib/restock-alerts'
 import {
     purchaseCSV,
     purchaseFilters,
@@ -277,8 +278,20 @@ export async function receivePurchase(
         p_actor: user.id,
     })
     if (error) return failure(error)
+    const purchase = data as PurchaseDetail
+    const increments = new Map<string, number>()
+    const variantByItemId = new Map((purchase?.items || []).map((item) => [item.id, item.variant_id]))
+    for (const line of payload.lines) {
+        const variantId = variantByItemId.get(line.item_id)
+        if (variantId && line.accepted > 0) {
+            increments.set(variantId, (increments.get(variantId) ?? 0) + line.accepted)
+        }
+    }
+    if (increments.size > 0) {
+        await notifyRestockedAfterIncrements(supabase, increments)
+    }
     revalidatePath('/admin/purchase/list')
     revalidatePath('/admin/inventory')
     revalidatePath('/admin')
-    return { ok: true as const, purchase: data as PurchaseDetail }
+    return { ok: true as const, purchase }
 }

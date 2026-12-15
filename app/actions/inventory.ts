@@ -2,7 +2,7 @@
 
 import { requireAdmin } from "@/lib/admin"
 import { revalidatePath } from "next/cache"
-import { notifyBackInStock } from "./back-in-stock-notify"
+import { getZeroStockVariantIds, notifyNewlyRestockedVariants } from "@/lib/restock-alerts"
 
 export async function updateStock(
     id: string,
@@ -13,13 +13,8 @@ export async function updateStock(
         const stockVal = Number(stock)
         if (isNaN(stockVal) || stockVal < 0 || !Number.isInteger(stockVal)) throw new Error("Invalid stock value")
 
-        // Capture stock before update to detect 0 → positive transition
-        const { data: before } = await supabase
-            .from("product_variants")
-            .select("stock")
-            .eq("id", id)
-            .single()
-        const stockBefore = before?.stock ?? 0
+        // Capture stock before update to detect 0 -> positive transition
+        const zeroStockIds = await getZeroStockVariantIds(supabase, [id])
 
         const { error } = await supabase
             .from("product_variants")
@@ -28,11 +23,8 @@ export async function updateStock(
 
         if (error) throw new Error(error.message)
 
-        // If stock went from 0 to positive, notify subscribers
-        if (stockBefore <= 0 && stockVal > 0) {
-            notifyBackInStock(id).catch(err =>
-                console.error("[BackInStock] Auto-notify failed:", err)
-            )
+        if (stockVal > 0 && zeroStockIds.length > 0) {
+            await notifyNewlyRestockedVariants(supabase, zeroStockIds)
         }
 
         revalidatePath("/admin/inventory")

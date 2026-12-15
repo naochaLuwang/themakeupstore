@@ -223,8 +223,10 @@ describe("agent readiness infrastructure", () => {
     expect(host.querySelector('a[href="mailto:themakeupstorewangkhei@gmail.com"]')).toBeTruthy()
   })
 
-  it("registers WebMCP tools via navigator.modelContext on load", async () => {
-    const registerTool = vi.fn()
+  it("registers WebMCP tools via navigator.modelContext on load and includes inline bootstrap script", async () => {
+    const registerTool = vi.fn((_tool: unknown, opts?: unknown) => {
+      if (opts !== undefined) throw new Error("2-arg options unsupported")
+    })
     const unregisterTool = vi.fn()
     Object.defineProperty(navigator, "modelContext", {
       configurable: true,
@@ -232,11 +234,42 @@ describe("agent readiness infrastructure", () => {
     })
 
     await act(async () => root.render(<WebMcpProvider />))
-    expect(registerTool).toHaveBeenCalledTimes(3)
-    expect(registerTool.mock.calls.map((c) => c[0].name)).toEqual([
+    const registeredNames = registerTool.mock.calls
+      .filter((c) => c[1] === undefined)
+      .map((c) => (c[0] as { name: string }).name)
+    expect(registeredNames).toEqual([
       "search_products",
       "get_store_info",
       "navigate_store",
     ])
+
+    const bootstrap = host.querySelector("script#webmcp-bootstrap")
+    expect(bootstrap?.textContent).toContain("navigator.modelContext")
+    expect(bootstrap?.textContent).toContain("search_products")
+
+    // Verify inline bootstrap runs cleanly before React hydration and avoids duplicate registrations
+    window.__tmsWebMcpRegistered?.clear()
+    registerTool.mockClear()
+    new Function(bootstrap!.textContent!)()
+    expect(registerTool).toHaveBeenCalledTimes(3)
+    expect(registerTool.mock.calls.map((c) => (c[0] as { name: string }).name)).toEqual([
+      "search_products",
+      "get_store_info",
+      "navigate_store",
+    ])
+  })
+
+  it("supports provideContext fallback when registerTool is absent", async () => {
+    const provideContext = vi.fn()
+    Object.defineProperty(navigator, "modelContext", {
+      configurable: true,
+      value: { provideContext },
+    })
+
+    await act(async () => root.render(<WebMcpProvider />))
+    expect(provideContext).toHaveBeenCalledTimes(1)
+    expect(
+      provideContext.mock.calls[0][0].tools.map((t: { name: string }) => t.name)
+    ).toEqual(["search_products", "get_store_info", "navigate_store"])
   })
 })

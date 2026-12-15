@@ -87,13 +87,23 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
   const recentlyViewed = outOfStockLast(viewedItems)
 
   let appBannerStore: "ios" | "android" | null = null
-  if (mounted && !bannerDismissed && !Capacitor.isNativePlatform() && !localStorage.getItem("app-banner-hidden")) {
+  let isBannerHidden = false
+  if (mounted) {
+    try {
+      isBannerHidden = Boolean(window.localStorage.getItem("app-banner-hidden"))
+    } catch {
+      isBannerHidden = false
+    }
+  }
+  if (mounted && !bannerDismissed && !Capacitor.isNativePlatform() && !isBannerHidden) {
     const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
     appBannerStore = isIOS ? "ios" : "android"
   }
 
   const dismissAppBanner = () => {
-    localStorage.setItem("app-banner-hidden", "1")
+    try {
+      window.localStorage.setItem("app-banner-hidden", "1")
+    } catch { /* Storage may be disabled in private/headless browsers. */ }
     setBannerDismissed(true)
   }
 

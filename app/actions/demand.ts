@@ -1,9 +1,9 @@
 "use server"
 
-import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
 import { sendBackInStockEmail } from "@/lib/resend"
 import { requireAdmin } from "@/lib/admin"
+import { notifyBackInStock } from "./back-in-stock-notify"
 
 export async function markNotified(variantId: string) {
     const { supabase } = await requireAdmin()
@@ -64,4 +64,36 @@ export async function batchMarkNotified(variantIds: string[]) {
     const delivered = results.reduce((s, r) => s + (r?.delivered || 0), 0)
     const failed = results.reduce((s, r) => s + (r?.failed || 0), 0)
     return { total, delivered, failed }
+}
+
+export async function notifyReadyRestockLeads() {
+    const { supabase } = await requireAdmin()
+    const { data: pending, error } = await supabase
+        .from("back_in_stock_notifications")
+        .select("product_variant_id, product_variants!inner(stock)")
+        .eq("is_notified", false)
+        .gt("product_variants.stock", 0)
+
+    if (error) throw new Error(error.message)
+
+    const readyVariantIds = Array.from(
+        new Set((pending || []).map((row) => row.product_variant_id).filter(Boolean) as string[])
+    )
+
+    if (readyVariantIds.length === 0) {
+        return { variants: 0, notified: 0, pushSent: 0, emailSent: 0 }
+    }
+
+    let notified = 0
+    let pushSent = 0
+    let emailSent = 0
+    for (const variantId of readyVariantIds) {
+        const res = await notifyBackInStock(variantId)
+        notified += res.notified
+        pushSent += res.pushSent
+        emailSent += res.emailSent
+    }
+
+    revalidatePath("/admin/inventory/demand")
+    return { variants: readyVariantIds.length, notified, pushSent, emailSent }
 }

@@ -62,6 +62,16 @@ it('distinguishes a failed suggestion request from a successful empty search', a
   expect(host).toHaveTextContent('Search could not load')
   expect(host).not.toHaveTextContent('No matches')
 })
+it('exposes valid declarative WebMCP form attributes and named query input', async () => {
+  await render()
+  const form = host.querySelector('form')!
+  const input = host.querySelector('input')!
+  expect(form.getAttribute('toolname')).toBe('search_products')
+  expect(form.getAttribute('tooldescription')).toBeTruthy()
+  expect(form.getAttribute('action')).toBe('/search')
+  expect(input.getAttribute('name')).toBe('q')
+  expect(input.getAttribute('toolparamdescription')).toBeTruthy()
+})
 it('hides AI Chat in the search dropdown by default and opens it when feature flag is enabled', async () => {
   await render(); await type('niacinamide'); await tick()
   expect([...host.querySelectorAll('button')].find(b => b.textContent?.includes('Ask AI Chat'))).toBeUndefined()
