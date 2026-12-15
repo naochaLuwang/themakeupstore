@@ -14,7 +14,7 @@ import { useRecentlyViewed } from "@/hooks/use-recently-viewed"
 import { ProductCard } from "@/components/store/product-card"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { validatePromoCode } from "@/app/actions/promo"
-import { checkPromoEligibility } from "@/lib/promo-helper"
+import { checkPromoEligibility, recommendBagPromos } from "@/lib/promo-helper"
 import { roundMoney } from "@/lib/promotion-engine"
 import { lineSubtotal, linePriceLabel } from "@/lib/line-pricing"
 import { usePromotions } from "@/hooks/use-promotions"
@@ -494,6 +494,41 @@ export default function CartPage() {
         )
     })() : null
 
+    const bagPromoRecs = !hasAutomaticOffer && !appliedPromo
+        ? recommendBagPromos(allPromos, items, { isNativeApp, hasAutomaticOffer })
+        : { bestEligible: null, closestLocked: null }
+
+    const bestPromoBanner = !hasAutomaticOffer && !appliedPromo ? (
+        bagPromoRecs.bestEligible && bagPromoRecs.bestEligible.promo.code !== welcomePromo?.code ? (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 p-3 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900">
+                        Best Deal · Save ₹{Math.round(bagPromoRecs.bestEligible.discount).toLocaleString("en-IN")} ({bagPromoRecs.bestEligible.promo.code})
+                    </p>
+                    <p className="text-[11px] text-emerald-700 mt-0.5">
+                        Highest eligible coupon discount for your bag.
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    disabled={applyingCoupon || checkingOffers}
+                    onClick={() => applyCartCoupon(bagPromoRecs.bestEligible!.promo.code)}
+                    className="shrink-0 h-8 px-3.5 rounded-full bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors disabled:opacity-50"
+                >
+                    {applyingCoupon ? "Applying..." : "Apply"}
+                </button>
+            </div>
+        ) : !bagPromoRecs.bestEligible && bagPromoRecs.closestLocked && bagPromoRecs.closestLocked.promo.code !== welcomePromo?.code ? (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <p className="text-[11px] font-medium text-amber-900">
+                    Add <strong>₹{bagPromoRecs.closestLocked.amountNeeded.toLocaleString("en-IN")}</strong> more to unlock{" "}
+                    <strong>₹{Math.round(bagPromoRecs.closestLocked.potentialDiscount).toLocaleString("en-IN")} OFF</strong> with{" "}
+                    <span className="font-bold">{bagPromoRecs.closestLocked.promo.code}</span>
+                </p>
+            </div>
+        ) : null
+    ) : null
+
     const topUpSubtitle = topUpShelfSubtitle(
         subtotal,
         !appliedPromo && welcomePromo ? Number(welcomePromo.min_order_amount || 999) : null
@@ -864,6 +899,7 @@ export default function CartPage() {
                         {/* Coupon */}
                         <div className="mt-6 pt-6 border-t border-slate-100 space-y-3">
                             {welcomeBanner}
+                            {bestPromoBanner}
                             {appliedPromo ? (
                                 <div className="flex items-center justify-between rounded-lg border border-pink-200 bg-pink-50/60 px-4 py-2.5 max-w-md">
                                     <div>
@@ -1319,9 +1355,10 @@ export default function CartPage() {
                         })}
                     </div>
                 )}
-                {(welcomeBanner || appliedPromo || allPromos.length > 0) && (
+                {(welcomeBanner || bestPromoBanner || appliedPromo || allPromos.length > 0) && (
                     <div className="px-5 mb-3 space-y-2">
                         {welcomeBanner}
+                        {bestPromoBanner}
                         {appliedPromo ? (
                             <div className="rounded-xl border border-pink-200 bg-pink-50/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
                                 <div>

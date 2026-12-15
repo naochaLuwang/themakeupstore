@@ -18,10 +18,10 @@ export interface HomeShellData {
   promoSections: HomePromoSectionWithTiles[]
 }
 
-type ViewportMode = "desktop" | "tablet" | "mobile"
+type ViewportMode = "ssr" | "desktop" | "tablet" | "mobile"
 
 function getViewportMode(): ViewportMode {
-  if (typeof window === "undefined") return "desktop"
+  if (typeof window === "undefined") return "ssr"
   const width = window.innerWidth
   if (width < 768) return "mobile"
   if (width < 1024) return "tablet"
@@ -38,8 +38,52 @@ export function HomeShell({ data }: { data: HomeShellData }) {
   const viewport = useSyncExternalStore<ViewportMode>(
     subscribeViewport,
     getViewportMode,
-    () => "desktop"
+    () => "ssr"
   )
+
+  if (viewport === "ssr") {
+    return (
+      <>
+        <div className="md:hidden">
+          <HomeMobile
+            banner={data.banner}
+            categories={data.categories}
+            products={data.inStockProducts}
+            forever52Products={data.kikoProducts}
+            parentCategories={data.parentCategories}
+            shelfProducts={data.shelfProducts}
+            showcaseItems={[]}
+            funSizeProducts={data.funSizeProducts}
+            promoSections={data.promoSections}
+          />
+        </div>
+        <div className="hidden md:block lg:hidden">
+          <HomeTablet
+            banner={data.banner}
+            categories={data.categories}
+            products={data.inStockProducts}
+            forever52Products={data.kikoProducts}
+            parentCategories={data.parentCategories}
+            shelfProducts={data.shelfProducts}
+            funSizeProducts={data.funSizeProducts}
+            promoSections={data.promoSections}
+          />
+        </div>
+        <div className="hidden lg:block">
+          <HomeDesktop
+            banner={data.banner}
+            categories={data.categories}
+            products={data.inStockProducts}
+            forever52Products={data.kikoProducts}
+            parentCategories={data.parentCategories}
+            shelfProducts={data.shelfProducts}
+            funSizeProducts={data.funSizeProducts}
+            promoSections={data.promoSections}
+          />
+        </div>
+      </>
+    )
+  }
 
   if (viewport === "mobile") {
     return (

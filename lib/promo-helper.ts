@@ -1,4 +1,6 @@
 
+import { isAppOnlyWelcomePromo } from '@/lib/app-coupon'
+
 export interface CartItem {
     productId: string;
     categoryId: string;
@@ -143,4 +145,44 @@ export function checkProductPromoEligibility(promo: any, product: { id: string, 
         isEligible,
         reasons
     };
+}
+
+export function recommendBagPromos(
+    promos: any[],
+    items: CartItem[],
+    options: { isNativeApp?: boolean; hasAutomaticOffer?: boolean; nowMs?: number } = {}
+) {
+    if (options.hasAutomaticOffer || !Array.isArray(items) || items.length === 0 || !Array.isArray(promos) || promos.length === 0) {
+        return { bestEligible: null as { promo: any; discount: number } | null, closestLocked: null as { promo: any; amountNeeded: number; potentialDiscount: number } | null };
+    }
+    const nowMs = options.nowMs ?? Date.now();
+    let bestEligible: { promo: any; discount: number } | null = null;
+    let closestLocked: { promo: any; amountNeeded: number; potentialDiscount: number } | null = null;
+
+    for (const promo of promos) {
+        if (!promo || promo.is_active === false) continue;
+        if (promo.starts_at && Date.parse(promo.starts_at) > nowMs) continue;
+        if (promo.expires_at && Date.parse(promo.expires_at) <= nowMs) continue;
+        if (promo.usage_limit != null && Number(promo.used_count || 0) >= Number(promo.usage_limit)) continue;
+        if (isAppOnlyWelcomePromo(promo) && !options.isNativeApp) continue;
+
+        const check = checkPromoEligibility(promo, items);
+        if (check.isEligible) {
+            const discount = couponDiscountForSubtotal(promo, check.eligibleSubtotal);
+            if (discount > 0 && (!bestEligible || discount > bestEligible.discount || (discount === bestEligible.discount && Number(promo.min_order_amount || 0) < Number(bestEligible.promo.min_order_amount || 0)))) {
+                bestEligible = { promo, discount };
+            }
+        } else if (check.eligibleItems.length > 0) {
+            const minAmount = Number(promo.min_order_amount || 0);
+            if (minAmount > check.eligibleSubtotal) {
+                const amountNeeded = Math.max(1, Math.ceil(minAmount - check.eligibleSubtotal));
+                const potentialDiscount = couponDiscountForSubtotal(promo, minAmount);
+                if (potentialDiscount > 0 && (!closestLocked || amountNeeded < closestLocked.amountNeeded || (amountNeeded === closestLocked.amountNeeded && potentialDiscount > closestLocked.potentialDiscount))) {
+                    closestLocked = { promo, amountNeeded, potentialDiscount };
+                }
+            }
+        }
+    }
+
+    return { bestEligible, closestLocked };
 }

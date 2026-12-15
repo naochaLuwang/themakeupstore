@@ -107,8 +107,6 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
     setBannerDismissed(true)
   }
 
-  if (!mounted) return null
-
   const isIOS = appBannerStore === "ios"
   const hero = banner
   const heroImage = hero?.image_url || "/hero-sub.webp"

@@ -18,7 +18,7 @@ import {
     Plus, Loader2, Check, ChevronRight,
     MapPin, ShoppingBag, Ticket, X, Percent, Gift, Tag, Coins, Info, Store, Truck, Trash2, ExternalLink, Lock, Wallet,
 } from "lucide-react"
-import { checkPromoEligibility } from "@/lib/promo-helper"
+import { checkPromoEligibility, recommendBagPromos } from "@/lib/promo-helper"
 import { usePromotions } from "@/hooks/use-promotions"
 
 import { createClient } from "@/utils/supabase/client"
@@ -1010,19 +1010,55 @@ export default function CheckoutClient({ profile, initialAddresses, allPromos = 
                                                 >
                                                     Apply
                                                 </button>
-                                            ) : null}
-                                        </div>
-                                    )
-                                })()}
-                                <button
-                                    onClick={() => {
-                                        if (!loading && !hasAutomaticOffer) {
-                                            setPromoNotice(null)
-                                            setShowPromoPicker(true)
-                                        } else if (hasAutomaticOffer) {
-                                            setCheckoutNotice({ type: "info", text: "Coupons cannot be combined with these offers" })
+                                                ) : null}
+                                            </div>
+                                        )
+                                    })()}
+                                    {!hasAutomaticOffer && (() => {
+                                        const checkoutRecs = recommendBagPromos(allPromos, items, { isNativeApp, hasAutomaticOffer })
+                                        if (checkoutRecs.bestEligible && checkoutRecs.bestEligible.promo.code !== personalWelcomePromo?.code) {
+                                            return (
+                                                <div className="rounded-xl border border-emerald-200 bg-emerald-50/75 p-3 flex items-center justify-between gap-3">
+                                                    <div className="min-w-0">
+                                                        <p className="text-xs font-bold text-gray-900">
+                                                            Best Deal · Save ₹{Math.round(checkoutRecs.bestEligible.discount).toLocaleString("en-IN")} ({checkoutRecs.bestEligible.promo.code})
+                                                        </p>
+                                                        <p className="text-[11px] text-emerald-700 mt-0.5">
+                                                            Highest eligible coupon savings for your order.
+                                                        </p>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        disabled={loading}
+                                                        onClick={() => handleApplyPromo(checkoutRecs.bestEligible!.promo)}
+                                                        className="shrink-0 h-8 px-3.5 rounded-full bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition-colors disabled:opacity-40"
+                                                    >
+                                                        Apply
+                                                    </button>
+                                                </div>
+                                            )
                                         }
-                                    }}
+                                        if (!checkoutRecs.bestEligible && checkoutRecs.closestLocked && checkoutRecs.closestLocked.promo.code !== personalWelcomePromo?.code) {
+                                            return (
+                                                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5">
+                                                    <p className="text-[11px] font-medium text-amber-900">
+                                                        Add <strong>₹{checkoutRecs.closestLocked.amountNeeded.toLocaleString("en-IN")}</strong> more on eligible items to unlock{" "}
+                                                        <strong>₹{Math.round(checkoutRecs.closestLocked.potentialDiscount).toLocaleString("en-IN")} OFF</strong> ({checkoutRecs.closestLocked.promo.code}).
+                                                    </p>
+                                                </div>
+                                            )
+                                        }
+                                        return null
+                                    })()}
+                                    <button
+                                        onClick={() => {
+                                            if (!loading && !hasAutomaticOffer) {
+                                                setPromoNotice(null)
+                                                setShowPromoPicker(true)
+                                            } else if (hasAutomaticOffer) {
+                                                setCheckoutNotice({ type: "info", text: "Coupons cannot be combined with these offers" })
+                                            }
+                                        }}
                                     className="w-full bg-white border border-gray-200 rounded-xl p-3 flex items-center gap-3"
                                 >
                                     <div className="w-9 h-9 bg-pink-50 rounded-lg flex items-center justify-center shrink-0">

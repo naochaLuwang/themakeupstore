@@ -147,6 +147,10 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
 
     const variants = product.product_variants || []
     const hasVariants = product.has_variants && variants.length > 0
+    const orderedVariants = useMemo(
+        () => [...variants].sort((a: any, b: any) => Number(Number(b?.stock ?? 0) > 0) - Number(Number(a?.stock ?? 0) > 0)),
+        [variants]
+    )
     const selectedInlineVariant = useMemo(
         () => (hasVariants && inlineVariantId ? variants.find((v: any) => v.id === inlineVariantId) || null : null),
         [hasVariants, inlineVariantId, variants]
@@ -163,6 +167,9 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
     const cardImage = selectedInlineVariant?.image_url || product.thumbnail_url
 
     const productIsOutOfStock = !productInStock(product)
+    const activeCardVariant = selectedInlineVariant || pricing.variant
+    const activeCardStock = activeCardVariant?.stock != null ? Number(activeCardVariant.stock) : null
+    const lowStockLeft = !productIsOutOfStock && activeCardStock != null && activeCardStock > 0 && activeCardStock <= 3 ? activeCardStock : null
 
     useEffect(() => {
         if (!showVariantSelector) return
@@ -386,17 +393,18 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                     <Link href={cardHref} onClick={rememberVisit} className="hover:underline focus-visible:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] rounded-sm">{product.name}</Link>
                 </h3>
 
-                {/* VARIANT SWATCHES (inline preview for top 3 shades with 36px thumb touch targets, +N opens sheet) */}
+                {/* VARIANT SWATCHES (inline preview for top 3 available shades with 36px thumb touch targets, +N opens sheet) */}
                 {hasVariants && (
                     <div className="mt-1 mb-0.5 space-y-0.5">
                         <div className="flex items-center -ml-1.5">
-                            {variants.slice(0, 3).map((v: any, idx: number) => {
+                            {orderedVariants.slice(0, 3).map((v: any, idx: number) => {
                                 const active = inlineVariantId === v.id
+                                const isSwatchOOS = v.stock != null && Number(v.stock) <= 0
                                 return (
                                     <button
                                         key={`${v.id}-${idx}`}
                                         type="button"
-                                        aria-label={`Preview shade ${v.title || idx + 1}`}
+                                        aria-label={`Preview shade ${v.title || idx + 1}${isSwatchOOS ? " (Out of stock)" : ""}`}
                                         aria-pressed={active}
                                         onClick={(e) => {
                                             e.preventDefault()
@@ -406,17 +414,23 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                         className="min-w-9 min-h-9 flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] group/swatch"
                                     >
                                         <span
-                                            className={`w-5 h-5 rounded-full border transition-transform group-hover/swatch:scale-110 ${
+                                            className={`relative w-5 h-5 rounded-full border transition-transform group-hover/swatch:scale-110 overflow-hidden ${
                                                 active
                                                     ? "border-white ring-2 ring-[#fc2779] scale-110 shadow-sm"
                                                     : "border-slate-300"
-                                            }`}
+                                            } ${isSwatchOOS ? "opacity-45" : ""}`}
                                             style={{ backgroundColor: v.hex_code || "#e2e8f0" }}
-                                        />
+                                        >
+                                            {isSwatchOOS && (
+                                                <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center">
+                                                    <span className="h-[1.5px] w-6 -rotate-45 bg-slate-700/80" />
+                                                </span>
+                                            )}
+                                        </span>
                                     </button>
                                 )
                             })}
-                            {variants.length > 3 && (
+                            {orderedVariants.length > 3 && (
                                 <button
                                     type="button"
                                     onClick={(e) => {
@@ -424,11 +438,11 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                         e.stopPropagation()
                                         setShowVariantSelector(true)
                                     }}
-                                    aria-label={`Choose from ${variants.length} shades`}
+                                    aria-label={`Choose from ${orderedVariants.length} shades`}
                                     className="min-w-9 min-h-9 px-2 flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]"
                                 >
                                     <span className="px-2 py-1 bg-slate-100 rounded-md text-[10px] font-semibold text-slate-700 hover:bg-pink-50 hover:text-[#be185d] transition-colors">
-                                        +{variants.length - 3}
+                                        +{orderedVariants.length - 3}
                                     </span>
                                 </button>
                             )}
@@ -510,6 +524,12 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                             </span>
                         </div>
                     ) : null}
+
+                    {lowStockLeft !== null && (
+                        <p className="mt-1 text-[10px] font-bold text-amber-700">
+                            Only {lowStockLeft} left in stock
+                        </p>
+                    )}
 
                     {activePromo?.type === 'gift' && !hasDiscount && (
                         <div className="mt-1">

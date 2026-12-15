@@ -11,7 +11,7 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2, Lock, Ticket
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2, Lock, Ticket, Sparkles
 } from "lucide-react"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { toast } from "sonner"
@@ -338,6 +338,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [brandProducts, setBrandProducts] = useState<any[]>([])
     const [recsLoading, setRecsLoading] = useState(true)
     const [reviewsModalVisible, setReviewsModalVisible] = useState(false)
+    const [onlyInStockShades, setOnlyInStockShades] = useState(false)
     const [reviewDeepLink, setReviewDeepLink] = useState<{ openSubmit: boolean; shade: string | null }>({
         openSubmit: false,
         shade: null,
@@ -688,10 +689,55 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         router.push("/checkout")
     }
 
+    const beautyProfileContextText = useMemo(() => {
+        const categoryNames = (initialProduct.product_categories || [])
+            .map((entry: any) => entry?.category?.name)
+            .filter(Boolean)
+            .join(" ")
+        return [
+            initialProduct.name,
+            initialProduct.description,
+            initialProduct.ingredients,
+            initialProduct.how_to_use,
+            categoryNames,
+        ].filter(Boolean).join(" ")
+    }, [initialProduct.name, initialProduct.description, initialProduct.ingredients, initialProduct.how_to_use, initialProduct.product_categories])
+
     const beautyMatchReasons = useMemo(
-        () => matchBeautyProfileReasons(`${initialProduct.name || ""} ${initialProduct.description || ""}`, initialBeautyProfile),
-        [initialProduct.name, initialProduct.description, initialBeautyProfile]
+        () => matchBeautyProfileReasons(beautyProfileContextText, initialBeautyProfile),
+        [beautyProfileContextText, initialBeautyProfile]
     )
+
+    const allVariants = product?.product_variants || []
+    const inStockVariantCount = useMemo(
+        () => allVariants.filter((v: any) => v.stock == null || Number(v.stock) > 0).length,
+        [allVariants]
+    )
+    const hasOutOfStockShades = allVariants.length > inStockVariantCount
+    const displayedVariants = useMemo(() => {
+        if (!onlyInStockShades) return allVariants
+        return allVariants.filter((v: any) => v.id === selectedVariant || v.stock == null || Number(v.stock) > 0)
+    }, [allVariants, onlyInStockShades, selectedVariant])
+
+    const selectedLowStock = selectedVariantData?.stock != null && Number(selectedVariantData.stock) > 0 && Number(selectedVariantData.stock) <= 3
+        ? Number(selectedVariantData.stock)
+        : null
+
+    const selectVariant = (v: any, closeModal = false) => {
+        const vp = getVariantPrice(v)
+        const variantImages = (v.variant_images || [])
+            .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
+            .map((vi: any) => vi.url)
+            .filter(Boolean)
+        setSelectedVariant(v.id)
+        setSelectedVariantData({
+            id: v.id, title: v.title, price: v.price,
+            calculated_price: vp.salePrice, image_url: v.image_url || null,
+            stock: v.stock, hex_code: v.hex_code,
+            images: variantImages.length > 0 ? variantImages : (v.image_url ? [v.image_url] : []),
+        })
+        if (closeModal) setVariantModalVisible(false)
+    }
 
     const routinePairCandidate = useMemo(() => {
         const cartProductIds = cartItems.map((item: any) => item.productId).filter(Boolean)
@@ -1062,9 +1108,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     <h1 className="text-lg font-normal text-gray-900 mt-1 leading-snug">{product.name}</h1>
 
                     {beautyMatchReasons.length > 0 && (
-                        <p className="mt-2 border-l-2 border-slate-900 pl-2.5 text-[11px] font-medium text-slate-600">
-                            {beautyMatchReasons.join(" · ")}
-                        </p>
+                        <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-pink-200/80 bg-pink-50/70 px-2.5 py-1.5 text-[11px] font-medium text-slate-800">
+                            <Sparkles className="w-3.5 h-3.5 text-[#fc2779] shrink-0" />
+                            <span>Matches your Beauty Profile: <strong className="font-bold">{beautyMatchReasons.join(" · ")}</strong></span>
+                            <Link href="/profile" className="text-[10px] font-bold text-[#fc2779] underline ml-1">Edit</Link>
+                        </div>
                     )}
 
                     {averageRating > 0 && (
@@ -1189,16 +1237,31 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 {/* Variant Selector */}
                 {hasVariants && (
                     <div className="px-4 py-4 border-b border-gray-100">
-                        <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center justify-between gap-2 mb-3">
                             <div className="flex items-center gap-2 min-w-0">
                                 <span className="text-sm font-semibold text-gray-900 truncate">{selectedVariantData?.title || "Select Shade"}</span>
+                                {selectedLowStock !== null && (
+                                    <span className="shrink-0 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                        Only {selectedLowStock} left
+                                    </span>
+                                )}
                                 {selectedVariantData?.id && orderedVariantSet.has(selectedVariantData.id) && (
                                     <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                         Ordered before
                                     </span>
                                 )}
                             </div>
-                            <div className="flex items-center gap-3">
+                            <div className="flex items-center gap-2.5 shrink-0">
+                                {allVariants.length >= 4 && hasOutOfStockShades && (
+                                    <button
+                                        type="button"
+                                        aria-pressed={onlyInStockShades}
+                                        onClick={() => setOnlyInStockShades((prev) => !prev)}
+                                        className={`px-2 py-1 rounded-full border text-[10px] font-bold transition-colors ${onlyInStockShades ? "border-[#fc2779] bg-pink-50 text-[#fc2779]" : "border-slate-200 text-slate-600"}`}
+                                    >
+                                        In stock ({inStockVariantCount})
+                                    </button>
+                                )}
                                 {product.product_variants.length > 1 && (
                                     <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
                                         <Columns2 className="w-3.5 h-3.5" /> Compare
@@ -1210,26 +1273,13 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </div>
                         </div>
                         <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                            {product.product_variants.map((v: any) => {
+                            {displayedVariants.map((v: any) => {
                                 const isSelected = selectedVariant === v.id
                                 const isOOS = v.stock != null && Number(v.stock) <= 0
                                 return (
                                     <button
                                         key={v.id}
-                                        onClick={() => {
-                                            const vp = getVariantPrice(v)
-                                            const variantImages = (v.variant_images || [])
-                                                .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
-                                                .map((vi: any) => vi.url)
-                                                .filter(Boolean)
-                                            setSelectedVariant(v.id)
-                                            setSelectedVariantData({
-                                                id: v.id, title: v.title, price: v.price,
-                                                calculated_price: vp.salePrice, image_url: v.image_url || null,
-                                                stock: v.stock, hex_code: v.hex_code,
-                                                images: variantImages.length > 0 ? variantImages : (v.image_url ? [v.image_url] : []),
-                                            })
-                                        }}
+                                        onClick={() => selectVariant(v)}
                                         className="flex flex-col items-center gap-1 shrink-0"
                                     >
                                         <div className="relative">
@@ -1623,9 +1673,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <h1 className="text-2xl font-normal text-gray-900 leading-snug">{product?.name}</h1>
 
                             {beautyMatchReasons.length > 0 && (
-                                <p className="border-l-2 border-slate-900 pl-3 text-xs font-medium text-slate-600">
-                                    {beautyMatchReasons.join(" · ")}
-                                </p>
+                                <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-pink-200/80 bg-pink-50/70 px-3 py-1.5 text-xs font-medium text-slate-800">
+                                    <Sparkles className="w-3.5 h-3.5 text-[#fc2779] shrink-0" />
+                                    <span>Matches your Beauty Profile: <strong className="font-bold">{beautyMatchReasons.join(" · ")}</strong></span>
+                                    <Link href="/profile" className="text-[11px] font-bold text-[#fc2779] underline ml-1">Edit</Link>
+                                </div>
                             )}
 
                             {averageRating > 0 && (
@@ -1715,16 +1767,31 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             {/* Variant Selector */}
                             {hasVariants && (
                                 <div>
-                                    <div className="flex items-center justify-between mb-3">
+                                    <div className="flex items-center justify-between gap-2 mb-3">
                                         <div className="flex items-center gap-2 min-w-0">
                                             <span className="text-sm font-semibold text-gray-900 truncate">{selectedVariantData?.title || "Select Shade"}</span>
+                                            {selectedLowStock !== null && (
+                                                <span className="shrink-0 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                                    Only {selectedLowStock} left
+                                                </span>
+                                            )}
                                             {selectedVariantData?.id && orderedVariantSet.has(selectedVariantData.id) && (
                                                 <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                                     Ordered before
                                                 </span>
                                             )}
                                         </div>
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex items-center gap-3 shrink-0">
+                                            {allVariants.length >= 4 && hasOutOfStockShades && (
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={onlyInStockShades}
+                                                    onClick={() => setOnlyInStockShades((prev) => !prev)}
+                                                    className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${onlyInStockShades ? "border-[#fc2779] bg-pink-50 text-[#fc2779]" : "border-slate-200 text-slate-600 hover:border-slate-300"}`}
+                                                >
+                                                    In stock ({inStockVariantCount})
+                                                </button>
+                                            )}
                                             {(product?.product_variants?.length || 0) > 1 && (
                                                 <button type="button" onClick={() => setCompareShadesOpen(true)} className="flex items-center gap-1 text-slate-600 hover:text-[#fc2779] text-xs font-semibold">
                                                     <Columns2 className="w-3.5 h-3.5" /> Compare Shades
@@ -1735,27 +1802,14 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                             </button>
                                         </div>
                                     </div>
-                                    <div className="flex gap-3">
-                                        {product?.product_variants?.map((v: any) => {
+                                    <div className="flex flex-wrap gap-3">
+                                        {displayedVariants.map((v: any) => {
                                             const isSelected = selectedVariant === v.id
                                             const isOOS = v.stock != null && Number(v.stock) <= 0
                                             return (
                                                 <button
                                                     key={v.id}
-                                                    onClick={() => {
-                                                        const vp = getVariantPrice(v)
-                                                        const variantImages = (v.variant_images || [])
-                                                            .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
-                                                            .map((vi: any) => vi.url)
-                                                            .filter(Boolean)
-                                                        setSelectedVariant(v.id)
-                                                        setSelectedVariantData({
-                                                            id: v.id, title: v.title, price: v.price,
-                                                            calculated_price: vp.salePrice, image_url: v.image_url || null,
-                                                            stock: v.stock, hex_code: v.hex_code,
-                                                            images: variantImages.length > 0 ? variantImages : (v.image_url ? [v.image_url] : []),
-                                                        })
-                                                    }}
+                                                    onClick={() => selectVariant(v)}
                                                     className="flex flex-col items-center gap-1 shrink-0"
                                                 >
                                                     <div className="relative">
@@ -2063,32 +2117,31 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     <div className="absolute bottom-0 left-0 right-0 bg-white rounded-t-2xl max-h-[70vh] overflow-y-auto pb-8">
                         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
                             <h3 id="variant-modal-title" className="text-base font-bold text-gray-900">Select Shade</h3>
-                            <button type="button" aria-label="Close shade selector" onClick={() => setVariantModalVisible(false)} className="rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
-                                <X className="w-6 h-6 text-gray-500" />
-                            </button>
+                            <div className="flex items-center gap-3">
+                                {allVariants.length >= 4 && hasOutOfStockShades && (
+                                    <button
+                                        type="button"
+                                        aria-pressed={onlyInStockShades}
+                                        onClick={() => setOnlyInStockShades((prev) => !prev)}
+                                        className={`px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${onlyInStockShades ? "border-[#fc2779] bg-pink-50 text-[#fc2779]" : "border-slate-200 text-slate-600"}`}
+                                    >
+                                        In stock ({inStockVariantCount})
+                                    </button>
+                                )}
+                                <button type="button" aria-label="Close shade selector" onClick={() => setVariantModalVisible(false)} className="rounded-lg p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779]">
+                                    <X className="w-6 h-6 text-gray-500" />
+                                </button>
+                            </div>
                         </div>
                         <div className="grid grid-cols-4 gap-4 p-5">
-                            {product.product_variants.map((v: any) => {
+                            {displayedVariants.map((v: any) => {
                                 const isSelected = selectedVariant === v.id
                                 const isOOS = v.stock != null && Number(v.stock) <= 0
                                 const vp = getVariantPrice(v)
                                 return (
                                     <button
                                         key={v.id}
-                                        onClick={() => {
-                                            const variantImages = (v.variant_images || [])
-                                                .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
-                                                .map((vi: any) => vi.url)
-                                                .filter(Boolean)
-                                            setSelectedVariant(v.id)
-                                            setSelectedVariantData({
-                                                id: v.id, title: v.title, price: v.price,
-                                                calculated_price: vp.salePrice, image_url: v.image_url || null,
-                                                stock: v.stock, hex_code: v.hex_code,
-                                                images: variantImages.length > 0 ? variantImages : (v.image_url ? [v.image_url] : []),
-                                            })
-                                            setVariantModalVisible(false)
-                                        }}
+                                        onClick={() => selectVariant(v, true)}
                                         disabled={isOOS}
                                         className="flex flex-col items-center gap-1.5"
                                     >
