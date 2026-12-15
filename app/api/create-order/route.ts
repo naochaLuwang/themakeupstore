@@ -1,19 +1,20 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/utils/supabase/server"
 import { createAdminClient } from "@/utils/supabase/admin"
-import { rateLimit } from "@/lib/rate-limit"
+import { rateLimitDistributed, tooManyRequestsResponse } from "@/lib/rate-limit"
 import { checkoutQuote } from "@/lib/checkout-pricing"
 import { paymentClient, quoteFingerprint } from "@/lib/verified-payment"
 import { CartStockError } from "@/lib/cart-stock"
 
-const orderLimiter = rateLimit("create-order", { windowMs: 60_000, max: 10 })
+const orderLimiter = rateLimitDistributed("create-order", { windowMs: 60_000, max: 10 })
 
 export async function POST(req: NextRequest) {
     try {
         const auth = await createClient()
         const { data: { user } } = await auth.auth.getUser()
         if (!user) return NextResponse.json({ error: 'Authentication required' }, { status: 401 })
-        if (!orderLimiter.check(user.id).success) return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
+        const limit = await orderLimiter.check(user.id)
+        if (!limit.success) return tooManyRequestsResponse(limit.retryAfterSeconds)
         const raw = await req.json()
         const isPickup = raw.fulfillmentType === 'pickup'
         const input = {

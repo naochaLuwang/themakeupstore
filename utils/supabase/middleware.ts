@@ -76,9 +76,13 @@ export async function updateSession(request: NextRequest) {
         // Fetch profile data once for all role-based checks
         const { data: profile } = await supabase
             .from('profiles')
-            .select('user_type, is_admin')
+            .select('user_type, is_admin, deleted_at')
             .eq('id', user.id)
             .single()
+
+        if (profile?.deleted_at) {
+            return NextResponse.redirect(new URL('/403', request.url))
+        }
 
         // 1. Check Admin Access (Check both columns to be safe)
         if (path.startsWith('/admin')) {
@@ -89,7 +93,7 @@ export async function updateSession(request: NextRequest) {
 
         // 2. Check Wholesale Access
         if (path.startsWith('/wholesale/portal')) {
-            if (profile?.user_type !== 'wholesale' && !profile?.is_admin) {
+            if (profile?.user_type !== 'wholesale' && !profile?.is_admin && profile?.user_type !== 'admin') {
                 return NextResponse.redirect(new URL('/wholesale/register', request.url))
             }
         }

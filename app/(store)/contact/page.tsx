@@ -1,4 +1,5 @@
-import { Phone, Mail, MapPin, Clock, MessageCircle, ChevronRight } from "lucide-react"
+import Link from "next/link"
+import { Phone, Mail, MapPin, Clock, MessageCircle, ChevronRight, ShieldCheck } from "lucide-react"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 
 const CONTACT = {
@@ -91,6 +92,36 @@ export default function ContactPage() {
                         return <div key={i}>{content}</div>
                     })}
                 </div>
+
+                {/* Consumer Protection & DPDP Grievance Redressal */}
+                <section
+                    aria-label="Grievance Officer and Legal Links"
+                    className="mt-8 rounded-2xl border border-gray-100 bg-gray-50/70 p-5 space-y-3"
+                >
+                    <div className="flex items-center gap-2">
+                        <ShieldCheck className="w-4 h-4 text-[#FC2779]" />
+                        <h2 className="text-xs font-extrabold uppercase tracking-wider text-gray-900">
+                            Grievance Redressal (E-Commerce &amp; DPDP Act)
+                        </h2>
+                    </div>
+                    <p className="text-xs text-gray-600 leading-relaxed">
+                        For order, refund, M Wallet, or privacy complaints, contact our Grievance Officer at{" "}
+                        <a href={`mailto:${CONTACT.email}`} className="font-semibold text-[#FC2779] underline">
+                            {CONTACT.email}
+                        </a>{" "}
+                        or{" "}
+                        <a href={`tel:${CONTACT.phone}`} className="font-semibold text-gray-900 underline">
+                            {CONTACT.phone}
+                        </a>
+                        . Complaints are acknowledged within 48 hours and resolved within 30 days.
+                    </p>
+                    <div className="flex flex-wrap gap-3 pt-1 text-xs font-semibold text-[#FC2779]">
+                        <Link href="/legal/privacy_policy" className="hover:underline">Privacy Policy</Link>
+                        <Link href="/legal/terms_and_conditions" className="hover:underline">Terms</Link>
+                        <Link href="/legal/return_policy" className="hover:underline">Return Policy</Link>
+                        <Link href="/legal/wallet-terms" className="hover:underline">M Wallet Terms</Link>
+                    </div>
+                </section>
             </div>
         </div>
     )

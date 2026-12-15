@@ -31,14 +31,19 @@ export async function POST(req: NextRequest) {
 
         switch (event.event) {
             case "payment.captured": {
-                const payment = event.payload.payment.entity
-                const paymentId = payment.id
+                const payment = event.payload?.payment?.entity
+                const paymentId = typeof payment?.id === "string" ? payment.id : null
+                if (!paymentId) break
 
-                // Update order payment status to captured/paid
+                // Only promote unpaid/pending non-cancelled, unamended orders to paid
+                // so delayed webhooks never overwrite refunded/partially_refunded/amended state.
                 const { error } = await supabase
                     .from("orders")
                     .update({ payment_status: "paid" })
                     .eq("razorpay_payment_id", paymentId)
+                    .in("payment_status", ["unpaid", "pending"])
+                    .neq("status", "cancelled")
+                    .eq("edit_version", 0)
 
                 if (error) {
                     throw new Error(`Webhook update failed: ${error.message}`)
@@ -47,13 +52,16 @@ export async function POST(req: NextRequest) {
             }
 
             case "payment.failed": {
-                const payment = event.payload.payment.entity
-                const paymentId = payment.id
+                const payment = event.payload?.payment?.entity
+                const paymentId = typeof payment?.id === "string" ? payment.id : null
+                if (!paymentId) break
 
                 const { error } = await supabase
                     .from("orders")
                     .update({ payment_status: "failed" })
                     .eq("razorpay_payment_id", paymentId)
+                    .in("payment_status", ["unpaid", "pending"])
+                    .eq("edit_version", 0)
 
                 if (error) {
                     throw new Error(`Webhook update failed: ${error.message}`)

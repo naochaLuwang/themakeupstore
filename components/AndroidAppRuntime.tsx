@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/utils/supabase/client'
 import { createAndroidLinkHandler, handleAndroidBack } from '@/lib/android-app-links'
+import { lockCapacitorViewportZoom } from '@/lib/native-viewport'
 
 export default function AndroidAppRuntime() {
   const router = useRouter()
@@ -15,9 +16,7 @@ export default function AndroidAppRuntime() {
     let disposed = false
     const handles: PluginListenerHandle[] = []
     document.documentElement.dataset.nativePlatform = 'android'
-    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
-    const oldViewport = viewport?.content
-    if (viewport) viewport.content = viewport.content.split(',').filter(part => !/^\s*(maximum-scale|user-scalable)\s*=/i.test(part)).join(',')
+    const unlockViewport = lockCapacitorViewportZoom()
     const supabase = createClient()
     const delivered = new Set<string>()
     const handleUrl = createAndroidLinkHandler({
@@ -53,7 +52,7 @@ export default function AndroidAppRuntime() {
       disposed = true
       for (const handle of handles) void handle.remove()
       delete document.documentElement.dataset.nativePlatform
-      if (viewport && oldViewport !== undefined) viewport.content = oldViewport
+      unlockViewport()
     }
   }, [router])
   return null

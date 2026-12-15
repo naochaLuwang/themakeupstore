@@ -411,7 +411,10 @@ export function WalletClient({
                 {currency(balance)}
               </p>
               <p className="mt-2 text-xs text-slate-600">
-                Instant refunds · Never expires · Max balance ₹50,000
+                Instant refunds · Never expires · Max ₹50,000 ·{" "}
+                <Link href="/legal/wallet-terms" className="font-semibold text-[#b4687d] underline hover:text-[#fc2779]">
+                  Terms
+                </Link>
               </p>
             </div>
           </div>

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
+import { getTrustedClientIp, rateLimitDistributed, tooManyRequestsResponse } from "@/lib/rate-limit"
 import { createAdminClient } from "@/utils/supabase/admin"
+
+const sharedCartLimiter = rateLimitDistributed("cart-shared", { windowMs: 60_000, max: 30 })
 import { parseSharedBagParam } from "@/lib/shared-bag"
 import {
   buildLiveCartItemPayload,
@@ -14,6 +17,11 @@ import { readCurrentSessionUserTier } from "@/lib/loyalty-tier-server"
 import type { FlashSaleRow } from "@/lib/flash-sale-helper"
 
 export async function GET(request: Request) {
+  const limit = await sharedCartLimiter.check(getTrustedClientIp(request))
+  if (!limit.success) {
+    return tooManyRequestsResponse(limit.retryAfterSeconds)
+  }
+
   const headers = { "Cache-Control": "private, no-store", Vary: "Cookie" }
   const url = new URL(request.url)
   const entries = parseSharedBagParam(url.searchParams.get("bag"))

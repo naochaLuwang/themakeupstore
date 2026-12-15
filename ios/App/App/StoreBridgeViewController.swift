@@ -36,6 +36,10 @@ final class StoreBridgeViewController: CAPBridgeViewController {
         super.viewDidLoad()
         guard let webView = webView else { return }
         webView.allowsBackForwardNavigationGestures = true
+        webView.scrollView.bouncesZoom = false
+        webView.scrollView.minimumZoomScale = 1.0
+        webView.scrollView.maximumZoomScale = 1.0
+        webView.scrollView.pinchGestureRecognizer?.isEnabled = false
         let proxy = StoreNavigationDelegate(owner: self, original: webView.navigationDelegate)
         navigationProxy = proxy
         webView.navigationDelegate = proxy

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server"
+import { getTrustedClientIp, rateLimitDistributed } from "@/lib/rate-limit"
 import { MCP_TOOLS } from "@/app/.well-known/mcp/server-card.json/route"
+
+const mcpLimiter = rateLimitDistributed("mcp", { windowMs: 60_000, max: 40 })
 import {
   SITE_URL,
   STORE_IDENTITY,
@@ -48,6 +51,14 @@ export function GET() {
 }
 
 export async function POST(request: Request) {
+  const limit = await mcpLimiter.check(getTrustedClientIp(request))
+  if (!limit.success) {
+    return NextResponse.json(
+      { jsonrpc: "2.0", id: null, error: { code: -32029, message: "Rate limit exceeded" } },
+      { status: 429, headers: { ...CORS_HEADERS, "Retry-After": String(Math.max(1, limit.retryAfterSeconds)) } }
+    )
+  }
+
   let payload: { id?: unknown; method?: unknown; params?: Record<string, unknown> }
   try {
     payload = await request.json()

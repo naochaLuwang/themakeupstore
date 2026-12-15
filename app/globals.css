@@ -336,3 +336,32 @@ html[data-native-platform="android"] .pb-safe {
 html[data-native-platform="ios"] .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Native app feel inside Capacitor (iOS & Android): lock pinch/double-tap zoom, callouts & focus zoom */
+html[data-native-platform],
+html[data-native-platform] body,
+html[data-native-platform] #app-scroller {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  -webkit-touch-callout: none;
+  overscroll-behavior: none;
+}
+
+html[data-native-platform] * {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-native-platform] input,
+html[data-native-platform] textarea,
+html[data-native-platform] select,
+html[data-native-platform] [contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html[data-native-platform="ios"] input,
+html[data-native-platform="ios"] textarea,
+html[data-native-platform="ios"] select {
+  font-size: max(16px, 1em);
+}

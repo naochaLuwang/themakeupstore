@@ -18,6 +18,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals()
+  document.querySelector('meta[name="viewport"]')?.remove()
 })
 it('routes cold and warm iOS links and removes the listener on unmount', async () => {
   await act(async () => root.render(<IOSAppRuntime />))
@@ -39,4 +40,17 @@ it.each(['android', 'web'])('does not install iOS handlers or change %s', async 
   mocks.platform = platform
   await act(async () => root.render(<IOSAppRuntime />))
   expect(mocks.add).not.toHaveBeenCalled(); expect(document.documentElement.dataset.nativePlatform).toBeUndefined()
+})
+it('locks viewport zoom and prevents multi-touch pinch gestures on iOS Capacitor', async () => {
+  const viewport = document.createElement('meta'); viewport.name = 'viewport'
+  viewport.content = 'width=device-width,initial-scale=1,viewport-fit=cover'
+  document.head.appendChild(viewport)
+  await act(async () => root.render(<IOSAppRuntime />))
+  expect(viewport.content).toBe('width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,minimum-scale=1,user-scalable=no')
+  const multiTouch = new Event('touchmove', { cancelable: true }) as unknown as TouchEvent
+  Object.defineProperty(multiTouch, 'touches', { value: [{}, {}] })
+  document.dispatchEvent(multiTouch)
+  expect(multiTouch.defaultPrevented).toBe(true)
+  await act(async () => root.unmount()); root = createRoot(container)
+  expect(viewport.content).toBe('width=device-width,initial-scale=1,viewport-fit=cover')
 })

@@ -9,6 +9,8 @@ import android.graphics.Color;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -52,6 +54,13 @@ public class MainActivity extends BridgeActivity {
             addContentView(startup, new ViewGroup.LayoutParams(-1, -1));
             storeClient = new StoreWebViewClient(getBridge(), this);
             getBridge().setWebViewClient(storeClient);
+            WebView webView = getBridge().getWebView();
+            if (webView != null) {
+                WebSettings webSettings = webView.getSettings();
+                webSettings.setSupportZoom(false);
+                webSettings.setBuiltInZoomControls(false);
+                webSettings.setDisplayZoomControls(false);
+            }
         }
         appUpdateManager = AppUpdateManagerFactory.create(this);
         checkForAppUpdate();

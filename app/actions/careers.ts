@@ -134,9 +134,29 @@ export async function submitJobApplication(formData: FormData) {
 
     const safeName = resume.name.replace(/[^a-zA-Z0-9.\-_]/g, "_").slice(-80) || "resume"
     const buffer = Buffer.from(await resume.arrayBuffer())
+    const isPdf = buffer.length >= 4 && buffer.subarray(0, 4).toString("ascii") === "%PDF"
+    const isOleDoc =
+        buffer.length >= 8 &&
+        buffer[0] === 0xd0 &&
+        buffer[1] === 0xcf &&
+        buffer[2] === 0x11 &&
+        buffer[3] === 0xe0
+    const isZipDocx =
+        buffer.length >= 4 &&
+        buffer[0] === 0x50 &&
+        buffer[1] === 0x4b &&
+        buffer[2] === 0x03 &&
+        buffer[3] === 0x04
+
+    if ((resume.type === "application/pdf" && !isPdf) ||
+        (resume.type === "application/msword" && !isOleDoc) ||
+        (resume.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" && !isZipDocx)) {
+        return { success: false, error: "Invalid resume file format." }
+    }
+
     const objectPath = `${jobId}/${Date.now()}-${safeName}`
+    const adminSupabase = await createAdminClient()
     try {
-        const adminSupabase = await createAdminClient()
         const { error: uploadError } = await adminSupabase.storage
             .from(RESUME_BUCKET)
             .upload(objectPath, buffer, { contentType: resume.type, upsert: false })
@@ -146,7 +166,7 @@ export async function submitJobApplication(formData: FormData) {
         return { success: false, error: "Resume upload failed. Please try again." }
     }
 
-    const { error } = await supabase.from("job_applications").insert({
+    const { error } = await adminSupabase.from("job_applications").insert({
         job_id: jobId,
         user_id: user?.id ?? null,
         full_name: fullName,

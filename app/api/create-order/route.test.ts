@@ -8,7 +8,7 @@ vi.mock('@/utils/supabase/server',()=>({createClient:async()=>({auth:{getUser:as
 vi.mock('@/utils/supabase/admin',()=>({createAdminClient:async()=>({})}))
 vi.mock('@/lib/checkout-pricing',()=>({checkoutQuote:mocks.quote}))
 vi.mock('@/lib/verified-payment',()=>({paymentClient:()=>({orders:{create:mocks.create}}),quoteFingerprint:()=> 'fingerprint'}))
-vi.mock('@/lib/rate-limit',()=>({rateLimit:()=>({check:()=>({success:true})})}))
+vi.mock('@/lib/rate-limit',()=>({rateLimit:()=>({check:()=>({success:true,remaining:9,retryAfterSeconds:0})}),rateLimitDistributed:()=>({check:async()=>({success:true,remaining:9,retryAfterSeconds:0})}),tooManyRequestsResponse:()=>new Response('Too many requests',{status:429})}))
 beforeEach(()=>vi.clearAllMocks())
 const request=()=>new NextRequest('https://store.example/api/create-order',{method:'POST',body:JSON.stringify({cartItems:[{variantId:'v',quantity:1}],shippingMethodId:'s',pincode:'795001',quoteFingerprint:'fingerprint'})})
 it('returns current stock and creates no payment order when the last unit sells out after checkout preflight',async()=>{

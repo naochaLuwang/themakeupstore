@@ -1,13 +1,14 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { RefreshCw } from "lucide-react"
 import { hapticLight } from "@/lib/haptics"
+import { refreshPromotions } from "@/lib/promotion-client"
 
-const DEADZONE = 28
-const THRESHOLD = 76
-const MAX_PULL = 104
+const DEADZONE = 24
+const THRESHOLD = 58
+const MAX_PULL = 96
 
 function getRootScrollTop(): number {
   if (typeof document === "undefined") return 0
@@ -25,17 +26,33 @@ function hasScrolledAncestor(target: HTMLElement): boolean {
   return getRootScrollTop() > 0
 }
 
-export function PullToRefresh() {
+export function PullToRefresh({
+  onReload,
+}: {
+  onReload?: () => void
+} = {}) {
   const router = useRouter()
+  const pathname = usePathname()
   const [pullDistance, setPullDistance] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
+  const refreshingRef = useRef(false)
+  const pathnameRef = useRef(pathname)
+  const onReloadRef = useRef(onReload)
   const startRef = useRef<{ x: number; y: number } | null>(null)
   const crossedThresholdRef = useRef(false)
   const pullingRef = useRef(false)
 
   useEffect(() => {
+    pathnameRef.current = pathname
+  }, [pathname])
+
+  useEffect(() => {
+    onReloadRef.current = onReload
+  }, [onReload])
+
+  useEffect(() => {
     const canStartPull = (target: EventTarget | null) => {
-      if (refreshing) return false
+      if (refreshingRef.current) return false
       if (typeof window.matchMedia === "function" && window.matchMedia("(min-width: 768px)").matches) {
         return false
       }
@@ -59,7 +76,7 @@ export function PullToRefresh() {
     }
 
     const onTouchMove = (e: TouchEvent) => {
-      if (!startRef.current || e.touches.length !== 1 || refreshing) return
+      if (!startRef.current || e.touches.length !== 1 || refreshingRef.current) return
       if (getRootScrollTop() > 0) {
         startRef.current = null
         pullingRef.current = false
@@ -79,7 +96,7 @@ export function PullToRefresh() {
         pullingRef.current = true
       }
 
-      const damped = Math.min(MAX_PULL, Math.round((dy - DEADZONE) * 0.42))
+      const damped = Math.min(MAX_PULL, Math.round((dy - DEADZONE) * 0.48))
       if (damped > 0) {
         setPullDistance(damped)
         if (damped >= THRESHOLD && !crossedThresholdRef.current) {
@@ -100,10 +117,30 @@ export function PullToRefresh() {
       crossedThresholdRef.current = false
 
       if (shouldRefresh) {
+        refreshingRef.current = true
         setRefreshing(true)
         setPullDistance(48)
+        refreshPromotions()
+        window.dispatchEvent(new CustomEvent("store:pull-refresh"))
         router.refresh()
+
+        const isCheckout = pathnameRef.current?.startsWith("/checkout")
+        if (!isCheckout) {
+          window.setTimeout(() => {
+            try {
+              if (onReloadRef.current) {
+                onReloadRef.current()
+              } else {
+                window.location.reload()
+              }
+            } catch {
+              /* Ignore non-mocked reload errors in tests */
+            }
+          }, 150)
+        }
+
         window.setTimeout(() => {
+          refreshingRef.current = false
           setRefreshing(false)
           setPullDistance(0)
         }, 700)
@@ -122,7 +159,7 @@ export function PullToRefresh() {
       window.removeEventListener("touchend", onTouchEnd)
       window.removeEventListener("touchcancel", onTouchEnd)
     }
-  }, [refreshing, router])
+  }, [router])
 
   if (pullDistance <= 0 && !refreshing) return null
 
@@ -131,10 +168,13 @@ export function PullToRefresh() {
   return (
     <div
       aria-live="polite"
-      className="fixed left-1/2 top-3 z-[450] -translate-x-1/2 md:hidden pointer-events-none transition-transform duration-150"
-      style={{ transform: `translate(-50%, ${Math.max(0, pullDistance - 18)}px)` }}
+      className="fixed inset-x-0 top-0 z-[450] flex justify-center md:hidden pointer-events-none"
+      style={{ paddingTop: "calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 12px)" }}
     >
-      <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 backdrop-blur-md px-3 py-1.5 shadow-md text-[11px] font-semibold text-slate-700">
+      <div
+        className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white/95 backdrop-blur-md px-3.5 py-1.5 shadow-md text-[11px] font-semibold text-slate-700 transition-transform duration-150"
+        style={{ transform: `translateY(${refreshing ? 8 : Math.min(24, Math.max(0, pullDistance - 24))}px)` }}
+      >
         <RefreshCw
           className={`w-3.5 h-3.5 text-[#fc2779] ${
             refreshing ? "animate-spin" : ready ? "rotate-180 transition-transform" : "transition-transform"

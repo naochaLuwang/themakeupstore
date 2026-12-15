@@ -1,11 +1,9 @@
 import { createHash, timingSafeEqual } from "crypto"
 import { NextResponse } from "next/server"
+import { getTrustedClientIp, rateLimitDistributed, tooManyRequestsResponse } from "@/lib/rate-limit"
 
 const COOKIE_NAME = "label_auth"
-const MAX_ATTEMPTS = 5
-const WINDOW_MS = 60_000
-
-const attempts = new Map<string, { count: number; ts: number }>()
+const labelLimiter = rateLimitDistributed("labels-verify", { windowMs: 60_000, max: 5 })
 
 function expectedToken(): string | null {
     const pin = process.env.LABEL_PIN
@@ -18,12 +16,10 @@ function hashPin(pin: string): string {
 }
 
 export async function POST(req: Request) {
-    const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown"
-    const now = Date.now()
-
-    const rec = attempts.get(ip)
-    if (rec && now - rec.ts < WINDOW_MS && rec.count >= MAX_ATTEMPTS) {
-        return NextResponse.json({ error: "Too many attempts. Try again in a minute." }, { status: 429 })
+    const ip = getTrustedClientIp(req)
+    const limit = await labelLimiter.check(ip)
+    if (!limit.success) {
+        return tooManyRequestsResponse(limit.retryAfterSeconds, "Too many attempts. Try again in a minute.")
     }
 
     const expected = expectedToken()
@@ -43,11 +39,8 @@ export async function POST(req: Request) {
     const ok = entered.length === target.length && timingSafeEqual(entered, target)
 
     if (!ok) {
-        attempts.set(ip, { count: (rec && now - rec.ts < WINDOW_MS ? rec.count : 0) + 1, ts: now })
         return NextResponse.json({ error: "Incorrect PIN." }, { status: 401 })
     }
-
-    attempts.delete(ip)
 
     const res = NextResponse.json({ ok: true })
     res.cookies.set(COOKIE_NAME, expected, {

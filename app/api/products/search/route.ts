@@ -1,8 +1,16 @@
 import { NextResponse } from 'next/server'
+import { getTrustedClientIp, rateLimitDistributed, tooManyRequestsResponse } from '@/lib/rate-limit'
 import { isIdleSearchState, readCatalogState } from '@/lib/storefront-catalog'
+
+const searchLimiter = rateLimitDistributed('products-search', { windowMs: 60_000, max: 60 })
 import { readSearchLandingCatalog, searchStoreCatalog } from '@/lib/storefront-catalog-server'
 
 export async function GET(request: Request) {
+  const limit = await searchLimiter.check(getTrustedClientIp(request))
+  if (!limit.success) {
+    return tooManyRequestsResponse(limit.retryAfterSeconds)
+  }
+
   const params = new URL(request.url).searchParams
   const searchMode = params.get('mode') !== 'browse'
   const state = readCatalogState(params, searchMode)

@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache"
 import { createClient } from "@/utils/supabase/server"
 import { createAdminClient } from "@/utils/supabase/admin"
+import { rateLimit } from "@/lib/rate-limit"
 
+const qaLimiter = rateLimit("product-qa", { windowMs: 60_000, max: 5 })
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export interface ProductQuestionRow {
@@ -51,6 +53,9 @@ export async function askProductQuestion(input: { productId: string; question: s
 
     if (!user) {
         return { ok: false as const, error: "Please sign in to ask a question" }
+    }
+    if (!qaLimiter.check(`user:${user.id}`).success) {
+        return { ok: false as const, error: "Too many questions submitted. Please wait a minute and try again." }
     }
 
     const db = await createAdminClient()

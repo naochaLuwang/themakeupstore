@@ -28,11 +28,11 @@ export async function POST(req: Request) {
 
         const { data: profile } = await supabase
             .from('profiles')
-            .select('is_admin')
+            .select('is_admin, user_type, deleted_at')
             .eq('id', user.id)
             .single()
 
-        if (!profile?.is_admin) {
+        if (profile?.deleted_at || (!profile?.is_admin && profile?.user_type !== 'admin')) {
             return NextResponse.json({ error: "Unauthorized" }, { status: 403 })
         }
 

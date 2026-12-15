@@ -4,7 +4,9 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/utils/supabase/server'
 import { createAdminClient } from '@/utils/supabase/admin'
 import { deleteStoreImage, uploadStoreImage, validateImageFile } from '@/lib/storage'
+import { rateLimit } from '@/lib/rate-limit'
 
+const reviewLimiter = rateLimit('product-review', { windowMs: 60_000, max: 5 })
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function submitProductReview(formData: FormData) {
@@ -12,6 +14,9 @@ export async function submitProductReview(formData: FormData) {
   const { data: { user } } = await auth.auth.getUser()
   if (!user) {
     return { ok: false as const, error: 'Please sign in to submit a review' }
+  }
+  if (!reviewLimiter.check(`user:${user.id}`).success) {
+    return { ok: false as const, error: 'Too many review submissions. Please try again in a minute.' }
   }
 
   const productId = String(formData.get('productId') || '').trim()

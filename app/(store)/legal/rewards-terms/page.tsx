@@ -40,7 +40,7 @@ export default function RewardsTermsPage() {
                         <p className="text-slate-600 mb-2">Membership is open to individuals who:</p>
                         <ul className="list-disc pl-5 text-slate-600 space-y-1 mb-2">
                             <li>Are at least 18 years of age</li>
-                            <li>Have a valid account on themakeupstore.in</li>
+                            <li>Have a valid account on themakeupstorewangkhei.com</li>
                             <li>Provide accurate registration information</li>
                         </ul>
                         <p className="text-slate-600">
@@ -175,9 +175,10 @@ export default function RewardsTermsPage() {
                         </p>
                         <p className="text-slate-600 mt-2">
                             The Makeup Store Wangkhei<br />
-                            Wangkhei, Imphal<br />
-                            Manipur, India<br />
-                            Email: support@themakeupstore.in
+                            Michael Plaza 1st Floor, Wangkhei Angom Leikai, Imphal<br />
+                            Manipur 795005, India<br />
+                            Email: themakeupstorewangkhei@gmail.com<br />
+                            Phone: +91-6009098096
                         </p>
                     </section>
                 </div>

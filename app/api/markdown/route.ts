@@ -1,5 +1,8 @@
 import { createClient } from "@supabase/supabase-js"
+import { getTrustedClientIp, rateLimitDistributed } from "@/lib/rate-limit"
 import { getCachedHomeData } from "@/lib/home-catalog-cache"
+
+const markdownLimiter = rateLimitDistributed("markdown", { windowMs: 60_000, max: 40 })
 import {
   SITE_URL,
   STORE_IDENTITY,
@@ -132,6 +135,18 @@ async function renderProductMarkdown(productId: string) {
 }
 
 export async function GET(request: Request) {
+  const limit = await markdownLimiter.check(getTrustedClientIp(request))
+  if (!limit.success) {
+    return new Response("# 429 Too Many Requests\n\nPlease slow down and try again shortly.\n", {
+      status: 429,
+      headers: {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Retry-After": String(Math.max(1, limit.retryAfterSeconds)),
+        "Cache-Control": "no-store",
+      },
+    })
+  }
+
   const url = new URL(request.url)
   const rawPath = url.searchParams.get("path") || "/"
   let pathname = "/"

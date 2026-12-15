@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/utils/supabase/server"
 import { decryptToken } from "@/lib/whatsapp/encryption"
-import { sendTemplateMessage, sendTextMessage } from "@/lib/whatsapp/meta-api"
+import { sendTemplateMessage } from "@/lib/whatsapp/meta-api"
 import { buildTemplateComponents } from "@/lib/whatsapp/template-builder"
 import { formatPhoneE164 } from "@/lib/whatsapp/phone-utils"
 
@@ -15,11 +15,11 @@ export async function POST(req: NextRequest) {
 
     const { data: profile } = await supabase
       .from('profiles')
-      .select('is_admin')
+      .select('is_admin, user_type, deleted_at')
       .eq('id', user.id)
       .single()
 
-    if (!profile?.is_admin) {
+    if (profile?.deleted_at || (!profile?.is_admin && profile?.user_type !== 'admin')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 403 })
     }
 
@@ -76,8 +76,8 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(result)
-  } catch (err: any) {
+  } catch (err) {
     console.error('WhatsApp send error:', err)
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 })
+    return NextResponse.json({ success: false, error: 'Could not send WhatsApp message' }, { status: 500 })
   }
 }

@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { completeIOSAuth } from '@/lib/ios-auth'
 import { parseNativeAppLink } from '@/lib/native-app-links'
+import { lockCapacitorViewportZoom } from '@/lib/native-viewport'
 
 export default function IOSAppRuntime() {
   const router = useRouter()
@@ -16,9 +17,7 @@ export default function IOSAppRuntime() {
     const listeners: PluginListenerHandle[] = []
     const delivered = new Set<string>()
     document.documentElement.dataset.nativePlatform = 'ios'
-    const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')
-    const original = viewport?.content
-    if (viewport) viewport.content = viewport.content.split(',').filter(part => !/^\s*(maximum-scale|user-scalable)\s*=/i.test(part)).join(',')
+    const unlockViewport = lockCapacitorViewportZoom()
     const handle = async (url: string) => {
       const link = parseNativeAppLink(url)
       if (!link || disposed) return
@@ -43,7 +42,7 @@ export default function IOSAppRuntime() {
       disposed = true
       listeners.forEach(listener => { void listener.remove() })
       delete document.documentElement.dataset.nativePlatform
-      if (viewport && original !== undefined) viewport.content = original
+      unlockViewport()
     }
   }, [router])
   return null

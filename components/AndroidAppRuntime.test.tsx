@@ -49,14 +49,17 @@ describe('Android navigation lifecycle', () => {
     expect(document.documentElement.dataset.nativePlatform).toBeUndefined()
     expect(viewport.content).toBe('width=device-width,maximum-scale=1,user-scalable=no')
   })
-  it('allows Android zoom without retaining a changed viewport after unmount', async () => {
+  it('locks viewport zoom and blocks multi-touch pinch on Android Capacitor, restoring on unmount', async () => {
     const viewport = document.createElement('meta'); viewport.name = 'viewport'
-    viewport.content = 'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover'
+    viewport.content = 'width=device-width,initial-scale=1,viewport-fit=cover'
     document.head.appendChild(viewport)
     await render()
-    expect(viewport.content).toBe('width=device-width,initial-scale=1,viewport-fit=cover')
+    expect(viewport.content).toBe('width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,minimum-scale=1,user-scalable=no')
+    const gesture = new Event('gesturestart', { cancelable: true })
+    document.dispatchEvent(gesture)
+    expect(gesture.defaultPrevented).toBe(true)
     await act(async () => root.unmount()); root = createRoot(container)
-    expect(viewport.content).toContain('user-scalable=no')
+    expect(viewport.content).toBe('width=device-width,initial-scale=1,viewport-fit=cover')
   })
   it('does not route a retained launch event a second time', async () => {
     mocks.getLaunchUrl.mockImplementation(async () => {

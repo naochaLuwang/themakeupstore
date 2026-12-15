@@ -1,13 +1,12 @@
 "use server"
 
-import { createClient } from "@/utils/supabase/server"
 import { createAdminClient } from "@/utils/supabase/admin"
 import { sendBackInStockEmail } from "@/lib/resend"
 import { sendFcmMulticast } from "@/lib/fcm-send"
 import { recordUserNotifications } from "@/lib/user-notifications"
 
 export async function notifyBackInStock(variantId: string) {
-    const supabase = await createClient()
+    const supabase = await createAdminClient()
 
     // 1. Fetch pending notifications for this variant
     const { data: pending, error: fetchErr } = await supabase

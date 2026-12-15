@@ -51,7 +51,7 @@ const android = args.includes('android');
 export default android ? {
   ...config,
   webDir: 'native/android',
-  zoomEnabled: true,
+  zoomEnabled: false,
   loggingBehavior: 'debug',
   server: {
     url: config.server!.url,
@@ -69,7 +69,7 @@ export default android ? {
 } satisfies CapacitorConfig : args.includes('ios') ? {
   ...config,
   webDir: 'native/ios',
-  zoomEnabled: true,
+  zoomEnabled: false,
   loggingBehavior: 'debug',
   backgroundColor: '#FFFFFF',
   server: {

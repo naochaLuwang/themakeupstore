@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/utils/supabase/server"
-import { rateLimit } from "@/lib/rate-limit"
+import { getTrustedClientIp, rateLimit, rateLimitDistributed, tooManyRequestsResponse } from "@/lib/rate-limit"
 import { readCatalogState } from "@/lib/storefront-catalog"
 import { searchStoreCatalog } from "@/lib/storefront-catalog-server"
 import type { BeautyProfileData } from "@/lib/beauty-profile"
@@ -23,15 +23,9 @@ import {
 } from "@/lib/beauty-advisor"
 
 const advisorLimiter = rateLimit("beauty-advisor", { windowMs: 60_000, max: 12 })
-const advisorDailyLimiter = rateLimit("beauty-advisor-daily", { windowMs: 86_400_000, max: 40 })
+const advisorDailyLimiter = rateLimitDistributed("beauty-advisor-daily", { windowMs: 86_400_000, max: 40 })
 const globalDailyCap = Math.max(10, Number(process.env.ADVISOR_DAILY_CAP || 500) || 500)
-const advisorGlobalLimiter = rateLimit("beauty-advisor-global", { windowMs: 86_400_000, max: globalDailyCap })
-
-function readClientIp(request: NextRequest): string {
-    const forwarded = request.headers.get("x-forwarded-for") || ""
-    const first = forwarded.split(",")[0]?.trim()
-    return first || "anon"
-}
+const advisorGlobalLimiter = rateLimitDistributed("beauty-advisor-global", { windowMs: 86_400_000, max: globalDailyCap })
 
 export async function POST(request: NextRequest) {
     let body: {
@@ -81,13 +75,14 @@ export async function POST(request: NextRequest) {
         // Guest chat continues without profile personalization.
     }
 
-    const rateKey = userId ? `user:${userId}` : `ip:${readClientIp(request)}`
-    const { success: withinLimit } = advisorLimiter.check(rateKey)
-    if (!withinLimit || !advisorDailyLimiter.check(rateKey).success) {
-        return NextResponse.json(
-            { error: "Daily or per-minute chat limit reached. Please try again later." },
-            { status: 429 }
-        )
+    const rateKey = userId ? `user:${userId}` : `ip:${getTrustedClientIp(request)}`
+    const localLimit = advisorLimiter.check(rateKey)
+    if (!localLimit.success) {
+        return tooManyRequestsResponse(localLimit.retryAfterSeconds, "Daily or per-minute chat limit reached. Please try again later.")
+    }
+    const dailyLimit = await advisorDailyLimiter.check(rateKey)
+    if (!dailyLimit.success) {
+        return tooManyRequestsResponse(dailyLimit.retryAfterSeconds, "Daily or per-minute chat limit reached. Please try again later.")
     }
 
     const history: AdvisorTurn[] = Array.isArray(body?.history)
@@ -384,7 +379,7 @@ export async function POST(request: NextRequest) {
             }
         }
 
-        const allowAiCall = advisorGlobalLimiter.check("global").success
+        const allowAiCall = (await advisorGlobalLimiter.check("global")).success
         const storeContext = {
             signedIn: Boolean(userId),
             orders,

@@ -1,8 +1,15 @@
 import { NextResponse } from 'next/server'
+import { getTrustedClientIp, rateLimitDistributed, tooManyRequestsResponse } from '@/lib/rate-limit'
 import { getOfferQuote, getPromotionPreview } from '@/app/actions/offer-quote'
+
+const quoteLimiter = rateLimitDistributed('cart-quote', { windowMs: 60_000, max: 45 })
 
 // Read-only POST avoids putting baskets in URLs or shared caches. Guests are supported.
 export async function POST(request: Request) {
+  const limit = await quoteLimiter.check(getTrustedClientIp(request))
+  if (!limit.success) {
+    return tooManyRequestsResponse(limit.retryAfterSeconds)
+  }
   const started = performance.now()
   const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' }
   try {
