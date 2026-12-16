@@ -80,22 +80,33 @@ export default function CartPage() {
 
     useEffect(() => {
         let cancelled = false
-        import("@/app/actions/promo")
-            .then((mod) => (typeof mod.getActivePromos === "function" ? mod.getActivePromos() : []))
-            .then((promos) => {
-                if (cancelled || !Array.isArray(promos)) return
-                setAllPromos(promos)
-                const personal = promos.find(isPersonalWelcomePromo) || null
-                setWelcomePromo(personal)
-            })
-            .catch(() => { })
+        const loadPromos = () =>
+            import("@/app/actions/promo")
+                .then((mod) => (typeof mod.getActivePromos === "function" ? mod.getActivePromos() : []))
+                .then((promos) => {
+                    if (cancelled || !Array.isArray(promos)) return
+                    setAllPromos(promos)
+                    const personal = promos.find(isPersonalWelcomePromo) || null
+                    setWelcomePromo(personal)
+                })
+                .catch(() => { })
+
+        void loadPromos()
         import("@/app/actions/cart-topups")
             .then((mod) => (typeof mod.getCartTopUpCandidates === "function" ? mod.getCartTopUpCandidates() : []))
             .then((rows) => {
                 if (!cancelled && Array.isArray(rows)) setTopUpCandidates(rows)
             })
             .catch(() => { })
-        return () => { cancelled = true }
+
+        const onVoucherIssued = () => {
+            void loadPromos()
+        }
+        window.addEventListener("tms:growth-voucher-issued", onVoucherIssued)
+        return () => {
+            cancelled = true
+            window.removeEventListener("tms:growth-voucher-issued", onVoucherIssued)
+        }
     }, [])
 
     useEffect(() => {

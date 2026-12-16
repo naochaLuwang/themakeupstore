@@ -67,6 +67,7 @@ export default function AuthPage() {
             return
         }
         router.replace(target)
+        router.refresh()
     }, [router])
 
     const runSocial = async (provider: 'google' | 'apple', action: () => Promise<void>) => {

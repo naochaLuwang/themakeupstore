@@ -6,10 +6,11 @@ import CheckoutClient from './checkout-client'
 import { useCart, type CartItem } from '@/components/store/use-cart'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
 
-const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn(),walletBalance:vi.fn(),deleteAddress:vi.fn()}))
+const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn(),walletBalance:vi.fn(),deleteAddress:vi.fn(),validatePromo:vi.fn(),getActivePromos:vi.fn()}))
 vi.mock('@/app/actions/offer-quote',()=>({getCheckoutQuote:mocks.checkout}))
 vi.mock('@/app/actions/orders',()=>({placeOrder:mocks.place}))
-vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn()}))
+vi.mock('@/app/actions/promo',()=>({validatePromoCode:mocks.validatePromo,getActivePromos:mocks.getActivePromos}))
+vi.mock('@/app/actions/growth-rewards',()=>({claimGrowthWelcomeAndReferral:async()=>({ok:true,referralLinked:false,newlyIssuedCode:null,existingCode:null})}))
 vi.mock('@/app/actions/gift-cards',()=>({validateGiftCard:mocks.gift}))
 vi.mock('@/app/actions/loyalty',()=>({getAvailableBalance:async()=>100}))
 vi.mock('@/app/actions/wallet',()=>({getAvailableWalletBalance:mocks.walletBalance}))
@@ -39,6 +40,7 @@ beforeEach(()=>{
   useCart.getState().setShippingMethod({id:'ship',name:'Delivery',price:50,delivery_time_label:'Tomorrow'});useCart.getState().setShippingPincode('795001')
   mocks.checkout.mockImplementation(async()=>result());mocks.place.mockResolvedValue({success:true,orderId:'placed'})
   mocks.walletBalance.mockResolvedValue(500)
+  mocks.getActivePromos.mockResolvedValue([])
   mocks.deleteAddress.mockResolvedValue({ok:true,nextDefaultId:null})
   mocks.fetch.mockImplementation(async()=>({ok:true,json:async()=>result()}))
   container=document.createElement('div');document.body.appendChild(container);root=createRoot(container)
@@ -347,4 +349,84 @@ it('combines M Wallet with M Coins on checkout and passes canonical walletAmount
   mocks.checkout.mockResolvedValueOnce({success:true,quote:{...quote([item('dior',1500)]),shippingBasePrice:50,shippingPrice:50,walletDiscount:1550,total:0},fingerprint:'wallet-fp'})
   await act(async()=>button('Place Order • Paid in Full').click());await settle()
   expect(mocks.place).toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.objectContaining({walletAmount:1550,total:0}),undefined,undefined,undefined,undefined,undefined,undefined,expect.any(String))
+})
+it('toggles preloaded M Wallet and M Coins optimistically without waiting on server actions, and applies typed coupon codes inline', async () => {
+  let resolveWallet!: (val: number) => void
+  mocks.walletBalance.mockImplementationOnce(() => new Promise<number>((r) => { resolveWallet = r }))
+  mocks.validatePromo.mockResolvedValue({ success: true, code: 'GLOW150', discount_type: 'fixed', discount_value: 150, apply_to: 'all', min_order_amount: 0 })
+
+  await act(async () => root.render(
+    <CheckoutClient
+      profile={{ id: 'customer', email: 'test@example.invalid' }}
+      initialAddresses={[address]}
+      initialWalletBalance={500}
+      initialCoinBalance={120}
+    />
+  ))
+
+  const walletToggle = container.querySelector('button[aria-label="Toggle M Wallet payment"]') as HTMLButtonElement
+  const coinsToggle = container.querySelector('button[aria-label="Toggle M Coins redemption"]') as HTMLButtonElement
+
+  // Flip both immediately even before background wallet verification resolves
+  await act(async () => {
+    walletToggle.click()
+    coinsToggle.click()
+  })
+  expect(walletToggle.getAttribute('aria-pressed')).toBe('true')
+  expect(coinsToggle.getAttribute('aria-pressed')).toBe('true')
+  expect(container.textContent).toContain('−₹620 applied')
+  expect(button('Pay ₹2,480')).toBeEnabled()
+
+  await act(async () => { resolveWallet(500) })
+
+  const couponInput = container.querySelector('input[placeholder="Have a coupon code? Enter here"]') as HTMLInputElement
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(couponInput, 'glow150')
+    couponInput.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await act(async () => {
+    button('Apply Code').click()
+  })
+  expect(mocks.validatePromo).toHaveBeenCalledWith('GLOW150', expect.anything(), expect.anything())
+  expect(container.textContent).toContain('You saved ₹150')
+})
+it('opens the checkout welcome coupon pop-up once for usable welcome vouchers and supports 1-tap apply', async () => {
+  const welcomePromo = { id: 'wp-pop', code: 'WELCOME9X2A4B', apply_to: 'all', discount_type: 'fixed', discount_value: 200, min_order_amount: 999, assigned_user_id: 'customer', welcome_source: 'referral', is_active: true }
+  mocks.validatePromo.mockResolvedValue({ success: true, code: 'WELCOME9X2A4B', discount_type: 'fixed', discount_value: 200, apply_to: 'all', min_order_amount: 999 })
+
+  await act(async () => root.render(
+    <CheckoutClient profile={{ id: 'customer', email: 'test@example.invalid' }} initialAddresses={[address]} allPromos={[welcomePromo]} />
+  ))
+
+  const dialog = document.body.querySelector('[role="dialog"][data-state="open"]')
+  expect(dialog?.textContent).toContain('Welcome Gift Unlocked')
+  expect(dialog?.textContent).toContain('WELCOME9X2A4B')
+
+  const applyPopupBtn = [...dialog!.querySelectorAll('button')].find((b) => b.textContent?.includes('Apply ₹200 Off Now')) as HTMLButtonElement
+  expect(applyPopupBtn).toBeTruthy()
+  await act(async () => { applyPopupBtn.click() })
+
+  expect(mocks.validatePromo).toHaveBeenCalledWith('WELCOME9X2A4B', expect.anything(), expect.anything())
+  expect(document.body.querySelector('[role="dialog"][data-state="open"]')).toBeNull()
+  expect(container.textContent).toContain('You saved ₹200')
+})
+it('refreshes checkout promos live when tms:growth-voucher-issued fires after delayed signup claim', async () => {
+  const spy = vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true)
+  const lateWelcome = { id: 'wp-late', code: 'WELCOMELATE1', apply_to: 'all', discount_type: 'fixed', discount_value: 200, min_order_amount: 999, assigned_user_id: 'customer', welcome_source: 'app_signup', is_active: true }
+  mocks.getActivePromos.mockResolvedValue([lateWelcome])
+
+  await act(async () => root.render(
+    <CheckoutClient profile={{ id: 'customer', email: 'test@example.invalid' }} initialAddresses={[address]} allPromos={[]} />
+  ))
+  expect(container.textContent).not.toContain('WELCOMELATE1')
+
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('tms:growth-voucher-issued', { detail: { code: 'WELCOMELATE1' } }))
+    await Promise.resolve()
+  })
+
+  expect(mocks.getActivePromos).toHaveBeenCalled()
+  expect(container.textContent).toContain('WELCOMELATE1')
+  expect(document.body.querySelector('[role="dialog"][data-state="open"]')?.textContent).toContain('WELCOMELATE1')
+  spy.mockRestore()
 })

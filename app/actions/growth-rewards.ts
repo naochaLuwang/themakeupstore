@@ -1,10 +1,12 @@
 "use server"
 
 import { revalidatePath } from "next/cache"
+import { cookies } from "next/headers"
 import { createClient } from "@/utils/supabase/server"
 import { createAdminClient } from "@/utils/supabase/admin"
 import {
   DEFAULT_GROWTH_SETTINGS,
+  PENDING_REFERRAL_COOKIE,
   generatePersonalWelcomeCode,
   isEligibleNewSignup,
   normalizeReferralCode,
@@ -59,7 +61,13 @@ export async function claimGrowthWelcomeAndReferral(input: {
   ])
 
   const eligibleNew = isEligibleNewSignup(user.created_at, priorOrdersCount ?? 0)
-  const requestedCode = normalizeReferralCode(input.referralCode)
+  let cookieReferral: string | null = null
+  try {
+    const cookieStore = await cookies()
+    cookieReferral = cookieStore.get(PENDING_REFERRAL_COOKIE)?.value || null
+  } catch { /* ignore outside Next request context */ }
+  const metadataReferral = typeof user.user_metadata?.referral_code === "string" ? user.user_metadata.referral_code : null
+  const requestedCode = normalizeReferralCode(input.referralCode || cookieReferral || metadataReferral)
   let referralLinked = false
 
   if (settings.invite_enabled && eligibleNew && requestedCode && !existingReferralRes.data) {
@@ -208,6 +216,8 @@ export async function claimGrowthWelcomeAndReferral(input: {
     revalidatePath("/profile/invite")
     revalidatePath("/welcome")
     revalidatePath("/rewards")
+    revalidatePath("/checkout")
+    revalidatePath("/cart")
   } catch { /* ignore outside request scope */ }
 
   return {

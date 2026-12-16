@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef } from "react"
+import { useRouter } from "next/navigation"
 import { Capacitor } from "@capacitor/core"
 import { toast } from "sonner"
 import { claimGrowthWelcomeAndReferral } from "@/app/actions/growth-rewards"
@@ -9,6 +10,7 @@ import { syncGuestWishlistToAccount } from "@/lib/guest-wishlist"
 import { createClient } from "@/utils/supabase/client"
 
 export function GrowthClaimSync({ userId }: { userId: string | null }) {
+  const router = useRouter()
   const attemptedRef = useRef<string | null>(null)
   const wishlistSyncedRef = useRef<string | null>(null)
 
@@ -86,13 +88,17 @@ export function GrowthClaimSync({ userId }: { userId: string | null }) {
       } catch { /* ignore storage failures */ }
 
       if (res.newlyIssuedCode) {
+        try {
+          window.dispatchEvent(new CustomEvent("tms:growth-voucher-issued", { detail: { code: res.newlyIssuedCode } }))
+          router.refresh()
+        } catch { /* ignore */ }
         toast.success(`Welcome! Code ${res.newlyIssuedCode} (₹200 off on ₹999+) is ready in Invite & Earn and Checkout.`)
       }
     }
 
     syncGrowth().catch(() => {})
     return () => { cancelled = true }
-  }, [userId])
+  }, [userId, router])
 
   return null
 }

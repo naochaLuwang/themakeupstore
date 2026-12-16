@@ -34,6 +34,7 @@ it('continues a password/native SIGNED_IN event at the saved checkout destinatio
   const callback = mocks.onAuth.mock.calls.at(-1)![0]
   await act(async () => callback('SIGNED_IN', { user: { id: 'customer' } }))
   expect(mocks.replace).toHaveBeenCalledWith('/checkout?step=delivery')
+  expect(mocks.refresh).toHaveBeenCalledTimes(1)
 })
 it('retains the return path without changing the allowlisted OAuth callback URL', async () => {
   await act(async () => root.render(<AuthPage />))
