@@ -1,7 +1,7 @@
 "use client"
 
 import { ProductNavigation } from "@/components/store/product-navigation"
-import { useState, useEffect, useMemo, useRef, useCallback } from "react"
+import { Suspense, use, useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
@@ -225,7 +225,109 @@ function calculateDiscountPercentage(finalPrice: number, originalPrice: number):
     return Math.round(((originalPrice - finalPrice) / originalPrice) * 100)
 }
 
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], initialBeautyProfile = null, initialPairCandidates = [], allCategories = [], initialVariantId = null, orderedVariantIds = [], promoCodes = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null; orderedVariantIds?: string[]; promoCodes?: any[] }) {
+function SuspendedProductQA({
+    productId,
+    initialQuestions,
+    questionsPromise,
+}: {
+    productId: string
+    initialQuestions: ProductQuestionRow[]
+    questionsPromise?: Promise<ProductQuestionRow[]>
+}) {
+    const resolvedQuestions = questionsPromise ? use(questionsPromise) : initialQuestions
+    return <ProductQASection productId={productId} initialQuestions={resolvedQuestions} />
+}
+
+type RoutinePairCandidate = NonNullable<ReturnType<typeof pickRoutinePairCandidate>>
+
+function SuspendedRoutinePairCard({
+    variant,
+    pairCandidatesPromise,
+    initialPairCandidates,
+    brandProducts,
+    similarProducts,
+    product,
+    allCategories,
+    cartItems,
+    flashSales,
+    flashNow,
+    userTier,
+    beautyProfile,
+    currentPrice,
+    onAddRoutinePair,
+}: {
+    variant: "mobile" | "desktop"
+    pairCandidatesPromise?: Promise<RoutinePairingProduct[]>
+    initialPairCandidates: RoutinePairingProduct[]
+    brandProducts: RoutinePairingProduct[]
+    similarProducts: RoutinePairingProduct[]
+    product: Parameters<typeof pickRoutinePairCandidate>[0]["currentProduct"]
+    allCategories: RoutinePairingCategory[]
+    cartItems: Array<{ productId?: string }>
+    flashSales: FlashSaleRow[]
+    flashNow: number
+    userTier: LoyaltyTier | null
+    beautyProfile: BeautyProfileData | null
+    currentPrice: number
+    onAddRoutinePair: (candidate: RoutinePairCandidate) => void
+}) {
+    const streamedCandidates = pairCandidatesPromise ? use(pairCandidatesPromise) : initialPairCandidates
+    const candidate = useMemo(() => {
+        const cartProductIds = cartItems.map((item) => item.productId).filter((id): id is string => Boolean(id))
+        return pickRoutinePairCandidate({
+            currentProduct: product,
+            candidates: [...streamedCandidates, ...brandProducts, ...similarProducts],
+            categories: allCategories,
+            cartProductIds,
+            flashSales,
+            flashNow,
+            userTier,
+            beautyProfile,
+            currentPrice,
+        })
+    }, [product, streamedCandidates, brandProducts, similarProducts, allCategories, cartItems, flashSales, flashNow, userTier, beautyProfile, currentPrice])
+
+    if (!candidate) return null
+
+    const isMobile = variant === "mobile"
+    return (
+        <div className={isMobile ? "mx-4 my-4 rounded-xl border border-stone-200 bg-[#FDFBF7] p-3.5 space-y-2.5" : "rounded-xl border border-stone-200 bg-[#FDFBF7] p-4 space-y-2.5"}>
+            <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
+                <span className={`${isMobile ? "text-[10px]" : "text-[11px]"} font-medium text-[#fc2779] truncate`}>{candidate.reason}</span>
+            </div>
+            <div className="flex items-center gap-3">
+                <Link href={`/products/${candidate.product.id}`} className="relative w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
+                    {candidate.product.thumbnail_url ? (
+                        <Image src={candidate.product.thumbnail_url} alt={candidate.product.name} fill sizes="48px" className="object-cover" />
+                    ) : null}
+                </Link>
+                <div className="min-w-0 flex-1">
+                    <Link href={`/products/${candidate.product.id}`} className={`${isMobile ? "text-xs" : "text-sm"} font-semibold text-gray-900 line-clamp-1 hover:underline`}>
+                        {candidate.product.name}
+                    </Link>
+                    <p className={`${isMobile ? "text-[11px]" : "text-xs"} text-gray-500`}>
+                        + ₹{Math.round(candidate.price).toLocaleString("en-IN")}
+                        {candidate.variant.title && candidate.variant.title !== "Default"
+                            ? (isMobile ? ` (${candidate.variant.title})` : ` · Shade: ${candidate.variant.title}`)
+                            : ""}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => onAddRoutinePair(candidate)}
+                    className={isMobile
+                        ? "h-8 px-3 rounded-lg bg-slate-900 text-white text-[11px] font-semibold shrink-0 hover:bg-black transition-colors"
+                        : "h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold shrink-0 hover:bg-black transition-colors"}
+                >
+                    {isMobile ? "Add Pair" : "Add Both to Bag"}
+                </button>
+            </div>
+        </div>
+    )
+}
+
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], questionsPromise, initialBeautyProfile = null, initialPairCandidates = [], pairCandidatesPromise, allCategories = [], initialVariantId = null, orderedVariantIds = [], promoCodes = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; questionsPromise?: Promise<ProductQuestionRow[]>; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; pairCandidatesPromise?: Promise<RoutinePairingProduct[]>; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null; orderedVariantIds?: string[]; promoCodes?: any[] }) {
     const orderedVariantSet = useMemo(() => new Set(orderedVariantIds), [orderedVariantIds])
     const router = useRouter()
     const supabase = createClient()
@@ -736,6 +838,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         : null
 
     const selectVariant = (v: any, closeModal = false) => {
+        hapticLight()
         const vp = getVariantPrice(v)
         const variantImages = (v.variant_images || [])
             .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
@@ -751,24 +854,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         if (closeModal) setVariantModalVisible(false)
     }
 
-    const routinePairCandidate = useMemo(() => {
-        const cartProductIds = cartItems.map((item: any) => item.productId).filter(Boolean)
-        return pickRoutinePairCandidate({
-            currentProduct: product,
-            candidates: [...initialPairCandidates, ...brandProducts, ...similarProducts],
-            categories: allCategories,
-            cartProductIds,
-            flashSales,
-            flashNow,
-            userTier,
-            beautyProfile: initialBeautyProfile,
-            currentPrice: currentSalePrice ?? selectedVariantData?.price ?? product?.base_price ?? 0,
-        })
-    }, [product, initialPairCandidates, brandProducts, similarProducts, allCategories, cartItems, flashSales, flashNow, userTier, initialBeautyProfile, currentSalePrice, selectedVariantData?.price])
-
-    const handleAddRoutinePair = () => {
-        if (!addSelectedVariantToBag() || !routinePairCandidate) return
-        const { product: comp, variant: cv, price, mrp, regularPrice } = routinePairCandidate
+    const handleAddRoutinePair = (candidate: RoutinePairCandidate) => {
+        if (!addSelectedVariantToBag() || !candidate) return
+        hapticLight()
+        const { product: comp, variant: cv, price, mrp, regularPrice } = candidate
         const catIds = [
             ...(comp.category_id ? [comp.category_id] : []),
             ...(comp.product_categories || []).map((pc: any) => pc.category_id).filter(Boolean),
@@ -1375,36 +1464,25 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 )}
 
                 {/* Complete Your Routine Bundle — Mobile */}
-                {!showOOSButton && routinePairCandidate && (
-                    <div className="mx-4 my-4 rounded-xl border border-stone-200 bg-[#FDFBF7] p-3.5 space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
-                            <span className="text-[10px] font-medium text-[#fc2779] truncate">{routinePairCandidate.reason}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                            <Link href={`/products/${routinePairCandidate.product.id}`} className="relative w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
-                                {routinePairCandidate.product.thumbnail_url ? (
-                                    <Image src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} fill sizes="48px" className="object-cover" />
-                                ) : null}
-                            </Link>
-                            <div className="min-w-0 flex-1">
-                                <Link href={`/products/${routinePairCandidate.product.id}`} className="text-xs font-semibold text-gray-900 line-clamp-1 hover:underline">
-                                    {routinePairCandidate.product.name}
-                                </Link>
-                                <p className="text-[11px] text-gray-500">
-                                    + ₹{Math.round(routinePairCandidate.price).toLocaleString("en-IN")}
-                                    {routinePairCandidate.variant.title && routinePairCandidate.variant.title !== "Default" ? ` (${routinePairCandidate.variant.title})` : ""}
-                                </p>
-                            </div>
-                            <button
-                                type="button"
-                                onClick={handleAddRoutinePair}
-                                className="h-8 px-3 rounded-lg bg-slate-900 text-white text-[11px] font-semibold shrink-0 hover:bg-black transition-colors"
-                            >
-                                Add Pair
-                            </button>
-                        </div>
-                    </div>
+                {!showOOSButton && (
+                    <Suspense fallback={null}>
+                        <SuspendedRoutinePairCard
+                            variant="mobile"
+                            pairCandidatesPromise={pairCandidatesPromise}
+                            initialPairCandidates={initialPairCandidates}
+                            brandProducts={brandProducts}
+                            similarProducts={similarProducts}
+                            product={product}
+                            allCategories={allCategories}
+                            cartItems={cartItems}
+                            flashSales={flashSales}
+                            flashNow={flashNow}
+                            userTier={userTier}
+                            beautyProfile={initialBeautyProfile}
+                            currentPrice={currentSalePrice ?? selectedVariantData?.price ?? product?.base_price ?? 0}
+                            onAddRoutinePair={handleAddRoutinePair}
+                        />
+                    </Suspense>
                 )}
 
                 {/* Reviews Section */}
@@ -1580,7 +1658,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </button>
                         </div>
                     )}
-                    <ProductQASection productId={product.id} initialQuestions={initialQuestions} />
+                    <Suspense fallback={<div className="h-24 rounded-xl bg-slate-100 animate-pulse" aria-hidden="true" />}>
+                        <SuspendedProductQA productId={product.id} initialQuestions={initialQuestions} questionsPromise={questionsPromise} />
+                    </Suspense>
                 </div>
 
                 {/* Similar Products */}
@@ -1977,36 +2057,25 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             )}
 
                             {/* Complete Your Routine Bundle — Desktop */}
-                            {!showOOSButton && routinePairCandidate && (
-                                <div className="rounded-xl border border-stone-200 bg-[#FDFBF7] p-4 space-y-2.5">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">Complete Your Routine</p>
-                                        <span className="text-[11px] font-medium text-[#fc2779] truncate">{routinePairCandidate.reason}</span>
-                                    </div>
-                                    <div className="flex items-center gap-3">
-                                        <Link href={`/products/${routinePairCandidate.product.id}`} className="relative w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
-                                            {routinePairCandidate.product.thumbnail_url ? (
-                                                <Image src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} fill sizes="48px" className="object-cover" />
-                                            ) : null}
-                                        </Link>
-                                        <div className="min-w-0 flex-1">
-                                            <Link href={`/products/${routinePairCandidate.product.id}`} className="text-sm font-semibold text-gray-900 line-clamp-1 hover:underline">
-                                                {routinePairCandidate.product.name}
-                                            </Link>
-                                            <p className="text-xs text-gray-500">
-                                                + ₹{Math.round(routinePairCandidate.price).toLocaleString("en-IN")}
-                                                {routinePairCandidate.variant.title && routinePairCandidate.variant.title !== "Default" ? ` · Shade: ${routinePairCandidate.variant.title}` : ""}
-                                            </p>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            onClick={handleAddRoutinePair}
-                                            className="h-9 px-4 rounded-lg bg-slate-900 text-white text-xs font-semibold shrink-0 hover:bg-black transition-colors"
-                                        >
-                                            Add Both to Bag
-                                        </button>
-                                    </div>
-                                </div>
+                            {!showOOSButton && (
+                                <Suspense fallback={null}>
+                                    <SuspendedRoutinePairCard
+                                        variant="desktop"
+                                        pairCandidatesPromise={pairCandidatesPromise}
+                                        initialPairCandidates={initialPairCandidates}
+                                        brandProducts={brandProducts}
+                                        similarProducts={similarProducts}
+                                        product={product}
+                                        allCategories={allCategories}
+                                        cartItems={cartItems}
+                                        flashSales={flashSales}
+                                        flashNow={flashNow}
+                                        userTier={userTier}
+                                        beautyProfile={initialBeautyProfile}
+                                        currentPrice={currentSalePrice ?? selectedVariantData?.price ?? product?.base_price ?? 0}
+                                        onAddRoutinePair={handleAddRoutinePair}
+                                    />
+                                </Suspense>
                             )}
 
                             {/* CTA Buttons */}
@@ -2216,7 +2285,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             </button>
                         </div>
                     )}
-                    <ProductQASection productId={product.id} initialQuestions={initialQuestions} />
+                    <Suspense fallback={<div className="h-24 rounded-xl bg-slate-100 animate-pulse" aria-hidden="true" />}>
+                        <SuspendedProductQA productId={product.id} initialQuestions={initialQuestions} questionsPromise={questionsPromise} />
+                    </Suspense>
                 </div>
 
                 {/* Desktop Similar Products */}

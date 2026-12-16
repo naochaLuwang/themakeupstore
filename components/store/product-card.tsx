@@ -131,6 +131,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
 
     const supabase = useMemo(() => createClient(), [])
     const router = useRouter()
+    const prefetchedRef = useRef(false)
     const addItem = useCart((s) => s.addItem)
     const cartItems = useCart((s) => s.items)
 
@@ -274,8 +275,17 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
         rememberViewedProduct({ id: product.id, name: product.name, thumbnail_url: product.thumbnail_url || null })
     }
     const cardHref = productHref || (inlineVariantId ? `/products/${product.id}?variant=${encodeURIComponent(inlineVariantId)}` : `/products/${product.id}`)
+    const prefetchProduct = () => {
+        if (prefetchedRef.current) return
+        prefetchedRef.current = true
+        router?.prefetch?.(cardHref)
+    }
     return (
-        <div className="group relative flex flex-col bg-white border border-black/[0.06] h-full transition-all duration-300 hover:z-10 hover:shadow-[0_0_20px_rgba(0,0,0,0.04)]">
+        <div
+            onPointerEnter={prefetchProduct}
+            onTouchStart={prefetchProduct}
+            className="group relative flex flex-col bg-white border border-black/[0.06] h-full transition-all duration-300 hover:z-10 hover:shadow-[0_0_20px_rgba(0,0,0,0.04)]"
+        >
 
             {/* IMAGE SECTION */}
             <Link href={cardHref} onClick={rememberVisit} className="block relative aspect-square overflow-hidden bg-[#F8F8F8]">
@@ -409,6 +419,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                         onClick={(e) => {
                                             e.preventDefault()
                                             e.stopPropagation()
+                                            hapticLight()
                                             setInlineVariantId((prev) => (prev === v.id ? null : v.id))
                                         }}
                                         className="min-w-9 min-h-9 flex items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#fc2779] group/swatch"
@@ -436,6 +447,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                     onClick={(e) => {
                                         e.preventDefault()
                                         e.stopPropagation()
+                                        hapticLight()
                                         setShowVariantSelector(true)
                                     }}
                                     aria-label={`Choose from ${orderedVariants.length} shades`}
@@ -646,6 +658,7 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                                                 key={v.id}
                                                 disabled={isVOut}
                                                 onClick={() => {
+                                                    hapticLight()
                                                     addItem({
                                                         id: v.id,
                                                         productId: product.id,

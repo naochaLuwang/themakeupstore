@@ -40,10 +40,12 @@ import { formatEstimatedDeliveryDate } from "@/lib/pincode-delivery"
 import { DispatchCutoffNotice } from "@/components/store/dispatch-cutoff-notice"
 import { Capacitor } from "@capacitor/core"
 import { APP_ONLY_COUPON_MESSAGE, isAppOnlyWelcomePromo, isPersonalWelcomePromo } from "@/lib/app-coupon"
+import { hapticLight } from "@/lib/haptics"
 import type { AvailableGiftCard } from "@/lib/gift-cards-server"
 
 const INR_FORMATTER = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 })
 const formatCurrency = (n: number) => INR_FORMATTER.format(n)
+const EMPTY_PROMOS: any[] = []
 
 interface CheckoutClientProps {
     profile: any
@@ -57,7 +59,7 @@ interface CheckoutClientProps {
 export default function CheckoutClient({
     profile,
     initialAddresses,
-    allPromos = [],
+    allPromos = EMPTY_PROMOS,
     availableGiftCards = [],
     initialWalletBalance = 0,
     initialCoinBalance,
@@ -128,6 +130,7 @@ export default function CheckoutClient({
     const [checkoutNotice, setCheckoutNotice] = useState<{ type: "error" | "info" | "success"; text: string } | null>(null)
     const [promoNotice, setPromoNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [pendingPaidOrder, setPendingPaidOrder] = useState<{ userId: string; args: Parameters<typeof placeOrder> } | null>(null)
+    const [keyboardOpen, setKeyboardOpen] = useState(false)
     useEffect(() => {
         setPendingPaidOrder(null)
         if (!profile?.id) return
@@ -170,6 +173,44 @@ export default function CheckoutClient({
     }, [profile?.id, fulfillmentType])
 
     useEffect(() => { setMounted(true) }, [])
+
+    useEffect(() => {
+        if (typeof window === "undefined") return
+        let blurTimer: ReturnType<typeof setTimeout> | null = null
+        const isEditableTextField = (el: EventTarget | null) => {
+            if (!(el instanceof HTMLElement)) return false
+            if (el.tagName === "TEXTAREA") return true
+            if (el.tagName === "INPUT") {
+                const inputType = ((el as HTMLInputElement).type || "text").toLowerCase()
+                return !["checkbox", "radio", "button", "submit", "reset", "file"].includes(inputType)
+            }
+            return false
+        }
+        const onFocusIn = (e: FocusEvent) => {
+            if (blurTimer) {
+                clearTimeout(blurTimer)
+                blurTimer = null
+            }
+            if (window.innerWidth < 768 && isEditableTextField(e.target)) {
+                setKeyboardOpen(true)
+            }
+        }
+        const onFocusOut = () => {
+            if (blurTimer) clearTimeout(blurTimer)
+            blurTimer = setTimeout(() => {
+                if (window.innerWidth >= 768 || !isEditableTextField(document.activeElement)) {
+                    setKeyboardOpen(false)
+                }
+            }, 80)
+        }
+        document.addEventListener("focusin", onFocusIn)
+        document.addEventListener("focusout", onFocusOut)
+        return () => {
+            if (blurTimer) clearTimeout(blurTimer)
+            document.removeEventListener("focusin", onFocusIn)
+            document.removeEventListener("focusout", onFocusOut)
+        }
+    }, [])
 
     useEffect(() => {
         setLivePromos(allPromos)
@@ -240,6 +281,19 @@ export default function CheckoutClient({
         if (!selectedAddress) {
             setShippingMethod({ id: "", name: "", price: 0, delivery_time_label: "" })
             setShippingPincode("")
+            return () => { cancelled = true }
+        }
+        const joinedMethod = Array.isArray(selectedAddress.shipping_methods)
+            ? selectedAddress.shipping_methods[0]
+            : selectedAddress.shipping_methods
+        if (joinedMethod && joinedMethod.id && joinedMethod.name != null && joinedMethod.price != null) {
+            setShippingMethod({
+                id: joinedMethod.id,
+                name: joinedMethod.name,
+                price: Number(joinedMethod.price),
+                delivery_time_label: joinedMethod.delivery_time_label || "",
+            })
+            setShippingPincode(selectedAddress.pincode || "")
             return () => { cancelled = true }
         }
         const fetchShippingByPincode = async () => {
@@ -374,6 +428,7 @@ export default function CheckoutClient({
 
     const handleSelectAddress = (addr: any) => {
         if (loading || deletingAddrId) return
+        hapticLight()
         setConfirmDeleteAddrId(null)
         setAddressPickerNotice(null)
         setSelectedAddress(addr)
@@ -406,6 +461,7 @@ export default function CheckoutClient({
 
     const handleApplyPromo = useCallback(async (promo: any) => {
         if (loading) return
+        hapticLight()
         setPromoNotice(null)
         if (hasAutomaticOffer) {
             setPromoNotice({ type: "error", text: "Coupons cannot be combined with these offers" })
@@ -446,6 +502,7 @@ export default function CheckoutClient({
 
     const handleRemovePromo = useCallback(() => {
         if (loading) return
+        hapticLight()
         setAppliedPromo(null)
         setPromoNotice(null)
     }, [loading, setAppliedPromo])
@@ -475,6 +532,7 @@ export default function CheckoutClient({
 
     const handleToggleCoinRedemption = useCallback(() => {
         if (stockControlLocked) return
+        hapticLight()
         if (useCoins) {
             setUseCoins(false)
             return
@@ -500,6 +558,7 @@ export default function CheckoutClient({
 
     const handleToggleWallet = useCallback(() => {
         if (stockControlLocked) return
+        hapticLight()
         if (useWallet) {
             setUseWallet(false)
             return
@@ -1139,7 +1198,11 @@ export default function CheckoutClient({
                     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
                         {/* Pay Online — first / default */}
                         <button
-                            disabled={loading} onClick={() => setPaymentMethod("razorpay")}
+                            disabled={loading}
+                            onClick={() => {
+                                hapticLight()
+                                setPaymentMethod("razorpay")
+                            }}
                             className={`w-full flex items-center gap-4 px-4 py-4 transition-colors ${effectivePaymentMethod === "razorpay" ? "bg-pink-50/50" : ""
                                 } ${effectivePaymentMethod === "cod" ? "border-b border-gray-100" : ""}`}
                         >
@@ -1171,7 +1234,10 @@ export default function CheckoutClient({
                         <button
                             disabled={loading || codDisabled}
                             onClick={() => {
-                                if (!codDisabled) setPaymentMethod("cod")
+                                if (!codDisabled) {
+                                    hapticLight()
+                                    setPaymentMethod("cod")
+                                }
                             }}
                             aria-disabled={codDisabled || undefined}
                             className={`w-full flex items-center gap-4 px-4 py-4 border-t border-gray-100 transition-colors ${
@@ -1382,7 +1448,7 @@ export default function CheckoutClient({
             )}
 
             {/* Bottom Action Bar */}
-            <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-gray-100 px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] z-50">
+            <div className={`fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-md border-t border-gray-100 px-5 py-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] flex items-center gap-3 shadow-[0_-4px_20px_rgba(0,0,0,0.06)] z-50 transition-all duration-150 ${keyboardOpen ? "translate-y-full opacity-0 pointer-events-none md:translate-y-0 md:opacity-100 md:pointer-events-auto" : ""}`}>
                 <div>
                     <p className="text-[10px] font-black tracking-wider text-gray-400 uppercase">Total</p>
                     <p className="text-xl font-extrabold text-gray-900">₹{adjustedTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</p>

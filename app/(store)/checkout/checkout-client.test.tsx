@@ -6,7 +6,7 @@ import CheckoutClient from './checkout-client'
 import { useCart, type CartItem } from '@/components/store/use-cart'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
 
-const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn(),walletBalance:vi.fn(),deleteAddress:vi.fn(),validatePromo:vi.fn(),getActivePromos:vi.fn()}))
+const mocks=vi.hoisted(()=>({checkout:vi.fn(),place:vi.fn(),push:vi.fn(),fetch:vi.fn(),info:vi.fn(),error:vi.fn(),gift:vi.fn(),walletBalance:vi.fn(),deleteAddress:vi.fn(),validatePromo:vi.fn(),getActivePromos:vi.fn(),shippingZoneEq:vi.fn()}))
 vi.mock('@/app/actions/offer-quote',()=>({getCheckoutQuote:mocks.checkout}))
 vi.mock('@/app/actions/orders',()=>({placeOrder:mocks.place}))
 vi.mock('@/app/actions/promo',()=>({validatePromoCode:mocks.validatePromo,getActivePromos:mocks.getActivePromos}))
@@ -20,7 +20,7 @@ vi.mock('sonner',()=>({toast:{success:vi.fn(),error:mocks.error,info:mocks.info}
 vi.mock('@/components/store/address-form',()=>({AddressForm:()=>null}))
 vi.mock('@/utils/supabase/client',()=>({createClient:()=>({
   auth:{onAuthStateChange:()=>({data:{subscription:{unsubscribe:()=>{}}}})},
-  from:()=>({select:()=>({eq:async()=>({data:[{id:'zone',shipping_methods:[{id:'ship',name:'Delivery',price:50,delivery_time_label:'Tomorrow'}]}],error:null})})}),
+  from:()=>({select:()=>({eq:mocks.shippingZoneEq})}),
 })}))
 const address={id:'address',is_default:true,full_name:'Test Customer',phone:'0000000000',street:'Test street',city:'Imphal',state:'Manipur',pincode:'795001'}
 const item=(variantId='dior',price=1500):CartItem=>({id:variantId,productId:variantId,variantId,name:variantId==='dior'?'Dior Rouge Blush':'Milani Lipstick',variantTitle:'Rose',
@@ -42,6 +42,7 @@ beforeEach(()=>{
   mocks.walletBalance.mockResolvedValue(500)
   mocks.getActivePromos.mockResolvedValue([])
   mocks.deleteAddress.mockResolvedValue({ok:true,nextDefaultId:null})
+  mocks.shippingZoneEq.mockResolvedValue({data:[{id:'zone',shipping_methods:[{id:'ship',name:'Delivery',price:50,delivery_time_label:'Tomorrow'}]}],error:null})
   mocks.fetch.mockImplementation(async()=>({ok:true,json:async()=>result()}))
   container=document.createElement('div');document.body.appendChild(container);root=createRoot(container)
 })
@@ -429,4 +430,43 @@ it('refreshes checkout promos live when tms:growth-voucher-issued fires after de
   expect(container.textContent).toContain('WELCOMELATE1')
   expect(document.body.querySelector('[role="dialog"][data-state="open"]')?.textContent).toContain('WELCOMELATE1')
   spy.mockRestore()
+})
+it('applies SSR-joined address shipping_methods instantly without client zone queries', async () => {
+  const ssrPrimary = {
+    ...address,
+    id: 'addr-ssr-1',
+    pincode: '795001',
+    shipping_methods: { id: 'ship-fast', name: 'Express Local', price: 60, delivery_time_label: 'Same Day' },
+  }
+  const ssrSecondary = {
+    id: 'addr-ssr-2',
+    label: 'Office',
+    is_default: false,
+    full_name: 'Office Desk',
+    phone: '9999999999',
+    street: 'Thangal Bazar',
+    city: 'Imphal',
+    state: 'Manipur',
+    pincode: '795004',
+    shipping_methods: { id: 'ship-zone-2', name: 'Zone 2 Courier', price: 110, delivery_time_label: 'Next Day' },
+  }
+
+  await act(async () => root.render(
+    <CheckoutClient profile={{ id: 'customer', email: 'test@example.invalid' }} initialAddresses={[ssrPrimary, ssrSecondary]} />
+  ))
+
+  expect(mocks.shippingZoneEq).not.toHaveBeenCalled()
+  expect(useCart.getState().selectedShippingId).toBe('ship-fast')
+  expect(useCart.getState().shippingPincode).toBe('795001')
+
+  await act(async () => {
+    button('Office · 795004').click()
+  })
+
+  expect(mocks.shippingZoneEq).not.toHaveBeenCalled()
+  expect(useCart.getState().selectedShippingId).toBe('ship-zone-2')
+  expect(useCart.getState().shippingLabel).toBe('Zone 2 Courier')
+  expect(useCart.getState().baseShippingPrice).toBe(110)
+  expect(useCart.getState().deliveryTimeLabel).toBe('Next Day')
+  expect(useCart.getState().shippingPincode).toBe('795004')
 })

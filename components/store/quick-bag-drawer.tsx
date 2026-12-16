@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { Gift, Heart, Minus, Plus, ShoppingBag, Sparkles, Trash2, Truck } from "lucide-react"
 import { toast } from "sonner"
 import {
@@ -27,8 +27,11 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 export function QuickBagDrawer() {
     const pathname = usePathname() || ""
+    const router = useRouter()
     const drawerOpen = useCart((s) => s.drawerOpen)
     const closeDrawer = useCart((s) => s.closeDrawer)
+    const swipeStartRef = useRef<{ x: number; y: number; atTop: boolean } | null>(null)
+    const scrollBodyRef = useRef<HTMLDivElement | null>(null)
     const items = useCart((s) => s.items)
     const addItem = useCart((s) => s.addItem)
     const updateQuantity = useCart((s) => s.updateQuantity)
@@ -53,6 +56,12 @@ export function QuickBagDrawer() {
     useEffect(() => {
         closeDrawer()
     }, [pathname, closeDrawer])
+
+    useEffect(() => {
+        if (drawerOpen) {
+            router?.prefetch?.("/checkout")
+        }
+    }, [drawerOpen, router])
 
     const paidItems = useMemo(
         () => items.filter((item) => !item.is_gift && !item.is_bxgy_free),
@@ -217,6 +226,27 @@ export function QuickBagDrawer() {
             <SheetContent
                 side="right"
                 className="w-[92vw] sm:max-w-md p-0 flex flex-col bg-white border-l border-slate-200 z-[500]"
+                onTouchStart={(e) => {
+                    const touch = e.touches[0]
+                    if (!touch) return
+                    swipeStartRef.current = {
+                        x: touch.clientX,
+                        y: touch.clientY,
+                        atTop: (scrollBodyRef.current?.scrollTop ?? 0) <= 0,
+                    }
+                }}
+                onTouchEnd={(e) => {
+                    const start = swipeStartRef.current
+                    swipeStartRef.current = null
+                    const touch = e.changedTouches[0]
+                    if (!start || !touch) return
+                    const dx = touch.clientX - start.x
+                    const dy = touch.clientY - start.y
+                    if ((dx > 72 && Math.abs(dy) < 48) || (start.atTop && dy > 90 && Math.abs(dx) < 55)) {
+                        hapticLight()
+                        closeDrawer()
+                    }
+                }}
             >
                 <SheetHeader className="px-5 py-4 border-b border-slate-100 text-left space-y-0.5 shrink-0">
                     <SheetTitle className="text-base font-black tracking-tight text-slate-900 flex items-center gap-2">
@@ -250,7 +280,7 @@ export function QuickBagDrawer() {
                     </div>
                 )}
 
-                <div className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
+                <div ref={scrollBodyRef} className="flex-1 overflow-y-auto px-5 py-4 space-y-3">
                     {items.length === 0 ? (
                         <div className="py-16 text-center space-y-3">
                             <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">

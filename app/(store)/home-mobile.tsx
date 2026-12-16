@@ -165,12 +165,12 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
       {categories.length > 0 && (
         <div className="pt-8">
           <Section label="FEATURED" title="Our Brands" href="/brands" linkLabel="View All">
-            <div className="flex gap-4 overflow-x-auto pl-6 pr-4 no-scrollbar">
+            <div className="flex gap-4 overflow-x-auto pl-6 pr-4 no-scrollbar snap-x snap-mandatory scroll-pl-6">
               {categories.slice(0, 14).map((cat) => {
                 const parentSlug = Array.isArray(cat.parent) ? cat.parent[0]?.slug : cat.parent?.slug
                 const pathSegment = parentSlug === 'exclusive' || parentSlug === 'essentials' ? parentSlug : 'categories'
                 return (
-                  <Link key={cat.id} href={`/${pathSegment}/${cat.slug}`} className="flex flex-col items-center gap-2 w-[76px] shrink-0 group">
+                  <Link key={cat.id} href={`/${pathSegment}/${cat.slug}`} className="flex flex-col items-center gap-2 w-[76px] shrink-0 snap-start group">
                     <div className="relative w-[76px] h-[76px] rounded-full overflow-hidden shadow-sm ring-1 ring-slate-100 group-hover:shadow-md group-hover:ring-slate-200 transition-all duration-300">
                       {cat.image_url ? (
                         <Image src={cat.image_url} alt={cat.name} fill sizes="76px" className="object-cover transition-transform duration-500 group-hover:scale-110" />
@@ -187,19 +187,6 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
             </div>
           </Section>
         </div>
-      )}
-
-      {/* RECENTLY VIEWED */}
-      {recentlyViewed.length > 0 && (
-        <Section label="CONTINUE SHOPPING" title="Recently Viewed">
-          <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar">
-            {recentlyViewed.slice(0, 10).map((item) => (
-              <div key={item.id} className="w-40 shrink-0">
-                <ProductCard product={item} />
-              </div>
-            ))}
-          </div>
-        </Section>
       )}
 
       {/* SHOP BY CATEGORY — 3-column grid */}
@@ -281,9 +268,22 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
       {/* FOREVER52 PRODUCTS */}
       {forever52Products.length > 0 && (
         <Section label="FEATURED BRAND" title="KIKO MILANO">
-          <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar">
+          <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar snap-x snap-mandatory scroll-pl-4">
             {forever52Products.map((item) => (
-              <div key={item.id} className="w-40 shrink-0">
+              <div key={item.id} className="w-40 shrink-0 snap-start">
+                <ProductCard product={item} />
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {/* RECENTLY VIEWED (placed below primary discovery sections to prevent post-hydration thumb shift) */}
+      {mounted && recentlyViewed.length > 0 && (
+        <Section label="CONTINUE SHOPPING" title="Recently Viewed">
+          <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar snap-x snap-mandatory scroll-pl-4">
+            {recentlyViewed.slice(0, 10).map((item) => (
+              <div key={item.id} className="w-40 shrink-0 snap-start">
                 <ProductCard product={item} />
               </div>
             ))}

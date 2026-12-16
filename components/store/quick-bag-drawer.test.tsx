@@ -7,6 +7,7 @@ import { GUEST_WISHLIST_STORAGE_KEY, GUEST_WISHLIST_VARIANTS_KEY } from '@/lib/g
 
 const mocks = vi.hoisted(() => ({
   pathname: '/',
+  prefetch: vi.fn(),
   getUser: vi.fn(),
   wishlistLookup: vi.fn(),
   wishlistInsert: vi.fn(),
@@ -15,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
 }))
 
-vi.mock('next/navigation', () => ({ usePathname: () => mocks.pathname }))
+vi.mock('next/navigation', () => ({ usePathname: () => mocks.pathname, useRouter: () => ({ prefetch: mocks.prefetch }) }))
 // eslint-disable-next-line @next/next/no-img-element
 vi.mock('next/image', () => ({ default: ({ src, alt }: { src: string; alt: string }) => <img src={src} alt={alt} /> }))
 vi.mock('next/link', () => ({ default: ({ href, children, onClick }: { href: string; children: ReactNode; onClick?: () => void }) => <a href={href} onClick={onClick}>{children}</a> }))
@@ -60,6 +61,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
   mocks.pathname = '/'
+  mocks.prefetch.mockReset()
   mocks.getUser.mockReset().mockResolvedValue({ data: { user: null } })
   mocks.wishlistLookup.mockReset().mockResolvedValue({ data: null, error: null })
   mocks.wishlistInsert.mockReset().mockResolvedValue({ error: null })
@@ -263,5 +265,17 @@ describe('QuickBagDrawer', () => {
     const routineLink = dialog.querySelector('a[href="/routine-builder"]')
     expect(routineLink).toBeTruthy()
     expect(routineLink?.textContent).toContain('3-Step Routine')
+  })
+
+  it('prefetches /checkout when opened', async () => {
+    await act(async () => {
+      root.render(<QuickBagDrawer />)
+    })
+    expect(mocks.prefetch).not.toHaveBeenCalled()
+
+    await act(async () => {
+      useCart.getState().openDrawer()
+    })
+    expect(mocks.prefetch).toHaveBeenCalledWith('/checkout')
   })
 })

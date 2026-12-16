@@ -9,7 +9,7 @@ import { getPromosForProduct } from "@/app/actions/promo"
 import { cachedPromotionDefinitions } from "@/lib/promotion-cache"
 import { cachedFlashSales } from "@/lib/flash-sale-cache"
 import { readStoreCategories } from "@/lib/storefront-catalog-server"
-import { resolveComplementaryCategoryPlan, type RoutinePairingProduct } from "@/lib/routine-pairing"
+import { resolveComplementaryCategoryPlan, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { BeautyProfileData } from "@/lib/beauty-profile"
 
 interface ProductDetailImage {
@@ -108,6 +108,53 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
     }
 }
 
+async function loadRoutinePairCandidates(
+    supabase: Awaited<ReturnType<typeof createClient>>,
+    id: string,
+    productName: string,
+    productBrand: string | null | undefined,
+    productCategoryIds: string[],
+    allCategories: RoutinePairingCategory[]
+): Promise<RoutinePairingProduct[]> {
+    const PAIR_SELECT = "id, name, slug, brand, category_id, thumbnail_url, description, tag, discount_type, discount_value, product_categories(category_id), product_variants(id, title, price, stock, is_default, discount_type, discount_value, image_url)"
+    const { targetCategoryIds, excludedCategoryIds } = resolveComplementaryCategoryPlan(productCategoryIds, allCategories, productName)
+
+    const [directPairRes, junctionCatRes, brandPairRes] = await Promise.all([
+        targetCategoryIds.length > 0
+            ? supabase.from("products").select(PAIR_SELECT).eq("status", "active").neq("id", id).in("category_id", targetCategoryIds).limit(30).then((r) => r.data || [], () => [])
+            : Promise.resolve([]),
+        targetCategoryIds.length > 0
+            ? supabase.from("product_categories").select("product_id").in("category_id", targetCategoryIds).neq("product_id", id).limit(60).then((r) => r.data || [], () => [])
+            : Promise.resolve([]),
+        productBrand
+            ? supabase.from("products").select(PAIR_SELECT).eq("status", "active").eq("brand", productBrand).neq("id", id).limit(25).then((r) => r.data || [], () => [])
+            : Promise.resolve([]),
+    ])
+
+    const seenPairIds = new Set<string>()
+    const initialPairCandidates: RoutinePairingProduct[] = []
+    for (const row of [...(brandPairRes as RoutinePairingProduct[]), ...(directPairRes as RoutinePairingProduct[])]) {
+        if (!row?.id || seenPairIds.has(row.id)) continue
+        seenPairIds.add(row.id)
+        initialPairCandidates.push(row)
+    }
+
+    const extraJunctionIds = [...new Set((junctionCatRes as { product_id?: string }[]).map((r) => r.product_id).filter((pid): pid is string => Boolean(pid && !seenPairIds.has(pid))))].slice(0, 30)
+    if (extraJunctionIds.length > 0) {
+        const junctionProducts = await supabase.from("products").select(PAIR_SELECT).eq("status", "active").in("id", extraJunctionIds).limit(30).then((r) => r.data || [], () => [])
+        for (const row of junctionProducts as RoutinePairingProduct[]) {
+            if (!row?.id || seenPairIds.has(row.id)) continue
+            seenPairIds.add(row.id)
+            initialPairCandidates.push(row)
+        }
+    }
+
+    return initialPairCandidates.filter((cand) => {
+        const catIds = [cand.category_id, ...(cand.product_categories || []).map((pc) => pc?.category_id)].filter((cid): cid is string => Boolean(cid))
+        return catIds.length === 0 || !catIds.some((cid) => excludedCategoryIds.has(cid))
+    })
+}
+
 export default async function ProductPage({
     params,
     searchParams,
@@ -120,6 +167,8 @@ export default async function ProductPage({
     const initialVariantId = typeof resolvedSearchParams?.variant === "string" ? resolvedSearchParams.variant : null
     const supabase = await createClient()
     const authUserPromise = supabase.auth.getUser().catch(() => ({ data: { user: null } }))
+    // Below-the-fold Q&A streams in via <Suspense> so hero, pricing, swatches, and CTA flush immediately.
+    const questionsPromise = getProductQuestions(id).catch(() => [])
 
     const [
         productRes,
@@ -127,7 +176,6 @@ export default async function ProductPage({
         allFlashSales,
         allCategories,
         initialUserTier,
-        initialQuestions,
         beautyProfile,
         orderedVariantIds,
     ] = await Promise.all([
@@ -136,7 +184,6 @@ export default async function ProductPage({
         cachedFlashSales().catch(() => []),
         readStoreCategories().catch(() => []),
         readCurrentSessionUserTier().catch(() => null),
-        getProductQuestions(id).catch(() => []),
         (async (): Promise<BeautyProfileData | null> => {
             try {
                 const { data: { user } } = await authUserPromise
@@ -273,43 +320,15 @@ export default async function ProductPage({
         }
     }
 
-    const PAIR_SELECT = "id, name, slug, brand, category_id, thumbnail_url, description, tag, discount_type, discount_value, product_categories(category_id), product_variants(id, title, price, stock, is_default, discount_type, discount_value, image_url)"
-    const { targetCategoryIds, excludedCategoryIds } = resolveComplementaryCategoryPlan(productCategoryIds, allCategories, data.name)
-
-    const [directPairRes, junctionCatRes, brandPairRes] = await Promise.all([
-        targetCategoryIds.length > 0
-            ? supabase.from("products").select(PAIR_SELECT).eq("status", "active").neq("id", id).in("category_id", targetCategoryIds).limit(30).then((r) => r.data || [], () => [])
-            : Promise.resolve([]),
-        targetCategoryIds.length > 0
-            ? supabase.from("product_categories").select("product_id").in("category_id", targetCategoryIds).neq("product_id", id).limit(60).then((r) => r.data || [], () => [])
-            : Promise.resolve([]),
-        data.brand
-            ? supabase.from("products").select(PAIR_SELECT).eq("status", "active").eq("brand", data.brand).neq("id", id).limit(25).then((r) => r.data || [], () => [])
-            : Promise.resolve([]),
-    ])
-
-    const seenPairIds = new Set<string>()
-    const initialPairCandidates: RoutinePairingProduct[] = []
-    for (const row of [...(brandPairRes as RoutinePairingProduct[]), ...(directPairRes as RoutinePairingProduct[])]) {
-        if (!row?.id || seenPairIds.has(row.id)) continue
-        seenPairIds.add(row.id)
-        initialPairCandidates.push(row)
-    }
-
-    const extraJunctionIds = [...new Set((junctionCatRes as { product_id?: string }[]).map((r) => r.product_id).filter((pid): pid is string => Boolean(pid && !seenPairIds.has(pid))))].slice(0, 30)
-    if (extraJunctionIds.length > 0) {
-        const junctionProducts = await supabase.from("products").select(PAIR_SELECT).eq("status", "active").in("id", extraJunctionIds).limit(30).then((r) => r.data || [], () => [])
-        for (const row of junctionProducts as RoutinePairingProduct[]) {
-            if (!row?.id || seenPairIds.has(row.id)) continue
-            seenPairIds.add(row.id)
-            initialPairCandidates.push(row)
-        }
-    }
-
-    const filteredPairCandidates = initialPairCandidates.filter((cand) => {
-        const catIds = [cand.category_id, ...(cand.product_categories || []).map((pc) => pc?.category_id)].filter((cid): cid is string => Boolean(cid))
-        return catIds.length === 0 || !catIds.some((cid) => excludedCategoryIds.has(cid))
-    })
+    // Stream routine pairing asynchronously instead of blocking initial product paint on sequential lookups.
+    const pairCandidatesPromise = loadRoutinePairCandidates(
+        supabase,
+        id,
+        data.name,
+        data.brand,
+        productCategoryIds,
+        allCategories
+    ).catch(() => [])
 
     const variantPrices = (data.product_variants || []).map((v) => Number(v.price)).filter((p) => p > 0)
     const schemaPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : Number(data.base_price || 0)
@@ -362,9 +381,9 @@ export default async function ProductPage({
                 initialFlashSales={allFlashSales || []}
                 initialUserTier={initialUserTier}
                 brandLink={brandLink}
-                initialQuestions={initialQuestions}
+                questionsPromise={questionsPromise}
                 initialBeautyProfile={beautyProfile}
-                initialPairCandidates={filteredPairCandidates}
+                pairCandidatesPromise={pairCandidatesPromise}
                 allCategories={allCategories}
                 initialVariantId={initialVariantId}
                 orderedVariantIds={orderedVariantIds}
