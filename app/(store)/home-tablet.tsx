@@ -1,6 +1,7 @@
 "use client"
 
 import Link from "next/link"
+import Image from "next/image"
 import { ProductCard } from "@/components/store/product-card"
 import { outOfStockLast } from "@/lib/product-stock"
 import { FunSizeSection } from "@/components/store/fun-size-section"
@@ -136,9 +137,9 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
                 const pathSegment = parentSlug === 'exclusive' || parentSlug === 'essentials' ? parentSlug : 'categories'
                 return (
                   <Link key={cat.id} href={`/${pathSegment}/${cat.slug}`} className="flex-shrink-0 group">
-                    <div className="w-24 h-24 rounded-full overflow-hidden bg-white mb-2 group-hover:shadow-md transition-all duration-300">
+                    <div className="relative w-24 h-24 rounded-full overflow-hidden bg-white mb-2 group-hover:shadow-md transition-all duration-300">
                       {cat.image_url ? (
-                        <img src={cat.image_url} alt={cat.name} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" loading="lazy" />
+                        <Image src={cat.image_url} alt={cat.name} fill sizes="96px" className="object-cover group-hover:scale-110 transition-transform duration-500" />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center">
                           <span className="text-lg font-bold text-slate-300">{cat.name[0]}</span>
@@ -196,11 +197,12 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
                     {/* Torn image section */}
                     <div className="absolute inset-0" style={{ clipPath: zigzag }}>
                       {thumbs[0] || cat.image_url ? (
-                        <img 
-                          src={thumbs[0] || cat.image_url || ""} 
-                          alt={cat.name || "Category"} 
-                          className="w-full h-full object-cover transition-all duration-500 group-hover:scale-105" 
-                          loading="lazy" 
+                        <Image
+                          src={thumbs[0] || cat.image_url || ""}
+                          alt={cat.name || "Category"}
+                          fill
+                          sizes="33vw"
+                          className="object-cover transition-all duration-500 group-hover:scale-105"
                         />
                       ) : (
                         <div className="w-full h-full bg-slate-100 flex items-center justify-center">
@@ -260,10 +262,12 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
               {/* Large featured product — spans 2 cols for tablet */}
               <Link href={`/products/${featuredProduct.id}`} className="col-span-2 group relative rounded-2xl overflow-hidden bg-slate-100 aspect-[3/4]">
                 {featuredProduct.thumbnail_url || featuredProduct.product_variants?.[0]?.image_url ? (
-                  <img 
-                    src={featuredProduct.thumbnail_url || featuredProduct.product_variants?.[0]?.image_url || ""} 
-                    alt={featuredProduct.name} 
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700" 
+                  <Image
+                    src={featuredProduct.thumbnail_url || featuredProduct.product_variants?.[0]?.image_url || ""}
+                    alt={featuredProduct.name}
+                    fill
+                    sizes="(min-width: 768px) 45vw, 100vw"
+                    className="object-cover group-hover:scale-105 transition-transform duration-700"
                   />
                 ) : (
                   <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200">
@@ -330,7 +334,7 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
           <div className="relative flex items-center justify-between gap-8 flex-wrap">
             <div className="flex items-center gap-6">
               <div className="w-20 h-20 rounded-2xl overflow-hidden bg-white shadow-md ring-1 ring-slate-100 shrink-0">
-                <img src="/app-icon.svg" alt="THE MAKEUP STORE app" className="w-full h-full object-cover" />
+                <Image src="/app-icon.svg" alt="THE MAKEUP STORE app" width={80} height={80} className="w-full h-full object-cover" />
               </div>
               <div>
                 <p className="text-xs font-light text-[#fc2779] uppercase tracking-wider mb-1">GET THE APP</p>
@@ -368,13 +372,13 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
             {/* App screenshots — hidden on tablet, only show on desktop */}
             <div className="hidden lg:flex items-center gap-3 shrink-0">
               <div className="w-40 rounded-xl overflow-hidden shadow-lg border border-white/60 rotate-[-3deg] hover:rotate-0 transition-transform duration-300">
-                <img src="https://play-lh.googleusercontent.com/dUduLnu0oAOEczx7g_NLasJ1UVt4XCnliixkXV3kEPZLlWuCAE5jZW8YBlT2ZlvNd_Tl-tHBBNv1hmlcMSTN-CM=w1052-h592-rw" alt="App screenshot 1" className="w-full h-full object-cover" />
+                <Image src="https://play-lh.googleusercontent.com/dUduLnu0oAOEczx7g_NLasJ1UVt4XCnliixkXV3kEPZLlWuCAE5jZW8YBlT2ZlvNd_Tl-tHBBNv1hmlcMSTN-CM=w1052-h592-rw" alt="App screenshot 1" width={320} height={180} sizes="160px" className="w-full h-auto object-cover" />
               </div>
               <div className="w-40 rounded-xl overflow-hidden shadow-lg border border-white/60 rotate-[2deg] mt-6 hover:rotate-0 transition-transform duration-300">
-                <img src="https://play-lh.googleusercontent.com/zSDjHhn7ehIOhfurwYupa8n9QplLtAZphaYIUWiXsAkqlWv1TgLqlAcsoj222s5HN46nIXMfCVJgDnz_pxcH8A=w1052-h592-rw" alt="App screenshot 2" className="w-full h-full object-cover" />
+                <Image src="https://play-lh.googleusercontent.com/zSDjHhn7ehIOhfurwYupa8n9QplLtAZphaYIUWiXsAkqlWv1TgLqlAcsoj222s5HN46nIXMfCVJgDnz_pxcH8A=w1052-h592-rw" alt="App screenshot 2" width={320} height={180} sizes="160px" className="w-full h-auto object-cover" />
               </div>
               <div className="w-40 rounded-xl overflow-hidden shadow-lg border border-white/60 rotate-[-2deg] -mt-6 hover:rotate-0 transition-transform duration-300">
-                <img src="https://play-lh.googleusercontent.com/Lvi1yQXDNiW5PfcKXNd3VCaBiXN-J40OIl601C3_c_k7fZ_rckau1CmRBLHopnyzH1xe-fEbkdAwSHKr8D1eKQ=w1052-h592-rw" alt="App screenshot 3" className="w-full h-full object-cover" />
+                <Image src="https://play-lh.googleusercontent.com/Lvi1yQXDNiW5PfcKXNd3VCaBiXN-J40OIl601C3_c_k7fZ_rckau1CmRBLHopnyzH1xe-fEbkdAwSHKr8D1eKQ=w1052-h592-rw" alt="App screenshot 3" width={320} height={180} sizes="160px" className="w-full h-auto object-cover" />
               </div>
             </div>
           </div>

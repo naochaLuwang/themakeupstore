@@ -3,6 +3,7 @@
 import * as React from "react"
 import { useState, useSyncExternalStore } from "react"
 import Link from "next/link"
+import Image from "next/image"
 
 import {
   ArrowRight, X,
@@ -170,9 +171,9 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
                 const pathSegment = parentSlug === 'exclusive' || parentSlug === 'essentials' ? parentSlug : 'categories'
                 return (
                   <Link key={cat.id} href={`/${pathSegment}/${cat.slug}`} className="flex flex-col items-center gap-2 w-[76px] shrink-0 group">
-                    <div className="w-[76px] h-[76px] rounded-full overflow-hidden shadow-sm ring-1 ring-slate-100 group-hover:shadow-md group-hover:ring-slate-200 transition-all duration-300">
+                    <div className="relative w-[76px] h-[76px] rounded-full overflow-hidden shadow-sm ring-1 ring-slate-100 group-hover:shadow-md group-hover:ring-slate-200 transition-all duration-300">
                       {cat.image_url ? (
-                        <img src={cat.image_url} alt={cat.name} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" loading="lazy" />
+                        <Image src={cat.image_url} alt={cat.name} fill sizes="76px" className="object-cover transition-transform duration-500 group-hover:scale-110" />
                       ) : (
                         <div className="w-full h-full bg-slate-50 flex items-center justify-center">
                           <span className="text-base font-bold text-slate-300">{cat.name[0]}</span>
@@ -225,7 +226,7 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
                   {/* Torn image section */}
                   <div className="absolute inset-0" style={{ clipPath: zigzag }}>
                     {thumbs[0] || cat.image_url ? (
-                      <img src={thumbs[0] || cat.image_url || ""} alt={cat.name || "Category"} className="w-full h-full object-cover transition-all duration-500 group-hover:scale-105" loading="lazy" />
+                      <Image src={thumbs[0] || cat.image_url || ""} alt={cat.name || "Category"} fill sizes="33vw" className="object-cover transition-all duration-500 group-hover:scale-105" />
                     ) : (
                       <div className="w-full h-full bg-slate-100 flex items-center justify-center">
                         <span className="text-2xl font-bold text-slate-400">{cat.name[0]}</span>

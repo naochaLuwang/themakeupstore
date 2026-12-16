@@ -4,6 +4,7 @@ import { ProductNavigation } from "@/components/store/product-navigation"
 import { useState, useEffect, useMemo, useRef, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import Image from "next/image"
 import { createClient } from "@/utils/supabase/client"
 import { useCart } from "@/components/store/use-cart"
 import { useRecentlyViewed } from "@/hooks/use-recently-viewed"
@@ -1069,10 +1070,13 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             imageList.map((img: string, i: number) => (
                                 <div key={i} className="w-full shrink-0 snap-center">
                                     <div className="relative w-full" style={{ aspectRatio: "1 / 0.85" }} onClick={openLightbox}>
-                                        <img
+                                        <Image
                                             src={img}
                                             alt={`${product.name} ${i + 1}`}
-                                            className="w-full h-full object-contain"
+                                            fill
+                                            sizes="100vw"
+                                            priority={i === 0}
+                                            className="object-contain"
                                         />
                                     </div>
                                 </div>
@@ -1080,10 +1084,13 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         ) : (
                             <div className="w-full shrink-0">
                                 <div className="relative w-full" style={{ aspectRatio: "1 / 0.85" }} onClick={openLightbox}>
-                                    <img
+                                    <Image
                                         src={imageList[0] || "/placeholder.png"}
                                         alt={product.name}
-                                        className="w-full h-full object-contain"
+                                        fill
+                                        sizes="100vw"
+                                        priority
+                                        className="object-contain"
                                     />
                                 </div>
                             </div>
@@ -1375,9 +1382,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             <span className="text-[10px] font-medium text-[#fc2779] truncate">{routinePairCandidate.reason}</span>
                         </div>
                         <div className="flex items-center gap-3">
-                            <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
+                            <Link href={`/products/${routinePairCandidate.product.id}`} className="relative w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
                                 {routinePairCandidate.product.thumbnail_url ? (
-                                    <img src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} className="w-full h-full object-cover" />
+                                    <Image src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} fill sizes="48px" className="object-cover" />
                                 ) : null}
                             </Link>
                             <div className="min-w-0 flex-1">
@@ -1476,7 +1483,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                                     className="relative w-16 h-16 rounded-xl overflow-hidden border border-gray-200 bg-white shrink-0 group"
                                                     aria-label={`View photo by ${p.userName}`}
                                                 >
-                                                    <img src={p.url} alt={`Customer photo by ${p.userName}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                                                    <Image src={p.url} alt={`Customer photo by ${p.userName}`} fill sizes="64px" className="object-cover group-hover:scale-105 transition-transform" />
                                                     {p.variantTitle && (
                                                         <span className="absolute inset-x-0 bottom-0 bg-black/65 text-white text-[8px] font-semibold px-1 py-0.5 truncate">
                                                             {p.variantTitle}
@@ -1713,10 +1720,13 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         {/* Left: Image Gallery */}
                         <div>
                             <div className="relative w-full bg-[#fafafa] rounded-2xl overflow-hidden cursor-zoom-in" style={{ aspectRatio: "1 / 0.85" }} onClick={openLightbox}>
-                                <img
+                                <Image
                                     src={imageList[activeImage] || imageList[0] || "/placeholder.png"}
                                     alt={product?.name}
-                                    className="w-full h-full object-contain"
+                                    fill
+                                    sizes="(min-width: 1280px) 580px, 50vw"
+                                    priority
+                                    className="object-contain"
                                 />
                                 <div className="absolute top-3 right-3 w-9 h-9 bg-white/80 backdrop-blur rounded-full flex items-center justify-center shadow-sm">
                                     <Maximize2 className="w-4 h-4 text-slate-500" />
@@ -1734,10 +1744,10 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         <button
                                             key={i}
                                             onClick={() => setActiveImage(i)}
-                                            className={`w-16 h-16 rounded-lg border-2 overflow-hidden shrink-0 ${activeImage === i ? "border-[#fc2779]" : "border-gray-200"
+                                            className={`relative w-16 h-16 rounded-lg border-2 overflow-hidden shrink-0 ${activeImage === i ? "border-[#fc2779]" : "border-gray-200"
                                                 }`}
                                         >
-                                            <img src={img} alt="Review photo" className="w-full h-full object-cover" loading="lazy" />
+                                            <Image src={img} alt={`${product.name} thumbnail ${i + 1}`} fill sizes="64px" className="object-cover" />
                                         </button>
                                     ))}
                                 </div>
@@ -1974,9 +1984,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         <span className="text-[11px] font-medium text-[#fc2779] truncate">{routinePairCandidate.reason}</span>
                                     </div>
                                     <div className="flex items-center gap-3">
-                                        <Link href={`/products/${routinePairCandidate.product.id}`} className="w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
+                                        <Link href={`/products/${routinePairCandidate.product.id}`} className="relative w-12 h-12 rounded-lg border border-stone-200 bg-white overflow-hidden shrink-0">
                                             {routinePairCandidate.product.thumbnail_url ? (
-                                                <img src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} className="w-full h-full object-cover" />
+                                                <Image src={routinePairCandidate.product.thumbnail_url} alt={routinePairCandidate.product.name} fill sizes="48px" className="object-cover" />
                                             ) : null}
                                         </Link>
                                         <div className="min-w-0 flex-1">
@@ -2108,7 +2118,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                                         className="relative w-16 h-16 rounded-xl overflow-hidden border border-gray-200 bg-white hover:opacity-95 group"
                                                         aria-label={`View photo by ${p.userName}`}
                                                     >
-                                                        <img src={p.url} alt={`Customer photo by ${p.userName}`} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                                                        <Image src={p.url} alt={`Customer photo by ${p.userName}`} fill sizes="64px" className="object-cover group-hover:scale-105 transition-transform" />
                                                         {p.variantTitle && (
                                                             <span className="absolute inset-x-0 bottom-0 bg-black/65 text-white text-[9px] font-semibold px-1 py-0.5 truncate">
                                                                 {p.variantTitle}
@@ -2623,7 +2633,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     <div className="flex items-start gap-3">
                         <div className="relative w-12 h-12 rounded-xl border border-stone-100 bg-stone-50 overflow-hidden shrink-0">
                             {addedPopup.image ? (
-                                <img src={addedPopup.image} alt={addedPopup.name} className="w-full h-full object-cover" />
+                                <Image src={addedPopup.image} alt={addedPopup.name} fill sizes="48px" className="object-cover" />
                             ) : (
                                 <div className="w-full h-full flex items-center justify-center">
                                     <ShoppingBag className="w-5 h-5 text-slate-300" />

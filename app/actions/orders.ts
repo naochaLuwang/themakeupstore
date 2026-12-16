@@ -4,7 +4,7 @@ import { createClient } from "@/utils/supabase/server"
 import { revalidatePath } from "next/cache"
 import { requireAdmin } from "@/lib/admin"
 import { createAdminClient } from "@/utils/supabase/admin"
-import { checkoutQuote, uuidPattern } from "@/lib/checkout-pricing"
+import { checkoutQuote, normalizeSinglePromoCode, uuidPattern } from "@/lib/checkout-pricing"
 import { quoteFingerprint, requestFingerprint, verifyCapturedPayment } from "@/lib/verified-payment"
 import { randomUUID } from "node:crypto"
 import { refundPaymentOnce } from "@/lib/verified-payment"
@@ -132,11 +132,20 @@ export async function placeOrder(
         if (isPickup && (!String(formData.full_name || '').trim() || !String(formData.phone || '').trim())) {
             return { success: false, message: "Please provide your name and phone number for store pickup" }
         }
+        let normalizedPromoCode: string | undefined
+        try {
+            const extraPromoCodes = promoDetails && typeof promoDetails === 'object'
+                ? (promoDetails as Record<string, unknown>).codes ?? (promoDetails as Record<string, unknown>).promoCodes
+                : undefined
+            normalizedPromoCode = normalizeSinglePromoCode(promoDetails?.code, extraPromoCodes)
+        } catch (err) {
+            return { success: false, message: err instanceof Error ? err.message : "Only one promo code can be applied per order" }
+        }
         const pricingInput = {
             fulfillmentType: (isPickup ? 'pickup' : 'delivery') as 'delivery' | 'pickup',
             shippingMethodId: isPickup ? '' : (shippingDetails.shipping_method_id || ''),
             pincode: isPickup ? '795005' : String(formData.pincode || ''),
-            promoCode: promoDetails?.code, giftCardCode: giftCardDetails?.code,
+            promoCode: normalizedPromoCode, giftCardCode: giftCardDetails?.code,
             ...(walletRequested > 0 ? { walletAmount: walletRequested } : {}),
             coinAmount: coinRedemption?.amount,
             isNativeApp: Boolean(shippingDetails.isNativeApp),

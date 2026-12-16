@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Image from "next/image"
 import { Star, CheckCircle2, ThumbsUp } from "lucide-react"
 
 interface ReviewCardProps {
@@ -101,9 +102,9 @@ export function ReviewCard({ review, voted = false, onToggleHelpful, onPhotoClic
                             key={`${url}-${idx}`}
                             type="button"
                             onClick={() => onPhotoClick?.(url)}
-                            className="w-16 h-16 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 shrink-0 hover:opacity-90 transition-opacity"
+                            className="relative w-16 h-16 rounded-lg overflow-hidden border border-gray-200 bg-gray-50 shrink-0 hover:opacity-90 transition-opacity"
                         >
-                            <img src={url} alt={`Customer photo ${idx + 1}`} className="w-full h-full object-cover" />
+                            <Image src={url} alt={`Customer photo ${idx + 1}`} fill sizes="64px" className="object-cover" />
                         </button>
                     ))}
                 </div>

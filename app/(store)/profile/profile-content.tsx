@@ -9,6 +9,7 @@ import { WatchedStockAlerts } from "@/components/store/watched-stock-alerts"
 import type { WatchedStockAlert } from "@/app/actions/stock-alerts"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import Image from "next/image"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
 import {
@@ -429,9 +430,9 @@ export function ProfileContent({
                                         return (
                                             <article className="rounded-2xl border border-[#E7E1DA] bg-[#FCFBF9] p-3.5 shadow-sm">
                                                 <div className="flex items-start gap-3">
-                                                    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-[#E7E1DA] bg-slate-100">
+                                                    <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-xl border border-[#E7E1DA] bg-slate-100">
                                                         {thumbUrl ? (
-                                                            <img src={thumbUrl} alt={firstItem?.product_name || "Order item"} className="h-full w-full object-cover" />
+                                                            <Image src={thumbUrl} alt={firstItem?.product_name || "Order item"} fill sizes="48px" className="object-cover" />
                                                         ) : (
                                                             <div className="flex h-full w-full items-center justify-center">
                                                                 <Package className="h-4 w-4 text-slate-300" />

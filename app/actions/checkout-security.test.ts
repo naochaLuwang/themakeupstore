@@ -142,3 +142,16 @@ it('commits ₹0 orders paid in full via Store Wallet with payment_method=wallet
     }),
   }))
 })
+it('rejects requests attempting to apply two promo codes at checkout', async () => {
+  const commaRes = await placeOrder(address, items, shipping, { code: 'SAVE10,SAVE20', discount: 100 }, undefined, undefined, undefined, undefined, undefined, '00000000-0000-4000-8000-000000000005')
+  expect(commaRes).toEqual({ success: false, message: 'Only one promo code can be applied per order' })
+
+  const arrayRes = await placeOrder(address, items, shipping, { code: ['SAVE10', 'SAVE20'] as unknown as string, discount: 100 }, undefined, undefined, undefined, undefined, undefined, '00000000-0000-4000-8000-000000000006')
+  expect(arrayRes).toEqual({ success: false, message: 'Only one promo code can be applied per order' })
+
+  const extraFieldRes = await placeOrder(address, items, shipping, { code: 'SAVE10', codes: ['SAVE10', 'SAVE20'], discount: 100 } as unknown as { code: string; discount: number }, undefined, undefined, undefined, undefined, undefined, '00000000-0000-4000-8000-000000000007')
+  expect(extraFieldRes).toEqual({ success: false, message: 'Only one promo code can be applied per order' })
+
+  expect(mocks.quote).not.toHaveBeenCalled()
+  expect(mocks.rpc).not.toHaveBeenCalled()
+})

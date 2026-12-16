@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest'
 import { calculateBXGY, evaluateGiftRules, type BXGYRule, type GiftRule } from './promotion-engine'
-import { positiveQuantity, type PricedItem } from './checkout-pricing'
+import { checkoutQuote, normalizeSinglePromoCode, positiveQuantity, SINGLE_COUPON_ERROR, type PricedItem } from './checkout-pricing'
 const item=(variantId:string,price:number,quantity:number,productId='product'):PricedItem=>({variantId,price,quantity,productId,categoryId:'cat',categoryIds:['cat','cat2'],brand:'brand',name:'Product',variantTitle:'',mrp:price,stock:100,image:''})
 const rule=(patch:Partial<BXGYRule>={}):BXGYRule=>({id:'rule',buy_type:'specific_products',buy_quantity:2,get_type:'cheapest_free',get_product_id:null,get_variant_id:null,get_discount_type:'free',get_discount_value:100,max_per_order:null,is_active:true,products:['product'],categories:[],brands:[],...patch})
 it.each([[2,0],[3,100],[5,100],[6,200],[9,300]])('Buy 2 Get 1 with %i items saves %i', (quantity,saving)=>{expect(calculateBXGY([item('a',100,quantity)],[rule()]).discount).toBe(saving)})
@@ -73,3 +73,16 @@ it('uses the target quantity rather than gift quantity for targeted gifts',()=>{
  expect(evaluateGiftRules([item('a',100,2)],[gift({trigger_type:'specific_products',trigger_threshold:3,products:['product']})]).qualifying).toHaveLength(0)
 })
 it.each([0,-1,1.5,Infinity,NaN,'2',1001])('rejects invalid quantity %s',value=>{expect(()=>positiveQuantity(value)).toThrow('Invalid item quantity')})
+it('enforces a single promo code on the server quote path', async () => {
+  expect(normalizeSinglePromoCode('  save-10  ')).toBe('SAVE-10')
+  expect(normalizeSinglePromoCode(undefined)).toBeUndefined()
+  expect(() => normalizeSinglePromoCode('SAVE10,SAVE20')).toThrow(SINGLE_COUPON_ERROR)
+  expect(() => normalizeSinglePromoCode('SAVE10 SAVE20')).toThrow(SINGLE_COUPON_ERROR)
+  expect(() => normalizeSinglePromoCode(['SAVE10', 'SAVE20'])).toThrow(SINGLE_COUPON_ERROR)
+  expect(() => normalizeSinglePromoCode('SAVE10', ['SAVE20'])).toThrow(SINGLE_COUPON_ERROR)
+  await expect(checkoutQuote({} as never, 'user-1', [{ variantId: '00000000-0000-4000-8000-000000000001', quantity: 1 }], {
+    pincode: '795001',
+    shippingMethodId: '00000000-0000-4000-8000-000000000001',
+    promoCode: 'SAVE10,SAVE20',
+  })).rejects.toThrow(SINGLE_COUPON_ERROR)
+})

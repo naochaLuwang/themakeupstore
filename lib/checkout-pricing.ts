@@ -13,16 +13,35 @@ export interface PricingInput {
   giftCardCode?: string; walletAmount?: number; coinAmount?: number; fulfillmentType?: 'delivery' | 'pickup'
   isNativeApp?: boolean
 }
+export const SINGLE_COUPON_ERROR = 'Only one promo code can be applied per order'
+
+export function normalizeSinglePromoCode(rawCode: unknown, extraCodes?: unknown): string | undefined {
+  if (extraCodes !== undefined && extraCodes !== null && (!Array.isArray(extraCodes) || extraCodes.length > 0)) {
+    throw new Error(SINGLE_COUPON_ERROR)
+  }
+  if (rawCode == null || rawCode === '') return undefined
+  if (typeof rawCode !== 'string') {
+    throw new Error(SINGLE_COUPON_ERROR)
+  }
+  const trimmed = rawCode.trim()
+  if (!trimmed) return undefined
+  if (/[\s,;+|&]/.test(trimmed)) {
+    throw new Error(SINGLE_COUPON_ERROR)
+  }
+  return trimmed.toUpperCase()
+}
+
 export async function checkoutQuote(db: SupabaseClient, userId: string, rawItems: unknown, input: PricingInput) {
+  const promoCode = normalizeSinglePromoCode(input.promoCode)
   const merchandise = await merchandiseQuote(db,userId,rawItems)
   const { items, subtotal } = merchandise
   let promoEligibleVariantIds:string[]=[]
   let promoDiscount = 0
   let promoId: string | null = null
   let couponDefinition: CouponDefinition | null = null
-  if (input.promoCode && merchandise.hasAutomaticOffer) throw new Error(couponOfferMessage)
-  if (input.promoCode) {
-    const { data: promo, error: promoError } = await db.from('promo_codes').select('*,promo_code_products(product_id),promo_code_categories(category_id)').eq('code', input.promoCode.toUpperCase()).single()
+  if (promoCode && merchandise.hasAutomaticOffer) throw new Error(couponOfferMessage)
+  if (promoCode) {
+    const { data: promo, error: promoError } = await db.from('promo_codes').select('*,promo_code_products(product_id),promo_code_categories(category_id)').eq('code', promoCode).single()
     if (promoError || !promo || !activeOffer(promo)) throw new Error('Promo code is no longer applicable')
     if (promo.assigned_user_id && promo.assigned_user_id !== userId) throw new Error('Promo code is no longer applicable')
     if (isAppOnlyWelcomePromo(promo) && !input.isNativeApp) throw new Error(APP_ONLY_COUPON_MESSAGE)

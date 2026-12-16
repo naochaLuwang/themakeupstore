@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createClient } from "@/utils/supabase/server"
 import { createAdminClient } from "@/utils/supabase/admin"
 import { rateLimitDistributed, tooManyRequestsResponse } from "@/lib/rate-limit"
-import { checkoutQuote } from "@/lib/checkout-pricing"
+import { checkoutQuote, normalizeSinglePromoCode } from "@/lib/checkout-pricing"
 import { paymentClient, quoteFingerprint } from "@/lib/verified-payment"
 import { CartStockError } from "@/lib/cart-stock"
 
@@ -16,12 +16,16 @@ export async function POST(req: NextRequest) {
         const limit = await orderLimiter.check(user.id)
         if (!limit.success) return tooManyRequestsResponse(limit.retryAfterSeconds)
         const raw = await req.json()
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+            return NextResponse.json({ error: 'Invalid request payload' }, { status: 400 })
+        }
+        const promoCode = normalizeSinglePromoCode(raw.promoCode, raw.promoCodes)
         const isPickup = raw.fulfillmentType === 'pickup'
         const input = {
             fulfillmentType: (isPickup ? 'pickup' : 'delivery') as 'delivery' | 'pickup',
             shippingMethodId: isPickup ? '' : raw.shippingMethodId,
             pincode: isPickup ? '795005' : String(raw.pincode || ''),
-            promoCode: raw.promoCode || undefined, giftCardCode: raw.giftCardCode || undefined,
+            promoCode, giftCardCode: raw.giftCardCode || undefined,
             walletAmount: Number(raw.walletDiscount || 0),
             coinAmount: raw.coinDiscount || 0,
             isNativeApp: Boolean(raw.isNativeApp),
