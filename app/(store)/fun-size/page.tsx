@@ -1,5 +1,50 @@
+import Image from 'next/image'
+import { Info } from 'lucide-react'
 import { CatalogListing, type CatalogSearchParams } from '@/components/store/catalog-listing'
-export const metadata = { title: 'Fun size' }
+
+export const metadata = { title: 'Fun Size Minis' }
+
 export default async function FunSizePage({ searchParams }: { searchParams: Promise<CatalogSearchParams> }) {
-  return <div className="bg-white pb-20"><div className="-mt-40"><div className="relative h-[540px] w-full"><div className="absolute inset-0 bg-cover bg-center" style={{ backgroundImage: "url('/minis/banner-lineup.jpg')" }} /><div className="absolute inset-0 bg-gradient-to-b from-[#fce4ec]/30 via-[#f8bbd0]/40 to-black/60" /><div className="absolute bottom-14 left-6 right-6 z-10"><p className="mb-1 text-[11px] font-bold uppercase tracking-[0.4em] text-[#fc2779]">Big beauty. Tiny packages.</p><h1 className="mb-2 text-4xl font-black uppercase leading-tight tracking-tight text-white">Fun Size</h1><p className="max-w-[280px] text-sm leading-relaxed text-white/80">Mini makeup must-haves you&apos;ll love!</p></div></div></div><div className="mt-6 px-4"><p className="text-[10px] font-bold uppercase tracking-[0.3em] text-slate-400">Pocket Friendly</p><h2 className="mt-0.5 text-[26px] font-light leading-none tracking-tight text-slate-900">Fun Size</h2></div><CatalogListing title="Fun size" presentation="fun-size" scope={{ category: 'fun-size' }} searchParams={await searchParams} /></div>
+  return (
+    <div className="bg-white pb-20">
+      <div className="relative h-[220px] sm:h-[280px] w-full overflow-hidden bg-slate-900">
+        <Image
+          src="/minis/banner-lineup.jpg"
+          alt="Fun Size trial and travel mini beauty edits"
+          fill
+          priority
+          sizes="100vw"
+          className="object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/35 to-black/15" />
+        <div className="relative z-10 max-w-7xl mx-auto h-full px-4 sm:px-6 flex flex-col justify-end pb-6 sm:pb-8">
+          <p className="text-[10px] font-bold uppercase tracking-[0.26em] text-pink-200">
+            Trial &amp; Travel Edits
+          </p>
+          <h1 className="mt-1 text-3xl sm:text-4xl font-light tracking-tight text-white">
+            Fun Size Minis
+          </h1>
+          <p className="mt-1.5 max-w-md text-xs sm:text-sm text-white/85 leading-relaxed">
+            Test cult formulas and shades in pocket sizes before committing to full size.
+          </p>
+        </div>
+      </div>
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-1">
+        <div
+          data-fun-size-disclaimer
+          className="flex items-start gap-2.5 rounded-xl border border-stone-200 bg-[#FAF8F5] px-3.5 py-2.5 text-xs leading-relaxed text-slate-600"
+        >
+          <Info className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <p>
+            <span className="font-semibold text-slate-800">Try before full size:</span>{" "}
+            Official brand trial &amp; travel minis curated for skin/shade testing. Outer packaging may carry a{" "}
+            <span className="italic">&ldquo;Trial / Not For Sale&rdquo;</span> manufacturer label.
+          </p>
+        </div>
+      </div>
+
+      <CatalogListing title="Fun Size Minis" presentation="fun-size" scope={{ category: 'fun-size' }} searchParams={await searchParams} />
+    </div>
+  )
 }
