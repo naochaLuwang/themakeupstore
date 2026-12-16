@@ -168,9 +168,6 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
     const cardImage = selectedInlineVariant?.image_url || product.thumbnail_url
 
     const productIsOutOfStock = !productInStock(product)
-    const activeCardVariant = selectedInlineVariant || pricing.variant
-    const activeCardStock = activeCardVariant?.stock != null ? Number(activeCardVariant.stock) : null
-    const lowStockLeft = !productIsOutOfStock && activeCardStock != null && activeCardStock > 0 && activeCardStock <= 3 ? activeCardStock : null
 
     useEffect(() => {
         if (!showVariantSelector) return
@@ -536,12 +533,6 @@ export function ProductCard({ product, priority, activeFlashSale, upcomingFlashS
                             </span>
                         </div>
                     ) : null}
-
-                    {lowStockLeft !== null && (
-                        <p className="mt-1 text-[10px] font-bold text-amber-700">
-                            Only {lowStockLeft} left in stock
-                        </p>
-                    )}
 
                     {activePromo?.type === 'gift' && !hasDiscount && (
                         <div className="mt-1">

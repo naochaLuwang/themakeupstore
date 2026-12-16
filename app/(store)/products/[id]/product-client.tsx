@@ -833,10 +833,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         return allVariants.filter((v: any) => v.id === selectedVariant || v.stock == null || Number(v.stock) > 0)
     }, [allVariants, onlyInStockShades, selectedVariant])
 
-    const selectedLowStock = selectedVariantData?.stock != null && Number(selectedVariantData.stock) > 0 && Number(selectedVariantData.stock) <= 3
-        ? Number(selectedVariantData.stock)
-        : null
-
     const selectVariant = (v: any, closeModal = false) => {
         hapticLight()
         const vp = getVariantPrice(v)
@@ -1347,11 +1343,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         <div className="flex items-center justify-between gap-2 mb-3">
                             <div className="flex items-center gap-2 min-w-0">
                                 <span className="text-sm font-semibold text-gray-900 truncate">{selectedVariantData?.title || "Select Shade"}</span>
-                                {selectedLowStock !== null && (
-                                    <span className="shrink-0 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                        Only {selectedLowStock} left
-                                    </span>
-                                )}
                                 {selectedVariantData?.id && orderedVariantSet.has(selectedVariantData.id) && (
                                     <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                         Ordered before
@@ -1943,11 +1934,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     <div className="flex items-center justify-between gap-2 mb-3">
                                         <div className="flex items-center gap-2 min-w-0">
                                             <span className="text-sm font-semibold text-gray-900 truncate">{selectedVariantData?.title || "Select Shade"}</span>
-                                            {selectedLowStock !== null && (
-                                                <span className="shrink-0 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[10px] font-bold text-amber-800">
-                                                    Only {selectedLowStock} left
-                                                </span>
-                                            )}
                                             {selectedVariantData?.id && orderedVariantSet.has(selectedVariantData.id) && (
                                                 <span className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
                                                     Ordered before
