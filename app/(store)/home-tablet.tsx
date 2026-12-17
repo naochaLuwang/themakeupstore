@@ -70,7 +70,7 @@ export function HomeTablet({ banner, categories, products, forever52Products, pa
   return (
     <div className="bg-white min-h-screen">
       {/* HERO BANNER — tablet optimized aspect ratio */}
-      <div className="relative w-full aspect-[2/1] -mt-20 overflow-hidden bg-slate-900">
+      <div className="relative w-full aspect-[2/1] -mt-20 overflow-hidden">
         <Image
           src={heroImage}
           alt={hero?.title || "THE MAKEUP STORE"}

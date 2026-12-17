@@ -116,7 +116,7 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
     <div className="bg-white">
       {/* HERO — pulled up behind the sticky navbar */}
       <div className="-mt-40">
-        <div className="relative w-full h-[540px] overflow-hidden bg-slate-900">
+        <div className="relative w-full h-[540px] overflow-hidden">
           <Image
             src={heroImage}
             alt={hero?.title || "THE MAKEUP STORE featured collection"}

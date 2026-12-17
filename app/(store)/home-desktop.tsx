@@ -81,7 +81,7 @@ export function HomeDesktop({ banner, categories, products, forever52Products, p
   return (
     <div className="bg-white min-h-screen">
       {/* HERO BANNER — wide format from web-home.webp */}
-      <div className="relative w-full aspect-[2.4/1] -mt-24 overflow-hidden bg-slate-900">
+      <div className="relative w-full aspect-[2.4/1] -mt-24 overflow-hidden">
         <Image
           src={heroImage}
           alt={hero?.title || "THE MAKEUP STORE"}

@@ -16,6 +16,7 @@ import { Suspense } from "react"
 const myBrandFont = localFont({
   src: "../public/fonts/Anders.ttf",
   variable: "--font-daciana",
+  display: "swap",
 });
 
 const geistSans = Geist({

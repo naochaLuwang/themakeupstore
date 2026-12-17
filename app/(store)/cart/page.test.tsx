@@ -1,6 +1,7 @@
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import CartClient from './cart-client'
 import CartPage from './page'
 import { useCart, type CartItem } from '@/components/store/use-cart'
 import { evaluatePromotionSnapshot, type PromotionSnapshot } from '@/lib/promotion-preview'
@@ -14,6 +15,7 @@ const mocks=vi.hoisted(()=>({
   wishlistInsert:vi.fn(),
   getLatestReorderSummary:vi.fn(),
   getReorderCartItems:vi.fn(),
+  getCartTopUpCandidates:vi.fn(),
 }))
 vi.mock('next/link',()=>({default:({href,children,...props}:{href:string;children:ReactNode})=><a href={href} {...props}>{children}</a>}))
 vi.mock('next/navigation',()=>({useRouter:()=>({push:mocks.push})}))
@@ -28,6 +30,7 @@ vi.mock('@/hooks/use-recently-viewed',()=>{
   return {useRecentlyViewed:(selector:(value:typeof state)=>unknown)=>selector(state)}
 })
 vi.mock('@/app/actions/promo',()=>({validatePromoCode:vi.fn(),getActivePromos:mocks.getActivePromos}))
+vi.mock('@/app/actions/cart-topups',()=>({getCartTopUpCandidates:mocks.getCartTopUpCandidates}))
 vi.mock('@/app/actions/reorder',()=>({
   getLatestReorderSummary:mocks.getLatestReorderSummary,
   getReorderCartItems:mocks.getReorderCartItems,
@@ -59,12 +62,13 @@ beforeEach(()=>{
   mocks.wishlistInsert.mockReset();mocks.wishlistInsert.mockResolvedValue({error:null})
   mocks.getLatestReorderSummary.mockReset();mocks.getLatestReorderSummary.mockResolvedValue(null)
   mocks.getReorderCartItems.mockReset();mocks.getReorderCartItems.mockResolvedValue({ok:true,items:[],skippedNames:[]})
+  mocks.getCartTopUpCandidates.mockReset();mocks.getCartTopUpCandidates.mockResolvedValue([])
   window.history.replaceState({}, '', '/cart')
   useCart.getState().clearCart();useCart.setState({offerCatalog:null,items:[{...item}],offerStatus:'idle',offerError:'',offerVerifiedUntil:0})
   container=document.createElement('div');document.body.append(container);root=createRoot(container)
 })
 afterEach(async()=>{await act(async()=>root.unmount());container.remove();vi.unstubAllGlobals();vi.useRealTimers()})
-async function render(){await act(async()=>root.render(<CartPage/>))}
+async function render(){await act(async()=>root.render(<CartClient/>))}
 async function settle(ms=0){await act(async()=>{await vi.advanceTimersByTimeAsync(ms)})}
 const links=()=>container.querySelectorAll('a[href="/checkout"]')
 const disabled=()=>[...container.querySelectorAll('button:disabled')].filter(b=>/out of stock|quantities|availability/i.test(b.textContent||''))
@@ -259,4 +263,30 @@ it('excludes wheel coupons from the Welcome Gift banner while preserving actual 
   await settle()
   expect(container.textContent).not.toContain('Welcome Gift · ₹50 Off (SPINABC1234567)')
   expect(container.textContent).toContain('Welcome Gift · ₹200 Off (WELCOME7K9P2M)')
+})
+
+it('preloads promos, top-ups and reorder summary on SSR and skips redundant client startup calls',async()=>{
+  mocks.fetch.mockResolvedValue(response({success:true,quote:validQuote()}))
+  mocks.getActivePromos.mockResolvedValue([
+    {id:'welcome',code:'WELCOMESSR1',discount_type:'fixed',discount_value:200,min_order_amount:999,assigned_user_id:'u1',welcome_source:'app_signup',is_active:true},
+  ])
+  mocks.getCartTopUpCandidates.mockResolvedValue([])
+  mocks.getLatestReorderSummary.mockResolvedValue(null)
+
+  const pageEl=await CartPage()
+  expect(mocks.getActivePromos).toHaveBeenCalledTimes(1)
+  expect(mocks.getCartTopUpCandidates).toHaveBeenCalledTimes(1)
+  expect(mocks.getLatestReorderSummary).toHaveBeenCalledTimes(1)
+
+  mocks.getActivePromos.mockClear()
+  mocks.getCartTopUpCandidates.mockClear()
+  mocks.getLatestReorderSummary.mockClear()
+
+  await act(async()=>root.render(pageEl))
+  await settle()
+
+  expect(mocks.getActivePromos).not.toHaveBeenCalled()
+  expect(mocks.getCartTopUpCandidates).not.toHaveBeenCalled()
+  expect(container.textContent).toContain('GRAND TOTAL')
+  expect(container.textContent).not.toContain('GRAND TOTAL · 3 ITEMS')
 })
