@@ -201,3 +201,19 @@ it('renders 60 products upfront and progressively appends batches when Intersect
   })
   expect(host.querySelectorAll('a[href^="/products/"]')).toHaveLength(120)
 })
+it('renders fun-size collection display with fixed bottom filter and sort controls', async () => {
+  window.history.replaceState(null, '', '/fun-size')
+  const seeded = {
+    ...data(),
+    userTier: null,
+  } as unknown as Parameters<typeof CatalogBrowser>[0]['initialResult']
+  mocks.fetch.mockResolvedValueOnce({ ok: true, json: async () => seeded })
+
+  await act(async () => root.render(<CatalogBrowser title="Fun Size Minis" presentation="fun-size" scope={{ category: 'fun-size' }} initialResult={seeded} />))
+
+  const sort = host.querySelector('#catalog-sort')!
+  expect(sort.closest('.fixed.bottom-0')).toBeTruthy()
+  expect(button('Filters').closest('.fixed.bottom-0')).toBeTruthy()
+  expect(host.textContent).toContain('In Stock Only')
+  expect(host.textContent).toContain('Under ₹500')
+})

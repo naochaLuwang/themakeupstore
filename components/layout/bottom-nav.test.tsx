@@ -2,6 +2,7 @@ import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BottomNav } from './bottom-nav'
+import { BottomNavWrapper } from './bottom-nav-wrapper'
 
 const mocks = vi.hoisted(() => ({
   pathname: '/',
@@ -75,5 +76,11 @@ describe('BottomNav app behavior', () => {
     mocks.pathname = '/categories'
     await act(async () => root.render(<BottomNav />))
     expect(container.querySelector('a[href="/categories"]')?.getAttribute('aria-current')).toBe('page')
+  })
+
+  it('hides bottom navigation on /fun-size so bottom filter and sort bar stays unobstructed', async () => {
+    mocks.pathname = '/fun-size'
+    await act(async () => root.render(<BottomNavWrapper />))
+    expect(container.querySelector('nav[aria-label="Primary navigation"]')).toBeNull()
   })
 })

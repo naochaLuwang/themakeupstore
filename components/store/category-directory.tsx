@@ -40,7 +40,13 @@ const categoryImageMap: Record<string, string> = {
 
 const EXCLUDED_SLUGS = new Set(["exclusive", "essentials", "new-arrivals"])
 
-function getCategoryImage(slug: string): string | null {
+const SPECIAL_CATEGORY_IMAGES: Record<string, string> = {
+    "fun-size": "/minis/banner-lineup.jpg",
+}
+
+function getCategoryImage(slug: string, fallbackUrl?: string | null): string | null {
+    if (fallbackUrl) return fallbackUrl
+    if (SPECIAL_CATEGORY_IMAGES[slug]) return SPECIAL_CATEGORY_IMAGES[slug]
     const filename = categoryImageMap[slug]
     return filename ? `/categories/${filename}` : null
 }
@@ -200,7 +206,7 @@ export function CategoryDirectory({ categories }: { categories: CatalogCategory[
                             const allChildrenCount = (childrenMap[parent.id] || []).length
                             const hasChildren = allChildrenCount > 0
                             const isExpanded = forcedExpand || (hasChildren && activeGroupSlug === parent.slug)
-                            const bgImage = getCategoryImage(parent.slug)
+                            const bgImage = getCategoryImage(parent.slug, parent.image_url)
                             const numStr = (idx + 1).toString().padStart(2, "0")
 
                             const cardBody = (

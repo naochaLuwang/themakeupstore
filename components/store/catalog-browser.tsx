@@ -45,7 +45,7 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
   const count = catalogFilterCount(state)
   const idle = search && text.trim().length < 2 && !count
   const pendingText = text.trim() !== state.q
-  const collection = !search && presentation === 'collection'
+  const collection = !search && (presentation === 'collection' || presentation === 'fun-size')
   const isShop = !search && presentation === 'shop'
   function navigate(next: CatalogState, replace = false) {
     try { sessionStorage.setItem('tms:scroll:' + location.pathname + location.search, String(document.getElementById('app-scroller')?.scrollTop || 0)) } catch { /* Optional scroll restoration. */ }
@@ -360,7 +360,7 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         if (state.q) rememberSearch(state.q)
         if (product) { rememberViewedProduct(product); discoveryEvent('product', { query: state.q, product_id: product.id }) }
       }}>
-        <div className={`grid grid-cols-2 ${presentation === 'fun-size' ? 'gap-0' : isShop ? 'md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-8' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection || isShop ? (isShop ? '' : 'gap-0') : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : presentation === 'fun-size' ? '' : 'gap-4 md:gap-8'}`}>
+        <div className={`grid grid-cols-2 ${isShop ? 'md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-8' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection ? 'gap-0' : isShop ? '' : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : 'gap-4 md:gap-8'}`}>
           {result && (typeof IntersectionObserver === 'undefined' ? result.products : result.products.slice(0, visibleCount)).map((product, index) => (
             <div key={product.id} className="[content-visibility:auto] [contain-intrinsic-size:1px_340px]">
               <ProductCard product={product} priority={index < 4} catalogSales={result.sales} userTier={result.userTier ?? contextUserTier} />

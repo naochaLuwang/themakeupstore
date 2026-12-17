@@ -50,6 +50,7 @@ it("server-renders active categories, expands subcategories, and filters by sear
         expect(host.textContent).not.toContain("Exclusive")
         expect(host.textContent).not.toContain("Hidden Cat")
         expect(host.querySelector('a[href="/fun-size"]')).toBeTruthy()
+        expect(host.querySelector('a[href="/fun-size"] img[src="/minis/banner-lineup.jpg"]')).toBeTruthy()
 
         // Expand Skincare accordion
         const skincareBtn = [...host.querySelectorAll("button")].find((b) =>
