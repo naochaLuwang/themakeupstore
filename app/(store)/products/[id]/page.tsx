@@ -10,7 +10,14 @@ import { cachedPromotionDefinitions } from "@/lib/promotion-cache"
 import { cachedFlashSales } from "@/lib/flash-sale-cache"
 import { readStoreCategories } from "@/lib/storefront-catalog-server"
 import { resolveComplementaryCategoryPlan, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
+import { outOfStockLast } from "@/lib/product-stock"
+import type { CatalogProduct } from "@/lib/storefront-catalog"
 import type { BeautyProfileData } from "@/lib/beauty-profile"
+
+export interface ProductRecommendationsData {
+    similarProducts: CatalogProduct[]
+    brandProducts: CatalogProduct[]
+}
 
 interface ProductDetailImage {
     position?: number | null
@@ -105,6 +112,70 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
             type: "website",
             ...(primaryImage ? { images: [{ url: primaryImage, alt: product.name }] } : {}),
         },
+    }
+}
+
+async function loadProductRecommendations(
+    supabase: Awaited<ReturnType<typeof createClient>>,
+    id: string,
+    productBrand: string | null | undefined,
+    productCategoryIds: string[],
+    allCategories: RoutinePairingCategory[]
+): Promise<ProductRecommendationsData> {
+    const RECS_SELECT = "id, name, slug, created_at, base_price, thumbnail_url, brand, category_id, tag, discount_type, discount_value, has_variants, status, product_categories(category_id), product_variants(id, price, stock, discount_type, discount_value, hex_code, title, image_url)"
+    const catSet = new Set(productCategoryIds)
+    const matchedCats = allCategories.filter((c) => catSet.has(c.id))
+    const subCats = matchedCats.filter((c) => c.parent_id)
+    let targetCatIds: string[]
+    if (subCats.length > 0) {
+        targetCatIds = subCats.map((c) => c.id)
+    } else {
+        const parentIds = new Set(matchedCats.filter((c) => !c.parent_id).map((c) => c.id))
+        targetCatIds = [
+            ...parentIds,
+            ...allCategories.filter((c) => c.parent_id && parentIds.has(c.parent_id)).map((c) => c.id),
+        ]
+    }
+    targetCatIds = [...new Set(targetCatIds)]
+
+    const [catProductRows, brandRows] = await Promise.all([
+        targetCatIds.length > 0
+            ? supabase
+                  .from("product_categories")
+                  .select("product_id")
+                  .in("category_id", targetCatIds)
+                  .neq("product_id", id)
+                  .limit(120)
+                  .then((r) => (r.data || []) as Array<{ product_id: string }>, () => [])
+            : Promise.resolve([]),
+        productBrand
+            ? supabase
+                  .from("products")
+                  .select(RECS_SELECT)
+                  .eq("status", "active")
+                  .eq("brand", productBrand)
+                  .neq("id", id)
+                  .limit(40)
+                  .then((r) => (r.data || []) as CatalogProduct[], () => [])
+            : Promise.resolve([]),
+    ])
+
+    let similarRows: CatalogProduct[] = []
+    const similarIds = [...new Set(catProductRows.map((row) => row.product_id).filter(Boolean))].slice(0, 60)
+    if (similarIds.length > 0) {
+        similarRows = await supabase
+            .from("products")
+            .select(RECS_SELECT)
+            .eq("status", "active")
+            .in("id", similarIds)
+            .not("thumbnail_url", "is", null)
+            .limit(40)
+            .then((r) => (r.data || []) as CatalogProduct[], () => [])
+    }
+
+    return {
+        similarProducts: outOfStockLast(similarRows.filter((p) => p.thumbnail_url)).slice(0, 10),
+        brandProducts: outOfStockLast(brandRows).slice(0, 10),
     }
 }
 
@@ -320,7 +391,7 @@ export default async function ProductPage({
         }
     }
 
-    // Stream routine pairing asynchronously instead of blocking initial product paint on sequential lookups.
+    // Stream routine pairing and product recommendations asynchronously instead of blocking hero paint.
     const pairCandidatesPromise = loadRoutinePairCandidates(
         supabase,
         id,
@@ -329,6 +400,13 @@ export default async function ProductPage({
         productCategoryIds,
         allCategories
     ).catch(() => [])
+    const recommendationsPromise = loadProductRecommendations(
+        supabase,
+        id,
+        data.brand,
+        productCategoryIds,
+        allCategories
+    ).catch((): ProductRecommendationsData => ({ similarProducts: [], brandProducts: [] }))
 
     const variantPrices = (data.product_variants || []).map((v) => Number(v.price)).filter((p) => p > 0)
     const schemaPrice = variantPrices.length > 0 ? Math.min(...variantPrices) : Number(data.base_price || 0)
@@ -384,6 +462,7 @@ export default async function ProductPage({
                 questionsPromise={questionsPromise}
                 initialBeautyProfile={beautyProfile}
                 pairCandidatesPromise={pairCandidatesPromise}
+                recommendationsPromise={recommendationsPromise}
                 allCategories={allCategories}
                 initialVariantId={initialVariantId}
                 orderedVariantIds={orderedVariantIds}

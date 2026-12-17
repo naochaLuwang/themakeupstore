@@ -29,8 +29,8 @@ import { computeRatingDistribution, doesReviewMatchProfile, filterReviews, type 
 import { isInGuestWishlist, toggleGuestWishlist } from "@/lib/guest-wishlist"
 import { hapticLight } from "@/lib/haptics"
 import { invalidateWishlistBatchCache } from "@/lib/product-card-batch"
-import { readCatalogPages } from "@/lib/catalog-pages"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
+import type { ProductRecommendationsData } from "./page"
 
 type SortOption = "newest" | "price_asc" | "price_desc" | "name"
 
@@ -240,12 +240,13 @@ function SuspendedProductQA({
 
 type RoutinePairCandidate = NonNullable<ReturnType<typeof pickRoutinePairCandidate>>
 
+const EMPTY_RECOMMENDATIONS: ProductRecommendationsData = { similarProducts: [], brandProducts: [] }
+
 function SuspendedRoutinePairCard({
     variant,
     pairCandidatesPromise,
     initialPairCandidates,
-    brandProducts,
-    similarProducts,
+    recommendationsPromise,
     product,
     allCategories,
     cartItems,
@@ -259,8 +260,7 @@ function SuspendedRoutinePairCard({
     variant: "mobile" | "desktop"
     pairCandidatesPromise?: Promise<RoutinePairingProduct[]>
     initialPairCandidates: RoutinePairingProduct[]
-    brandProducts: RoutinePairingProduct[]
-    similarProducts: RoutinePairingProduct[]
+    recommendationsPromise?: Promise<ProductRecommendationsData>
     product: Parameters<typeof pickRoutinePairCandidate>[0]["currentProduct"]
     allCategories: RoutinePairingCategory[]
     cartItems: Array<{ productId?: string }>
@@ -272,11 +272,12 @@ function SuspendedRoutinePairCard({
     onAddRoutinePair: (candidate: RoutinePairCandidate) => void
 }) {
     const streamedCandidates = pairCandidatesPromise ? use(pairCandidatesPromise) : initialPairCandidates
+    const recs = recommendationsPromise ? use(recommendationsPromise) : EMPTY_RECOMMENDATIONS
     const candidate = useMemo(() => {
         const cartProductIds = cartItems.map((item) => item.productId).filter((id): id is string => Boolean(id))
         return pickRoutinePairCandidate({
             currentProduct: product,
-            candidates: [...streamedCandidates, ...brandProducts, ...similarProducts],
+            candidates: [...streamedCandidates, ...(recs.brandProducts as RoutinePairingProduct[]), ...(recs.similarProducts as RoutinePairingProduct[])],
             categories: allCategories,
             cartProductIds,
             flashSales,
@@ -285,7 +286,7 @@ function SuspendedRoutinePairCard({
             beautyProfile,
             currentPrice,
         })
-    }, [product, streamedCandidates, brandProducts, similarProducts, allCategories, cartItems, flashSales, flashNow, userTier, beautyProfile, currentPrice])
+    }, [product, streamedCandidates, recs.brandProducts, recs.similarProducts, allCategories, cartItems, flashSales, flashNow, userTier, beautyProfile, currentPrice])
 
     if (!candidate) return null
 
@@ -327,7 +328,82 @@ function SuspendedRoutinePairCard({
     )
 }
 
-export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], questionsPromise, initialBeautyProfile = null, initialPairCandidates = [], pairCandidatesPromise, allCategories = [], initialVariantId = null, orderedVariantIds = [], promoCodes = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; questionsPromise?: Promise<ProductQuestionRow[]>; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; pairCandidatesPromise?: Promise<RoutinePairingProduct[]>; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null; orderedVariantIds?: string[]; promoCodes?: any[] }) {
+function SuspendedProductRecommendations({
+    variant,
+    brand,
+    recommendationsPromise,
+}: {
+    variant: "mobile" | "desktop"
+    brand?: string | null
+    recommendationsPromise?: Promise<ProductRecommendationsData>
+}) {
+    const { similarProducts, brandProducts } = recommendationsPromise ? use(recommendationsPromise) : EMPTY_RECOMMENDATIONS
+    if (variant === "mobile") {
+        return (
+            <>
+                {similarProducts.length > 0 && (
+                    <div className="py-4">
+                        <h3 className="text-sm font-semibold text-gray-900 px-4 mb-3">Similar Products</h3>
+                        <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar snap-x snap-mandatory scroll-pl-4">
+                            {similarProducts.map((item) => (
+                                <div key={item.id} className="w-40 shrink-0 snap-start">
+                                    <ProductCard product={item} />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+                {brandProducts.length > 0 && brand && (
+                    <div className="py-4">
+                        <h3 className="text-sm font-semibold text-gray-900 px-4 mb-3">
+                            More from <span className="text-[#fc2779]">{brand}</span>
+                        </h3>
+                        <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar snap-x snap-mandatory scroll-pl-4">
+                            {brandProducts.map((item) => (
+                                <div key={item.id} className="w-40 shrink-0 snap-start">
+                                    <ProductCard product={item} />
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                )}
+            </>
+        )
+    }
+
+    return (
+        <>
+            {similarProducts.length > 0 && (
+                <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">Similar Products</h3>
+                    <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
+                        {similarProducts.map((item) => (
+                            <div key={item.id} className="w-48 shrink-0">
+                                <ProductCard product={item} />
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+            {brandProducts.length > 0 && brand && (
+                <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100">
+                    <h3 className="text-lg font-semibold text-gray-900 mb-4">
+                        More from <span className="text-[#fc2779]">{brand}</span>
+                    </h3>
+                    <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
+                        {brandProducts.map((item) => (
+                            <div key={item.id} className="w-48 shrink-0">
+                                <ProductCard product={item} />
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            )}
+        </>
+    )
+}
+
+export default function ProductClient({ initialProduct, activeBXGY, activeGift, initialFlashSales = [], initialUserTier = null, brandLink, initialQuestions = [], questionsPromise, initialBeautyProfile = null, initialPairCandidates = [], pairCandidatesPromise, recommendationsPromise, allCategories = [], initialVariantId = null, orderedVariantIds = [], promoCodes = [] }: { initialProduct: any; activeBXGY?: any; activeGift?: any; initialFlashSales?: FlashSaleRow[]; initialUserTier?: LoyaltyTier | null; brandLink?: string | null; initialQuestions?: ProductQuestionRow[]; questionsPromise?: Promise<ProductQuestionRow[]>; initialBeautyProfile?: BeautyProfileData | null; initialPairCandidates?: RoutinePairingProduct[]; pairCandidatesPromise?: Promise<RoutinePairingProduct[]>; recommendationsPromise?: Promise<ProductRecommendationsData>; allCategories?: RoutinePairingCategory[]; initialVariantId?: string | null; orderedVariantIds?: string[]; promoCodes?: any[] }) {
     const orderedVariantSet = useMemo(() => new Set(orderedVariantIds), [orderedVariantIds])
     const router = useRouter()
     const supabase = createClient()
@@ -437,9 +513,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [notifyModalVisible, setNotifyModalVisible] = useState(false)
     const [notifyNotice, setNotifyNotice] = useState<{ type: "error" | "success"; text: string } | null>(null)
     const [shareCopied, setShareCopied] = useState(false)
-    const [similarProducts, setSimilarProducts] = useState<any[]>([])
-    const [brandProducts, setBrandProducts] = useState<any[]>([])
-    const [recsLoading, setRecsLoading] = useState(true)
     const [reviewsModalVisible, setReviewsModalVisible] = useState(false)
     const [inlineReviewMode, setInlineReviewMode] = useState<ReviewFilterMode>("all")
     const [activeReviewPhoto, setActiveReviewPhoto] = useState<ReviewPhotoItem | null>(null)
@@ -511,67 +584,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                 } else {
                     setIsWishlisted(isInGuestWishlist(initialProduct.id))
                 }
-
-                const similarCatIds = new Set<string>()
-                if (initialProduct.product_categories?.length > 0) {
-                    initialProduct.product_categories.forEach((pc: any) => {
-                        if (pc.category_id) similarCatIds.add(pc.category_id)
-                    })
-                }
-                if (initialProduct.category_id) similarCatIds.add(initialProduct.category_id)
-
-                if (similarCatIds.size > 0) {
-                    const { data: catInfo } = await supabase
-                        .from("categories")
-                        .select("id, parent_id").eq("is_active", true)
-                        .in("id", Array.from(similarCatIds))
-                    const subCats = (catInfo || []).filter((c: any) => c.parent_id)
-                    const parentCats = (catInfo || []).filter((c: any) => !c.parent_id)
-                    let targetCatIds: string[]
-                    if (subCats.length > 0) {
-                        targetCatIds = subCats.map((c: any) => c.id)
-                    } else {
-                        targetCatIds = parentCats.map((c: any) => c.id)
-                        const { data: children } = await supabase
-                            .from("categories")
-                            .select("id").eq("is_active", true)
-                            .in("parent_id", targetCatIds)
-                        if (children?.length) children.forEach((c: any) => targetCatIds.push(c.id))
-                    }
-                    targetCatIds = [...new Set(targetCatIds)]
-                    const catProducts = await readCatalogPages<{ product_id: string }>((from, to) => supabase
-                        .from("product_categories")
-                        .select("product_id")
-                        .in("category_id", targetCatIds)
-                        .neq("product_id", initialProduct.id)
-                        .order("product_id").order("category_id").range(from, to))
-                    if (catProducts && catProducts.length > 0) {
-                        const ids = [...new Set(catProducts.map(c => c.product_id))]
-                        const similar = []
-                        for (let offset = 0; offset < ids.length; offset += 100) {
-                            similar.push(...await readCatalogPages<CatalogProduct>((from, to) => supabase
-                                .from("products")
-                                .select("id, name, slug, created_at, base_price, thumbnail_url, brand, category_id, tag, discount_type, discount_value, has_variants, status, product_categories(category_id), product_variants(id, price, stock, discount_type, discount_value, hex_code, title, image_url)").eq("status", "active")
-                                .in("id", ids.slice(offset, offset + 100))
-                                .order("id").range(from, to)))
-                        }
-                        setSimilarProducts(outOfStockLast(similar.filter(p => p.thumbnail_url)).slice(0, 10))
-                    }
-                }
-
-                if (initialProduct.brand) {
-                    const brandData = await readCatalogPages<CatalogProduct>((from, to) => supabase
-                        .from("products")
-                        .select("id, name, slug, created_at, base_price, thumbnail_url, brand, category_id, tag, discount_type, discount_value, has_variants, status, product_categories(category_id), product_variants(id, price, stock, discount_type, discount_value, hex_code, title, image_url)").eq("status", "active")
-                        .eq("brand", initialProduct.brand)
-                        .neq("id", initialProduct.id)
-                        .order("id").range(from, to))
-                    setBrandProducts(outOfStockLast(brandData).slice(0, 10))
-                }
             } catch (e) {
                 console.error("Failed to initialize product page", e)
-            } finally {
-                setRecsLoading(false)
             }
         }
         init()
@@ -1461,8 +1475,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             variant="mobile"
                             pairCandidatesPromise={pairCandidatesPromise}
                             initialPairCandidates={initialPairCandidates}
-                            brandProducts={brandProducts}
-                            similarProducts={similarProducts}
+                            recommendationsPromise={recommendationsPromise}
                             product={product}
                             allCategories={allCategories}
                             cartItems={cartItems}
@@ -1654,53 +1667,25 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     </Suspense>
                 </div>
 
-                {/* Similar Products */}
-                {recsLoading && similarProducts.length === 0 ? (
-                    <div className="py-4" aria-hidden="true">
-                        <div className="h-4 w-32 bg-slate-100 rounded mx-4 mb-3 animate-pulse" />
-                        <div className="flex gap-3 overflow-hidden px-4">
-                            {[0, 1, 2].map((s) => (
-                                <div key={s} className="w-40 h-56 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
-                            ))}
+                {/* Streamed Similar Products & More from Brand (Mobile) */}
+                <Suspense
+                    fallback={
+                        <div className="py-4" aria-hidden="true">
+                            <div className="h-4 w-32 bg-slate-100 rounded mx-4 mb-3 animate-pulse" />
+                            <div className="flex gap-3 overflow-hidden px-4">
+                                {[0, 1, 2].map((s) => (
+                                    <div key={s} className="w-40 h-56 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
+                                ))}
+                            </div>
                         </div>
-                    </div>
-                ) : similarProducts.length > 0 && (
-                    <div className="py-4">
-                        <h3 className="text-sm font-semibold text-gray-900 px-4 mb-3">Similar Products</h3>
-                        <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar">
-                            {similarProducts.map((item: any) => (
-                                <div key={item.id} className="w-40 shrink-0">
-                                    <ProductCard product={item} />
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                {/* More from this brand */}
-                {recsLoading && brandProducts.length === 0 && product.brand ? (
-                    <div className="py-4" aria-hidden="true">
-                        <div className="h-4 w-36 bg-slate-100 rounded mx-4 mb-3 animate-pulse" />
-                        <div className="flex gap-3 overflow-hidden px-4">
-                            {[0, 1, 2].map((s) => (
-                                <div key={s} className="w-40 h-56 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
-                            ))}
-                        </div>
-                    </div>
-                ) : brandProducts.length > 0 && product.brand && (
-                    <div className="py-4">
-                        <h3 className="text-sm font-semibold text-gray-900 px-4 mb-3">
-                            More from <span className="text-[#fc2779]">{product.brand}</span>
-                        </h3>
-                        <div className="flex gap-3 overflow-x-auto px-4 no-scrollbar">
-                            {brandProducts.map((item: any) => (
-                                <div key={item.id} className="w-40 shrink-0">
-                                    <ProductCard product={item} />
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
+                    }
+                >
+                    <SuspendedProductRecommendations
+                        variant="mobile"
+                        brand={product.brand}
+                        recommendationsPromise={recommendationsPromise}
+                    />
+                </Suspense>
 
                 {/* Fixed Bottom Bar */}
                 <div data-mobile-sticky-bar className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-[0_-6px_20px_rgba(0,0,0,0.06)] z-40 space-y-2.5">
@@ -2049,8 +2034,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         variant="desktop"
                                         pairCandidatesPromise={pairCandidatesPromise}
                                         initialPairCandidates={initialPairCandidates}
-                                        brandProducts={brandProducts}
-                                        similarProducts={similarProducts}
+                                        recommendationsPromise={recommendationsPromise}
                                         product={product}
                                         allCategories={allCategories}
                                         cartItems={cartItems}
@@ -2276,53 +2260,25 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     </Suspense>
                 </div>
 
-                {/* Desktop Similar Products */}
-                {recsLoading && similarProducts.length === 0 ? (
-                    <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100" aria-hidden="true">
-                        <div className="h-5 w-40 bg-slate-100 rounded mb-4 animate-pulse" />
-                        <div className="flex gap-4 overflow-hidden pb-2">
-                            {[0, 1, 2, 3, 4].map((s) => (
-                                <div key={s} className="w-48 h-64 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
-                            ))}
+                {/* Streamed Similar Products & More from Brand (Desktop) */}
+                <Suspense
+                    fallback={
+                        <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100" aria-hidden="true">
+                            <div className="h-5 w-40 bg-slate-100 rounded mb-4 animate-pulse" />
+                            <div className="flex gap-4 overflow-hidden pb-2">
+                                {[0, 1, 2, 3, 4].map((s) => (
+                                    <div key={s} className="w-48 h-64 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
+                                ))}
+                            </div>
                         </div>
-                    </div>
-                ) : similarProducts.length > 0 && (
-                    <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100">
-                        <h3 className="text-lg font-semibold text-gray-900 mb-4">Similar Products</h3>
-                        <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
-                            {similarProducts.map((item: any) => (
-                                <div key={item.id} className="w-48 shrink-0">
-                                    <ProductCard product={item} />
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
-
-                {/* Desktop More from this brand */}
-                {recsLoading && brandProducts.length === 0 && product?.brand ? (
-                    <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100" aria-hidden="true">
-                        <div className="h-5 w-44 bg-slate-100 rounded mb-4 animate-pulse" />
-                        <div className="flex gap-4 overflow-hidden pb-2">
-                            {[0, 1, 2, 3, 4].map((s) => (
-                                <div key={s} className="w-48 h-64 shrink-0 rounded-xl bg-slate-100 animate-pulse" />
-                            ))}
-                        </div>
-                    </div>
-                ) : brandProducts.length > 0 && product?.brand && (
-                    <div className="max-w-7xl mx-auto px-8 py-8 border-t border-gray-100">
-                        <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                            More from <span className="text-[#fc2779]">{product.brand}</span>
-                        </h3>
-                        <div className="flex gap-4 overflow-x-auto no-scrollbar pb-2">
-                            {brandProducts.map((item: any) => (
-                                <div key={item.id} className="w-48 shrink-0">
-                                    <ProductCard product={item} />
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                )}
+                    }
+                >
+                    <SuspendedProductRecommendations
+                        variant="desktop"
+                        brand={product?.brand}
+                        recommendationsPromise={recommendationsPromise}
+                    />
+                </Suspense>
             </div>
 
             {/* Variant Modal */}

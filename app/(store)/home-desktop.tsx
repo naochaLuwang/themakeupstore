@@ -81,10 +81,15 @@ export function HomeDesktop({ banner, categories, products, forever52Products, p
   return (
     <div className="bg-white min-h-screen">
       {/* HERO BANNER — wide format from web-home.webp */}
-      <div className="relative w-full aspect-[2.4/1] -mt-24">
-        <div
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url('${heroImage}')` }}
+      <div className="relative w-full aspect-[2.4/1] -mt-24 overflow-hidden bg-slate-900">
+        <Image
+          src={heroImage}
+          alt={hero?.title || "THE MAKEUP STORE"}
+          fill
+          priority
+          fetchPriority="high"
+          sizes="100vw"
+          className="object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-black/50 via-black/15 to-transparent" />
         <div className="absolute inset-0 flex flex-col justify-center pl-20 max-w-[1600px] mx-auto">

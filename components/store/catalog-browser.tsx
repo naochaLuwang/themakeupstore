@@ -15,6 +15,7 @@ import { MobileSearchBar, SearchLanding } from './mobile-search-screen'
 import { ShopMerchandising } from './shop-merchandising'
 import { ShopBackToTop } from './shop-back-to-top'
 
+const GRID_BATCH_SIZE = 60
 const cache = new Map<string, { data: CatalogResult; expires: number }>()
 const clearFilters = (state: CatalogState): CatalogState => ({ ...state, categories: [], brands: [], ingredients: [], price: '', inStock: false, onSale: false })
 export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all products', presentation = 'shop', initialResult }: { search?: boolean; scope?: CatalogScope; title?: string; presentation?: 'shop' | 'collection' | 'editorial' | 'fun-size'; initialResult?: CatalogResult }) {
@@ -39,7 +40,8 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
   const [loading, setLoading] = useState(!initialResult && !cache.get(key)), [error, setError] = useState(''), [reload, setReload] = useState(0)
   const [filterOpen, setFilterOpen] = useState(false), [draft, setDraft] = useState(state), [brandSearch, setBrandSearch] = useState('')
   const [history, setHistory] = useState<ReturnType<typeof readDiscoveryHistory>>({ searches: [], products: [] })
-  const restore = useRef(true), root = useRef<HTMLDivElement>(null), shopSentinel = useRef<HTMLDivElement>(null)
+  const [visibleCount, setVisibleCount] = useState(GRID_BATCH_SIZE)
+  const restore = useRef(true), root = useRef<HTMLDivElement>(null), shopSentinel = useRef<HTMLDivElement>(null), loadMoreSentinel = useRef<HTMLDivElement>(null)
   const count = catalogFilterCount(state)
   const idle = search && text.trim().length < 2 && !count
   const pendingText = text.trim() !== state.q
@@ -92,6 +94,13 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         requestAnimationFrame(() => { if (current) restoreBrowseScroll(pathname + location.search) })
       }
     }
+    let hasSavedScroll = false
+    try { hasSavedScroll = Number(sessionStorage.getItem('tms:scroll:' + pathname + location.search) || 0) > 0 } catch { /* ignore */ }
+    if (!sameRoute) {
+      setVisibleCount(hasSavedScroll && restore.current ? Number.MAX_SAFE_INTEGER : GRID_BATCH_SIZE)
+    } else if (hasSavedScroll && restore.current) {
+      setVisibleCount(Number.MAX_SAFE_INTEGER)
+    }
     const seeded = seed.current.key === key && seed.current.result
     const cached = cache.get(key) || (seeded ? { data: seed.current.result!, expires: Math.min(seed.current.result!.validUntil, Date.now() + 30_000) } : undefined)
     setError('')
@@ -131,6 +140,22 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
     }
     return () => { current = false; controller.abort(); if (timer) clearTimeout(timer) }
   }, [key, effectiveTier, routeKey, stateJson, scopeJson, search, pathname, reload, initialResult])
+  const totalProducts = result?.products.length || 0
+  useEffect(() => {
+    const sentinel = loadMoreSentinel.current
+    if (!sentinel || typeof IntersectionObserver === 'undefined' || visibleCount >= totalProducts) return
+    const scroller = document.getElementById('app-scroller')
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(totalProducts, prev + GRID_BATCH_SIZE))
+        }
+      },
+      { root: scroller || null, rootMargin: '900px 0px' }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [visibleCount, totalProducts])
   const updateFilter = (name: 'brands' | 'categories' | 'ingredients', value: string) => setDraft(previous => ({ ...previous,
     [name]: previous[name].includes(value) ? previous[name].filter(v => v !== value) : [...previous[name], value] }))
   function submit() {
@@ -335,7 +360,16 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         if (state.q) rememberSearch(state.q)
         if (product) { rememberViewedProduct(product); discoveryEvent('product', { query: state.q, product_id: product.id }) }
       }}>
-        <div className={`grid grid-cols-2 ${presentation === 'fun-size' ? 'gap-0' : isShop ? 'md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-8' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection || isShop ? (isShop ? '' : 'gap-0') : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : presentation === 'fun-size' ? '' : 'gap-4 md:gap-8'}`}>{result?.products.map((product, index) => <ProductCard key={product.id} product={product} priority={index < 4} catalogSales={result.sales} userTier={result.userTier ?? contextUserTier} />)}</div>
+        <div className={`grid grid-cols-2 ${presentation === 'fun-size' ? 'gap-0' : isShop ? 'md:grid-cols-3 lg:grid-cols-4 gap-x-3 gap-y-6 sm:gap-x-5 sm:gap-y-8' : 'md:grid-cols-3 lg:grid-cols-4'} ${search || collection || isShop ? (isShop ? '' : 'gap-0') : presentation === 'editorial' ? 'gap-x-6 gap-y-12' : presentation === 'fun-size' ? '' : 'gap-4 md:gap-8'}`}>
+          {result && (typeof IntersectionObserver === 'undefined' ? result.products : result.products.slice(0, visibleCount)).map((product, index) => (
+            <div key={product.id} className="[content-visibility:auto] [contain-intrinsic-size:1px_340px]">
+              <ProductCard product={product} priority={index < 4} catalogSales={result.sales} userTier={result.userTier ?? contextUserTier} />
+            </div>
+          ))}
+        </div>
+        {typeof IntersectionObserver !== 'undefined' && (result?.products.length || 0) > visibleCount && (
+          <div ref={loadMoreSentinel} className="h-8 w-full" aria-hidden="true" />
+        )}
       </div>}
     </div>
     {isShop && <ShopBackToTop sentinelRef={shopSentinel} />}

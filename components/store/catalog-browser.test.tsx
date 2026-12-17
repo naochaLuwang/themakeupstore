@@ -174,3 +174,30 @@ it('preserves scroll position during background refreshes on collection pages li
   await act(async () => { await vi.advanceTimersByTimeAsync(61_000) })
   expect(host.scrollTop).toBe(940)
 })
+it('renders 60 products upfront and progressively appends batches when IntersectionObserver triggers', async () => {
+  const callbacks: Array<(entries: Array<{ isIntersecting: boolean }>) => void> = []
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(cb: (entries: Array<{ isIntersecting: boolean }>) => void) { callbacks.push(cb) }
+    observe() {}
+    disconnect() {}
+  })
+  window.history.replaceState(null, '', '/shop')
+  const seeded120 = {
+    products: Array.from({ length: 120 }, (_, index) => ({ ...product, id: `${product.id}-${index}`, name: `Item ${index}` })),
+    total: 120,
+    sales: [],
+    validUntil: Date.now() + 60_000,
+    facets: { brands: [], categories: [] },
+    suggestions: [],
+    userTier: null,
+  } as unknown as Parameters<typeof CatalogBrowser>[0]['initialResult']
+  mocks.fetch.mockResolvedValueOnce({ ok: true, json: async () => seeded120 })
+
+  await act(async () => root.render(<CatalogBrowser title="Batched Shop" presentation="collection" scope={{ category: 'progressive-batch-test' }} initialResult={seeded120} />))
+  expect(host.querySelectorAll('a[href^="/products/"]')).toHaveLength(60)
+
+  await act(async () => {
+    callbacks.forEach((cb) => cb([{ isIntersecting: true }]))
+  })
+  expect(host.querySelectorAll('a[href^="/products/"]')).toHaveLength(120)
+})

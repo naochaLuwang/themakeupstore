@@ -46,6 +46,42 @@ import type { AvailableGiftCard } from "@/lib/gift-cards-server"
 const INR_FORMATTER = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 })
 const formatCurrency = (n: number) => INR_FORMATTER.format(n)
 const EMPTY_PROMOS: any[] = []
+const RAZORPAY_SCRIPT_SRC = "https://checkout.razorpay.com/v1/checkout.js"
+let razorpayLoadPromise: Promise<boolean> | null = null
+
+function ensureRazorpayScript(): Promise<boolean> {
+    if (typeof window === "undefined" || typeof document === "undefined") return Promise.resolve(false)
+    if ((window as any).Razorpay) return Promise.resolve(true)
+    if (razorpayLoadPromise) return razorpayLoadPromise
+
+    razorpayLoadPromise = new Promise<boolean>((resolve) => {
+        const existing = document.querySelector<HTMLScriptElement>(`script[src="${RAZORPAY_SCRIPT_SRC}"]`)
+        if (existing) {
+            if ((window as any).Razorpay) {
+                resolve(true)
+                return
+            }
+            existing.addEventListener("load", () => resolve(Boolean((window as any).Razorpay)), { once: true })
+            existing.addEventListener("error", () => {
+                razorpayLoadPromise = null
+                resolve(false)
+            }, { once: true })
+            return
+        }
+
+        const script = document.createElement("script")
+        script.src = RAZORPAY_SCRIPT_SRC
+        script.async = true
+        script.onload = () => resolve(Boolean((window as any).Razorpay))
+        script.onerror = () => {
+            razorpayLoadPromise = null
+            resolve(false)
+        }
+        document.body.appendChild(script)
+    })
+
+    return razorpayLoadPromise
+}
 
 interface CheckoutClientProps {
     profile: any
@@ -264,14 +300,6 @@ export default function CheckoutClient({
     }, [profile?.id, initialCoinBalance])
 
     useEffect(() => {
-        const script = document.createElement("script")
-        script.src = "https://checkout.razorpay.com/v1/checkout.js"
-        script.async = true
-        document.body.appendChild(script)
-        return () => { document.body.removeChild(script) }
-    }, [])
-
-    useEffect(() => {
         let cancelled = false
         if (fulfillmentType === "pickup") {
             setShippingMethod({ id: "pickup", name: "Wangkhei Store Pickup", price: 0, delivery_time_label: "Ready in ~2 hours (9:00 AM – 6:00 PM)" })
@@ -379,6 +407,13 @@ export default function CheckoutClient({
         payableTotal: adjustedTotal,
     })
     const effectivePaymentMethod = codDisabled ? "razorpay" : paymentMethod
+    useEffect(() => {
+        if (!mounted || pendingPaidOrder || effectivePaymentMethod !== "razorpay" || adjustedTotal <= 0) return
+        const timer = setTimeout(() => {
+            void ensureRazorpayScript()
+        }, 600)
+        return () => clearTimeout(timer)
+    }, [mounted, pendingPaidOrder, effectivePaymentMethod, adjustedTotal])
     const hasPaidItems = items.some(item => !item.is_gift && !item.is_bxgy_free)
     const hasStockProblems = items.some(item => !!cartStockIssue(item))
     const checkoutBlocked = !hasPaidItems || hasStockProblems || checkingOffers || !!offerError || reviewRequired
@@ -777,7 +812,8 @@ export default function CheckoutClient({
                 }
                 const { order_id, amount } = await orderRes.json()
 
-                if (!(window as any).Razorpay) {
+                const gatewayReady = Boolean((window as any).Razorpay) || (await ensureRazorpayScript())
+                if (!gatewayReady || !(window as any).Razorpay) {
                     setCheckoutNotice({ type: "error", text: "Payment gateway loading. Please try again." })
                     setLoading(false)
                     return
@@ -1030,21 +1066,31 @@ export default function CheckoutClient({
                     {savedAddresses.length > 1 && (
                         <div className="bg-white border-b border-gray-100 px-5 pb-3">
                             <div className="flex gap-2 overflow-x-auto no-scrollbar">
-                                {savedAddresses.slice(0, 4).map((addr) => (
-                                    <button
-                                        key={addr.id}
-                                        type="button"
-                                        disabled={loading}
-                                        onClick={() => handleSelectAddress(addr)}
-                                        className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
-                                            selectedAddress.id === addr.id
-                                                ? "border-[#fc2779] bg-pink-50 text-[#fc2779]"
-                                                : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
-                                        }`}
-                                    >
-                                        {addr.label || "Address"} · {addr.pincode}
-                                    </button>
-                                ))}
+                                {savedAddresses.slice(0, 4).map((addr) => {
+                                    const addrMethod = Array.isArray(addr.shipping_methods) ? addr.shipping_methods[0] : addr.shipping_methods
+                                    const rawFee = addrMethod && addrMethod.price != null ? Number(addrMethod.price) : null
+                                    const feeHint =
+                                        currentSubtotal >= FREE_SHIPPING_THRESHOLD || rawFee === 0
+                                            ? "Free"
+                                            : rawFee != null
+                                            ? `₹${Math.round(rawFee).toLocaleString("en-IN")}`
+                                            : null
+                                    return (
+                                        <button
+                                            key={addr.id}
+                                            type="button"
+                                            disabled={loading}
+                                            onClick={() => handleSelectAddress(addr)}
+                                            className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                                                selectedAddress.id === addr.id
+                                                    ? "border-[#fc2779] bg-pink-50 text-[#fc2779]"
+                                                    : "border-gray-200 bg-white text-gray-600 hover:border-gray-300"
+                                            }`}
+                                        >
+                                            {addr.label || "Address"} · {addr.pincode}{feeHint ? ` · ${feeHint}` : ""}
+                                        </button>
+                                    )
+                                })}
                             </div>
                         </div>
                     )}

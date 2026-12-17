@@ -470,3 +470,35 @@ it('applies SSR-joined address shipping_methods instantly without client zone qu
   expect(useCart.getState().deliveryTimeLabel).toBe('Next Day')
   expect(useCart.getState().shippingPincode).toBe('795004')
 })
+it('shows per-address shipping fee hints on saved-address chips and skips eager Razorpay script load on mount or COD', async () => {
+  document.querySelectorAll('script[src*="razorpay.com"]').forEach((s) => s.remove())
+  useCart.getState().clearCart()
+  useCart.getState().applyOfferQuote(quote([item('dior', 1200)]))
+  const ssrPrimary = {
+    ...address,
+    id: 'addr-fee-1',
+    label: 'Home',
+    pincode: '795001',
+    shipping_methods: { id: 'ship-fast', name: 'Local', price: 60, delivery_time_label: 'Same Day' },
+  }
+  const ssrSecondary = {
+    ...address,
+    id: 'addr-fee-2',
+    is_default: false,
+    label: 'Office',
+    pincode: '795004',
+    shipping_methods: { id: 'ship-zone-2', name: 'Courier', price: 110, delivery_time_label: 'Next Day' },
+  }
+
+  await act(async () => root.render(
+    <CheckoutClient profile={{ id: 'customer', email: 'test@example.invalid' }} initialAddresses={[ssrPrimary, ssrSecondary]} />
+  ))
+
+  expect(button('Home · 795001 · ₹60')).toBeTruthy()
+  expect(button('Office · 795004 · ₹110')).toBeTruthy()
+  expect(document.querySelector('script[src*="razorpay.com"]')).toBeNull()
+
+  await act(async () => button('Cash on Delivery').click())
+  await settle(700)
+  expect(document.querySelector('script[src*="razorpay.com"]')).toBeNull()
+})

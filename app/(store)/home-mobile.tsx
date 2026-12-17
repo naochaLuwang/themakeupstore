@@ -115,11 +115,16 @@ export function HomeMobile({ banner, categories, products, forever52Products, pa
   return (
     <div className="bg-white">
       {/* HERO — pulled up behind the sticky navbar */}
-      <div className="-mt-40 animate-fade-in-up">
-        <div className="relative w-full h-[540px]">
-          <div
-            className="absolute inset-0 bg-cover bg-center"
-            style={{ backgroundImage: `url('${heroImage}')` }}
+      <div className="-mt-40">
+        <div className="relative w-full h-[540px] overflow-hidden bg-slate-900">
+          <Image
+            src={heroImage}
+            alt={hero?.title || "THE MAKEUP STORE featured collection"}
+            fill
+            priority
+            fetchPriority="high"
+            sizes="100vw"
+            className="object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-b from-black/5 to-black/55" />
           <div className="absolute bottom-14 left-6 right-6">
