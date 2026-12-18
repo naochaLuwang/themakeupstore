@@ -1,11 +1,16 @@
 "use client"
 
-import { useState, useCallback } from "react"
+import { useState, useCallback, useMemo } from "react"
 import dynamic from "next/dynamic"
-import { ScanBarcode, Loader2, Search, AlertCircle } from "lucide-react"
+import { ScanBarcode, Loader2, Search, AlertCircle, ShoppingBag, Eye, Check } from "lucide-react"
+import { toast } from "sonner"
 import { rememberViewedProduct } from "@/lib/storefront-history"
 import { discoveryEvent } from "@/lib/storefront-events"
 import { rememberBrowseOrigin } from "@/lib/storefront-navigation"
+import { useCart } from "@/components/store/use-cart"
+import { useFlashSales } from "@/components/store/flash-sales-provider"
+import { variantFlashPricing } from "@/lib/flash-sale-helper"
+import { hapticLight } from "@/lib/haptics"
 import {
     Dialog,
     DialogContent,
@@ -27,16 +32,37 @@ const DynamicBarcodeScanner = dynamic(() => import("@/components/pos/barcode-sca
     ),
 })
 
+interface MatchedProduct {
+    id: string
+    name: string
+    brand: string | null
+    slug: string | null
+    thumbnail_url: string | null
+    has_variants: boolean
+    category_id?: string | null
+    category_ids?: string[]
+    discount_type?: string | null
+    discount_value?: number | null
+}
+
+interface MatchedVariant {
+    id: string
+    title: string | null
+    price: number | null
+    stock: number | null
+    hex_code: string | null
+    image_url: string | null
+    discount_type?: string | null
+    discount_value?: number | null
+}
+
 interface BarcodeApiResponse {
     found?: boolean
     code?: string
     url?: string
     error?: string
-    product?: {
-        id: string
-        name: string
-        thumbnail_url: string | null
-    }
+    product?: MatchedProduct
+    variant?: MatchedVariant
 }
 
 export function StorefrontBarcodeScan({
@@ -52,7 +78,18 @@ export function StorefrontBarcodeScan({
     onNavigate?: (url: string) => void
     onSearchFallback?: () => void
 }) {
+    const addItem = useCart((s) => s.addItem)
+    const openDrawer = useCart((s) => s.openDrawer)
+    const { sales, now, userTier } = useFlashSales()
+
     const [lookingUp, setLookingUp] = useState(false)
+    const [addedToBag, setAddedToBag] = useState(false)
+    const [matchedResult, setMatchedResult] = useState<{
+        code: string
+        url: string
+        product: MatchedProduct
+        variant: MatchedVariant
+    } | null>(null)
     const [statusModal, setStatusModal] = useState<{
         title: string
         description: string
@@ -76,6 +113,8 @@ export function StorefrontBarcodeScan({
             if (!code) return
 
             setLookingUp(true)
+            setAddedToBag(false)
+            setMatchedResult(null)
             setStatusModal(null)
 
             try {
@@ -91,17 +130,20 @@ export function StorefrontBarcodeScan({
                     return
                 }
 
-                if (data.found && data.url) {
-                    if (data.product?.id && data.product?.name) {
-                        rememberViewedProduct({
-                            id: data.product.id,
-                            name: data.product.name,
-                            thumbnail_url: data.product.thumbnail_url ?? null,
-                        })
-                    }
+                if (data.found && data.url && data.product && data.variant) {
+                    rememberViewedProduct({
+                        id: data.product.id,
+                        name: data.product.name,
+                        thumbnail_url: data.product.thumbnail_url ?? null,
+                    })
                     rememberBrowseOrigin(source)
                     discoveryEvent("search", { query: code, source: "barcode" })
-                    goToUrl(data.url)
+                    setMatchedResult({
+                        code: data.code || code,
+                        url: data.url,
+                        product: data.product,
+                        variant: data.variant,
+                    })
                     return
                 }
 
@@ -121,14 +163,87 @@ export function StorefrontBarcodeScan({
                 setLookingUp(false)
             }
         },
-        [goToUrl, source]
+        [source]
     )
+
+    const pricing = useMemo(() => {
+        if (!matchedResult) return null
+        const { product, variant } = matchedResult
+        return variantFlashPricing(
+            {
+                id: variant.id,
+                price: Number(variant.price ?? 0),
+                discount_type: variant.discount_type ?? null,
+                discount_value: variant.discount_value ?? null,
+            },
+            {
+                id: product.id,
+                brand: product.brand ?? null,
+                category_id: product.category_id ?? null,
+                categoryIds: product.category_ids || [],
+                discount_type: product.discount_type ?? null,
+                discount_value: product.discount_value ?? null,
+            },
+            sales,
+            now || Date.now(),
+            userTier
+        )
+    }, [matchedResult, sales, now, userTier])
+
+    const handleAddToBag = () => {
+        if (!matchedResult || !pricing) return
+        const { product, variant } = matchedResult
+        const stock = Number(variant.stock ?? 0)
+        if (stock <= 0) return
+
+        hapticLight()
+        const categoryIds = product.category_ids || (product.category_id ? [product.category_id] : [])
+        const result = addItem({
+            id: variant.id || product.id,
+            productId: product.id,
+            variantId: variant.id || product.id,
+            name: product.name,
+            price: pricing.salePrice,
+            regularPrice: pricing.regularPrice,
+            mrp: pricing.mrp,
+            originalPrice: pricing.mrp,
+            image: variant.image_url || product.thumbnail_url || "",
+            quantity: 1,
+            variantTitle: variant.title || "Standard",
+            categoryId: product.category_id || categoryIds[0] || "",
+            categoryIds,
+            brand: product.brand || "",
+            stock,
+        })
+
+        if (result?.capped) {
+            toast.info(`Only ${result.maxQty} in stock — quantity capped`)
+        } else {
+            toast.success("Added to bag")
+        }
+        setAddedToBag(true)
+    }
+
+    const handleViewProduct = () => {
+        if (!matchedResult) return
+        const targetUrl = matchedResult.url
+        setMatchedResult(null)
+        goToUrl(targetUrl)
+    }
+
+    const matchedStock = Number(matchedResult?.variant.stock ?? 0)
+    const isOutOfStock = matchedResult ? matchedStock <= 0 : false
+    const discountPct =
+        pricing && pricing.mrp > pricing.salePrice
+            ? Math.round(((pricing.mrp - pricing.salePrice) / pricing.mrp) * 100)
+            : 0
 
     return (
         <>
             <DynamicBarcodeScanner
                 facingMode="environment"
-                modalTitle="Scan Product Barcode"
+                theme="boutique"
+                modalTitle="Scan Product"
                 triggerTitle="Scan product barcode"
                 disabled={lookingUp}
                 triggerIcon={
@@ -145,6 +260,129 @@ export function StorefrontBarcodeScan({
                 onDetect={handleDetect}
             />
 
+            {/* Matched Product Quick Action Dialog */}
+            <Dialog
+                open={Boolean(matchedResult)}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setMatchedResult(null)
+                        setAddedToBag(false)
+                    }
+                }}
+            >
+                <DialogContent className="sm:max-w-md rounded-2xl p-5 sm:p-6">
+                    <DialogHeader className="text-left">
+                        <DialogTitle className="text-sm font-bold uppercase tracking-wider text-[#fc2779]">
+                            Barcode Matched
+                        </DialogTitle>
+                        <DialogDescription className="sr-only">
+                            View product details or add this item directly to your bag
+                        </DialogDescription>
+                    </DialogHeader>
+
+                    {matchedResult && pricing && (
+                        <div className="space-y-5">
+                            <div className="flex gap-4 items-start">
+                                {matchedResult.variant.image_url || matchedResult.product.thumbnail_url ? (
+                                    <img
+                                        src={matchedResult.variant.image_url || matchedResult.product.thumbnail_url || ""}
+                                        alt={matchedResult.product.name}
+                                        className="w-20 h-20 rounded-2xl object-cover border border-slate-100 bg-slate-50 shrink-0"
+                                    />
+                                ) : (
+                                    <div className="w-20 h-20 rounded-2xl border border-slate-100 bg-slate-100 shrink-0" />
+                                )}
+
+                                <div className="min-w-0 flex-1 space-y-1">
+                                    {matchedResult.product.brand && (
+                                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                                            {matchedResult.product.brand}
+                                        </p>
+                                    )}
+                                    <h3 className="text-base font-bold text-slate-900 leading-snug">
+                                        {matchedResult.product.name}
+                                    </h3>
+
+                                    {(matchedResult.product.has_variants ||
+                                        (matchedResult.variant.title &&
+                                            matchedResult.variant.title !== "Standard")) && (
+                                        <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-700">
+                                            {matchedResult.variant.hex_code && (
+                                                <span
+                                                    className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
+                                                    style={{ backgroundColor: matchedResult.variant.hex_code }}
+                                                />
+                                            )}
+                                            <span>{matchedResult.variant.title}</span>
+                                        </div>
+                                    )}
+
+                                    <div className="flex items-baseline gap-2 pt-1 flex-wrap">
+                                        <span className="text-lg font-black text-slate-900">
+                                            ₹{Math.round(pricing.salePrice).toLocaleString()}
+                                        </span>
+                                        {pricing.mrp > pricing.salePrice && (
+                                            <>
+                                                <span className="text-xs text-slate-400 line-through">
+                                                    ₹{Math.round(pricing.mrp).toLocaleString()}
+                                                </span>
+                                                {discountPct > 0 && (
+                                                    <span className="text-[11px] font-bold text-[#fc2779]">
+                                                        {discountPct}% OFF
+                                                    </span>
+                                                )}
+                                            </>
+                                        )}
+                                        {isOutOfStock && (
+                                            <span className="text-xs font-semibold text-rose-600">
+                                                Out of stock
+                                            </span>
+                                        )}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-2.5">
+                                <button
+                                    type="button"
+                                    onClick={handleViewProduct}
+                                    className="h-11 px-4 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900 hover:bg-slate-50 inline-flex items-center justify-center gap-2 transition-colors"
+                                >
+                                    <Eye className="w-4 h-4" />
+                                    View Product
+                                </button>
+
+                                {addedToBag ? (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            setMatchedResult(null)
+                                            setAddedToBag(false)
+                                            openDrawer()
+                                        }}
+                                        className="h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                                    >
+                                        <Check className="w-4 h-4" />
+                                        View Bag
+                                    </button>
+                                ) : (
+                                    <button
+                                        type="button"
+                                        onClick={handleAddToBag}
+                                        disabled={isOutOfStock}
+                                        className="h-11 px-4 rounded-xl bg-[#fc2779] hover:bg-pink-600 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                    >
+                                        <ShoppingBag className="w-4 h-4" />
+                                        {isOutOfStock ? "Out of Stock" : "Add to Bag"}
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+                    )}
+                </DialogContent>
+            </Dialog>
+
+            {/* Error / Unmapped Fallback Dialog */}
             <Dialog open={Boolean(statusModal)} onOpenChange={(open) => !open && setStatusModal(null)}>
                 <DialogContent className="sm:max-w-sm rounded-2xl">
                     <DialogHeader>

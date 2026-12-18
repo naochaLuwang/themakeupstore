@@ -64,6 +64,8 @@ describe("GET /api/products/barcode", () => {
                 hex_code: "#f1cfb8",
                 image_url: null,
                 is_default: false,
+                discount_type: "amount",
+                discount_value: 50,
                 products: {
                     id: "prod-1",
                     name: "Fit Me Matte Foundation",
@@ -72,6 +74,11 @@ describe("GET /api/products/barcode", () => {
                     thumbnail_url: "https://cdn.test/fitme.jpg",
                     status: "active",
                     has_variants: true,
+                    category_id: "cat-1",
+                    base_price: null,
+                    discount_type: "none",
+                    discount_value: 0,
+                    product_categories: [{ category_id: "cat-1" }, { category_id: "cat-2" }],
                 },
             },
             error: null,
@@ -85,6 +92,8 @@ describe("GET /api/products/barcode", () => {
         expect(json.found).toBe(true)
         expect(json.url).toBe("/products/prod-1?variant=var-1")
         expect(json.product.name).toBe("Fit Me Matte Foundation")
+        expect(json.product.category_ids).toEqual(["cat-1", "cat-2"])
+        expect(json.variant.discount_value).toBe(50)
     })
 
     it("returns found: false cleanly when barcode is not mapped", async () => {

@@ -20,6 +20,11 @@ interface JoinedProductRow {
     thumbnail_url: string | null
     status: string
     has_variants: boolean | null
+    category_id: string | null
+    base_price: number | null
+    discount_type: string | null
+    discount_value: number | null
+    product_categories?: { category_id: string }[] | null
 }
 
 export async function GET(request: Request) {
@@ -66,7 +71,7 @@ export async function GET(request: Request) {
         const { data, error } = await db
             .from("product_variants")
             .select(
-                "id, product_id, title, price, stock, hex_code, image_url, is_default, products!inner(id, name, brand, slug, thumbnail_url, status, has_variants)"
+                "id, product_id, title, price, stock, hex_code, image_url, is_default, discount_type, discount_value, products!inner(id, name, brand, slug, thumbnail_url, status, has_variants, category_id, base_price, discount_type, discount_value, product_categories(category_id))"
             )
             .eq("barcode", normalized)
             .eq("products.status", "active")
@@ -99,6 +104,14 @@ export async function GET(request: Request) {
         const url = product.has_variants
             ? `/products/${product.id}?variant=${encodeURIComponent(data.id)}`
             : `/products/${product.id}`
+        const categoryIds = Array.from(
+            new Set(
+                [
+                    product.category_id,
+                    ...(product.product_categories || []).map((c) => c.category_id),
+                ].filter((id): id is string => Boolean(id))
+            )
+        )
 
         return NextResponse.json(
             {
@@ -112,6 +125,10 @@ export async function GET(request: Request) {
                     slug: product.slug,
                     thumbnail_url: data.image_url || product.thumbnail_url,
                     has_variants: Boolean(product.has_variants),
+                    category_id: product.category_id,
+                    category_ids: categoryIds,
+                    discount_type: product.discount_type,
+                    discount_value: product.discount_value,
                 },
                 variant: {
                     id: data.id,
@@ -120,6 +137,8 @@ export async function GET(request: Request) {
                     stock: data.stock,
                     hex_code: data.hex_code,
                     image_url: data.image_url,
+                    discount_type: data.discount_type,
+                    discount_value: data.discount_value,
                 },
             },
             {

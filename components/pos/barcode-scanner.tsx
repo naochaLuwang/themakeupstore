@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react"
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode"
-import { X, Scan, Camera, Loader2, RefreshCw, CheckCircle2, Flashlight, SkipForward, ImageUp } from "lucide-react"
+import { X, Scan, ScanBarcode, Camera, Loader2, RefreshCw, CheckCircle2, Flashlight, SkipForward, ImageUp } from "lucide-react"
 
 export function extractCameraErrorMessage(err: unknown): string {
     if (typeof err === "string") return err
@@ -39,6 +39,7 @@ interface ContinuousTargetInfo {
 interface BarcodeScannerProps {
     onDetect: (value: string) => void
     facingMode?: "user" | "environment"
+    theme?: "default" | "boutique"
     triggerClassName?: string
     triggerIcon?: ReactNode
     triggerLabel?: string
@@ -161,6 +162,7 @@ function analyzeVideoFrame(video: HTMLVideoElement): Guidance {
 export default function BarcodeScanner({
     onDetect,
     facingMode = "user",
+    theme = "default",
     triggerClassName,
     triggerIcon,
     triggerLabel,
@@ -407,14 +409,16 @@ export default function BarcodeScanner({
             }
 
             setInitializing(false)
-            startAnalysis()
+            if (theme !== "boutique") {
+                startAnalysis()
+            }
         } catch (err: unknown) {
             console.error("Barcode scanner error:", err)
             setError(formatCameraError(err))
             setInitializing(false)
             startCalledRef.current = false
         }
-    }, [activeFacingMode, stopScanner, flashDetected, startAnalysis])
+    }, [activeFacingMode, stopScanner, flashDetected, startAnalysis, theme])
 
     const handlePhotoScan = async (file: File | undefined) => {
         if (!file) return
@@ -567,7 +571,161 @@ export default function BarcodeScanner({
                         @keyframes confidenceBar {
                             0% { width: 0%; }
                         }
+                        .boutique-scanner-host,
+                        .boutique-scanner-host > div {
+                            width: 100% !important;
+                            height: 100% !important;
+                        }
+                        .boutique-scanner-host video {
+                            width: 100% !important;
+                            height: 100% !important;
+                            object-fit: cover !important;
+                        }
+                        .boutique-scanner-host #qr-shaded-region {
+                            display: none !important;
+                        }
                     `}</style>
+
+                    {theme === "boutique" ? (
+                        <div className="relative flex-1 overflow-hidden bg-black">
+                            <div
+                                ref={containerRef}
+                                className="boutique-scanner-host absolute inset-0 h-full w-full bg-black"
+                            />
+
+                            {/* Top floating frosted header */}
+                            <div className="absolute top-0 inset-x-0 z-30 flex items-center justify-between px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-6 bg-gradient-to-b from-black/65 via-black/25 to-transparent">
+                                <div className="inline-flex items-center gap-2 rounded-full bg-black/45 backdrop-blur-md border border-white/15 px-3.5 py-2 text-white shadow-lg">
+                                    <ScanBarcode className="w-4 h-4 text-[#fc2779] shrink-0" />
+                                    <span className="text-xs font-semibold tracking-wide">{modalTitle}</span>
+                                </div>
+
+                                <div className="flex items-center gap-2">
+                                    {torchSupported && (
+                                        <button
+                                            type="button"
+                                            onClick={handleToggleTorch}
+                                            className={`w-10 h-10 rounded-full backdrop-blur-md border flex items-center justify-center transition-all shadow-lg ${
+                                                torchOn
+                                                    ? "bg-[#fc2779] border-[#fc2779] text-white"
+                                                    : "bg-black/45 border-white/15 text-white hover:bg-black/65"
+                                            }`}
+                                            aria-label="Toggle flashlight"
+                                            title="Toggle flashlight"
+                                        >
+                                            <Flashlight className="w-4 h-4" />
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={handleFlipCamera}
+                                        className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white hover:bg-black/65 flex items-center justify-center transition-all shadow-lg"
+                                        aria-label="Switch camera"
+                                        title="Switch camera"
+                                    >
+                                        <RefreshCw className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={handleClose}
+                                        className="w-10 h-10 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white hover:bg-black/65 flex items-center justify-center transition-all shadow-lg"
+                                        aria-label="Close scanner"
+                                    >
+                                        <X className="w-4 h-4" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Center rounded boutique reticle */}
+                            {!initializing && !error && (
+                                <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center px-6">
+                                    <div
+                                        className="relative w-full max-w-[300px] h-[185px] rounded-3xl overflow-visible"
+                                        style={{ boxShadow: "0 0 0 9999px rgba(9, 9, 11, 0.56)" }}
+                                    >
+                                        {/* Crisp white/emerald corners */}
+                                        <div className={`absolute -top-0.5 -left-0.5 w-8 h-8 border-t-[3px] border-l-[3px] rounded-tl-3xl transition-colors ${detected ? "border-emerald-400" : "border-white/95"}`} />
+                                        <div className={`absolute -top-0.5 -right-0.5 w-8 h-8 border-t-[3px] border-r-[3px] rounded-tr-3xl transition-colors ${detected ? "border-emerald-400" : "border-white/95"}`} />
+                                        <div className={`absolute -bottom-0.5 -left-0.5 w-8 h-8 border-b-[3px] border-l-[3px] rounded-bl-3xl transition-colors ${detected ? "border-emerald-400" : "border-white/95"}`} />
+                                        <div className={`absolute -bottom-0.5 -right-0.5 w-8 h-8 border-b-[3px] border-r-[3px] rounded-br-3xl transition-colors ${detected ? "border-emerald-400" : "border-white/95"}`} />
+
+                                        {/* Soft #fc2779 pink shimmer scan line */}
+                                        {!detected && (
+                                            <div
+                                                className="absolute left-4 right-4 h-[2px] rounded-full"
+                                                style={{
+                                                    animation: "scanLine 2.1s ease-in-out infinite",
+                                                    background: "linear-gradient(90deg, transparent, #fc2779, #ff7eb3, #fc2779, transparent)",
+                                                    boxShadow: "0 0 14px rgba(252,39,121,0.85)",
+                                                }}
+                                            />
+                                        )}
+
+                                        {detected && (
+                                            <div className="absolute inset-0 rounded-3xl bg-emerald-500/15 border-2 border-emerald-400 flex items-center justify-center">
+                                                <div className="rounded-full bg-emerald-500/25 p-3 backdrop-blur-sm">
+                                                    <CheckCircle2 className="w-10 h-10 text-emerald-300" />
+                                                </div>
+                                            </div>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+
+                            {initializing && (
+                                <div className="absolute inset-0 z-20 bg-zinc-950/90 flex flex-col items-center justify-center text-white/75 gap-3">
+                                    <Loader2 className="w-8 h-8 animate-spin text-[#fc2779]" />
+                                    <p className="text-sm font-medium">Opening camera...</p>
+                                </div>
+                            )}
+
+                            {error && (
+                                <div className="absolute inset-0 z-20 bg-zinc-950/95 flex flex-col items-center justify-center text-white/80 gap-3 p-6 text-center">
+                                    <div className="w-14 h-14 rounded-full bg-white/10 flex items-center justify-center mb-1">
+                                        <Camera className="w-7 h-7 text-[#fc2779]" />
+                                    </div>
+                                    <p className="text-base font-semibold text-white">Camera Unavailable</p>
+                                    <p className="text-xs text-white/70 max-w-xs leading-relaxed">{error}</p>
+                                    <div className="flex flex-wrap items-center justify-center gap-2.5 mt-2">
+                                        <button
+                                            type="button"
+                                            onClick={handleRetry}
+                                            className="h-10 px-5 rounded-full bg-white/10 border border-white/15 text-xs font-semibold text-white hover:bg-white/20 flex items-center gap-2"
+                                        >
+                                            <RefreshCw className="w-3.5 h-3.5" />
+                                            Try Again
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => photoInputRef.current?.click()}
+                                            className="h-10 px-5 rounded-full bg-[#fc2779] text-xs font-semibold text-white hover:bg-pink-500 flex items-center gap-2"
+                                        >
+                                            <ImageUp className="w-3.5 h-3.5" />
+                                            Scan Photo
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Bottom floating frosted pill bar */}
+                            <div className="absolute bottom-0 inset-x-0 z-30 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8 bg-gradient-to-t from-black/75 via-black/30 to-transparent flex items-center justify-center">
+                                <div className="inline-flex items-center gap-3 rounded-full bg-black/55 backdrop-blur-md border border-white/15 pl-4 pr-2 py-1.5 shadow-xl">
+                                    <span className="text-xs font-medium text-white/90">
+                                        Point at product barcode
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => photoInputRef.current?.click()}
+                                        className="h-8 px-3.5 rounded-full bg-[#fc2779] hover:bg-pink-500 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors shrink-0"
+                                    >
+                                        <ImageUp className="w-3.5 h-3.5" />
+                                        <span>Photo</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    ) : (
+                        <>
 
                     <div className="h-14 sm:h-16 bg-black/90 flex items-center justify-between px-4 sm:px-6 shrink-0 border-b border-white/10">
                         <div className="flex items-center gap-2.5 text-white min-w-0">
@@ -877,6 +1035,8 @@ export default function BarcodeScanner({
                             <span>Photo</span>
                         </button>
                     </div>
+                        </>
+                    )}
                 </div>
             )}
         </>
