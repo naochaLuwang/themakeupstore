@@ -68,19 +68,20 @@ afterEach(async () => {
 })
 
 const productId = "10000000-0000-4000-8000-000000000001"
-const matchedResponse = (stock = 5) => ({
+const matchedResponse = (stock = 5, hexCode: string | null = "#c94a5a") => ({
     found: true,
     code: "8901030891111",
     url: `/products/${productId}?variant=var-1`,
     product: {
         id: productId,
-        name: "Fit Me Matte Foundation",
-        brand: "Maybelline",
-        slug: "fit-me-matte-foundation",
-        thumbnail_url: "https://cdn.test/fitme.jpg",
+        name: "Color Riche Matte Lipstick",
+        brand: "L'Oreal",
+        slug: "color-riche-matte-lipstick",
+        thumbnail_url: "https://cdn.test/lip.jpg",
         has_variants: true,
         category_id: "cat-1",
         category_ids: ["cat-1"],
+        category_tokens: ["LIPSTICK", "lipstick"],
         discount_type: "none",
         discount_value: 0,
     },
@@ -89,7 +90,7 @@ const matchedResponse = (stock = 5) => ({
         title: "115 Ivory",
         price: 549,
         stock,
-        hex_code: "#f1cfb8",
+        hex_code: hexCode,
         image_url: null,
         discount_type: "amount",
         discount_value: 50,
@@ -118,10 +119,11 @@ describe("StorefrontBarcodeScan", () => {
 
         expect(mocks.fetch).toHaveBeenCalledWith("/api/products/barcode?code=8901030891111")
         expect(mocks.navigate).not.toHaveBeenCalled()
-        expect(localStorage.getItem("tms:viewed:v1")).toContain("Fit Me Matte Foundation")
+        expect(localStorage.getItem("tms:viewed:v1")).toContain("Color Riche Matte Lipstick")
 
         expect(document.body).toHaveTextContent("Barcode Matched")
-        expect(document.body).toHaveTextContent("Fit Me Matte Foundation")
+        expect(document.body).toHaveTextContent("Color Riche Matte Lipstick")
+        expect(document.body).toHaveTextContent("Try On Shade Live")
         expect(document.body).toHaveTextContent("115 Ivory")
         expect(document.body).toHaveTextContent("₹499")
 

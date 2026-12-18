@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useMemo } from "react"
 import dynamic from "next/dynamic"
-import { ScanBarcode, Loader2, Search, AlertCircle, ShoppingBag, Eye, Check } from "lucide-react"
+import { ScanBarcode, Loader2, Search, AlertCircle, ShoppingBag, Eye, Check, ScanFace } from "lucide-react"
 import { toast } from "sonner"
 import { rememberViewedProduct } from "@/lib/storefront-history"
 import { discoveryEvent } from "@/lib/storefront-events"
@@ -10,6 +10,7 @@ import { rememberBrowseOrigin } from "@/lib/storefront-navigation"
 import { useCart } from "@/components/store/use-cart"
 import { useFlashSales } from "@/components/store/flash-sales-provider"
 import { variantFlashPricing } from "@/lib/flash-sale-helper"
+import { detectTryOnProfile, isValidTryOnHex } from "@/lib/virtual-try-on"
 import { hapticLight } from "@/lib/haptics"
 import {
     Dialog,
@@ -32,6 +33,11 @@ const DynamicBarcodeScanner = dynamic(() => import("@/components/pos/barcode-sca
     ),
 })
 
+const DynamicVirtualTryOnModal = dynamic(
+    () => import("@/components/store/virtual-try-on-modal").then((m) => ({ default: m.VirtualTryOnModal })),
+    { ssr: false }
+)
+
 interface MatchedProduct {
     id: string
     name: string
@@ -41,6 +47,7 @@ interface MatchedProduct {
     has_variants: boolean
     category_id?: string | null
     category_ids?: string[]
+    category_tokens?: string[]
     discount_type?: string | null
     discount_value?: number | null
 }
@@ -84,6 +91,7 @@ export function StorefrontBarcodeScan({
 
     const [lookingUp, setLookingUp] = useState(false)
     const [addedToBag, setAddedToBag] = useState(false)
+    const [tryOnOpen, setTryOnOpen] = useState(false)
     const [matchedResult, setMatchedResult] = useState<{
         code: string
         url: string
@@ -237,6 +245,13 @@ export function StorefrontBarcodeScan({
         pricing && pricing.mrp > pricing.salePrice
             ? Math.round(((pricing.mrp - pricing.salePrice) / pricing.mrp) * 100)
             : 0
+    const tryOnProfile = useMemo(() => {
+        if (!matchedResult || !isValidTryOnHex(matchedResult.variant.hex_code)) return null
+        return detectTryOnProfile(
+            matchedResult.product.name,
+            matchedResult.product.category_tokens || []
+        )
+    }, [matchedResult])
 
     return (
         <>
@@ -342,45 +357,74 @@ export function StorefrontBarcodeScan({
                                 </div>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2.5">
-                                <button
-                                    type="button"
-                                    onClick={handleViewProduct}
-                                    className="h-11 px-4 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900 hover:bg-slate-50 inline-flex items-center justify-center gap-2 transition-colors"
-                                >
-                                    <Eye className="w-4 h-4" />
-                                    View Product
-                                </button>
-
-                                {addedToBag ? (
+                            <div className="space-y-2.5">
+                                {tryOnProfile && (
                                     <button
                                         type="button"
-                                        onClick={() => {
-                                            setMatchedResult(null)
-                                            setAddedToBag(false)
-                                            openDrawer()
-                                        }}
-                                        className="h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                                        onClick={() => setTryOnOpen(true)}
+                                        className="w-full h-10 px-4 rounded-xl bg-pink-50 border border-pink-200 text-xs font-bold text-[#fc2779] hover:bg-pink-100 inline-flex items-center justify-center gap-2 transition-colors"
                                     >
-                                        <Check className="w-4 h-4" />
-                                        View Bag
-                                    </button>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        onClick={handleAddToBag}
-                                        disabled={isOutOfStock}
-                                        className="h-11 px-4 rounded-xl bg-[#fc2779] hover:bg-pink-600 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:pointer-events-none"
-                                    >
-                                        <ShoppingBag className="w-4 h-4" />
-                                        {isOutOfStock ? "Out of Stock" : "Add to Bag"}
+                                        <ScanFace className="w-4 h-4" />
+                                        Try On Shade Live
                                     </button>
                                 )}
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <button
+                                        type="button"
+                                        onClick={handleViewProduct}
+                                        className="h-11 px-4 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-900 hover:bg-slate-50 inline-flex items-center justify-center gap-2 transition-colors"
+                                    >
+                                        <Eye className="w-4 h-4" />
+                                        View Product
+                                    </button>
+
+                                    {addedToBag ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setMatchedResult(null)
+                                                setAddedToBag(false)
+                                                openDrawer()
+                                            }}
+                                            className="h-11 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                                        >
+                                            <Check className="w-4 h-4" />
+                                            View Bag
+                                        </button>
+                                    ) : (
+                                        <button
+                                            type="button"
+                                            onClick={handleAddToBag}
+                                            disabled={isOutOfStock}
+                                            className="h-11 px-4 rounded-xl bg-[#fc2779] hover:bg-pink-600 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-40 disabled:pointer-events-none"
+                                        >
+                                            <ShoppingBag className="w-4 h-4" />
+                                            {isOutOfStock ? "Out of Stock" : "Add to Bag"}
+                                        </button>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     )}
                 </DialogContent>
             </Dialog>
+
+            {tryOnOpen && tryOnProfile && matchedResult && pricing && (
+                <DynamicVirtualTryOnModal
+                    open={tryOnOpen}
+                    onClose={() => setTryOnOpen(false)}
+                    productName={matchedResult.product.name}
+                    brand={matchedResult.product.brand}
+                    profile={tryOnProfile}
+                    variants={[matchedResult.variant]}
+                    selectedVariantId={matchedResult.variant.id}
+                    getVariantPrice={() => ({ salePrice: pricing.salePrice, mrp: pricing.mrp })}
+                    onQuickAddVariant={() => {
+                        handleAddToBag()
+                        setTryOnOpen(false)
+                    }}
+                />
+            )}
 
             {/* Error / Unmapped Fallback Dialog */}
             <Dialog open={Boolean(statusModal)} onOpenChange={(open) => !open && setStatusModal(null)}>

@@ -2,6 +2,7 @@
 
 import { ProductNavigation } from "@/components/store/product-navigation"
 import { Suspense, use, useState, useEffect, useMemo, useRef, useCallback } from "react"
+import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import Image from "next/image"
@@ -12,7 +13,7 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2, Lock, Ticket, Sparkles
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2, Lock, Ticket, Sparkles, ScanFace
 } from "lucide-react"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { toast } from "sonner"
@@ -62,6 +63,12 @@ import type { LoyaltyTier } from "@/lib/loyalty-tiers"
 import { ProductDealBox, ProductGalleryRibbon } from "@/components/store/product-deal-box"
 import { ProductQASection } from "@/components/store/product-qa"
 import { ShadeCompareModal } from "@/components/store/shade-compare-modal"
+import { detectTryOnProfile, isValidTryOnHex } from "@/lib/virtual-try-on"
+
+const DynamicVirtualTryOnModal = dynamic(
+    () => import("@/components/store/virtual-try-on-modal").then((m) => ({ default: m.VirtualTryOnModal })),
+    { ssr: false }
+)
 import { isAiChatEnabled, openBeautyAdvisor } from "@/components/store/beauty-advisor-widget"
 import { PdpPincodeChecker } from "@/components/store/pdp-pincode-checker"
 import { buildPincodeQuote } from "@/lib/pincode-delivery"
@@ -423,6 +430,21 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     ], [initialProduct.category_id, initialProduct.product_categories])
     const { activePromo } = useProductPromo(initialProduct.id, initialProduct.category_id, initialProduct.brand, productCategoryIds)
     const resolvedBXGY = activeBXGY || (activePromo?.type === 'bogo' ? { name: activePromo.ruleName, buy_quantity: 2, pricing_mode: activePromo.pricingMode } : null)
+
+    const tryOnCategoryTokens = useMemo(() => {
+        const catMap = new Map(allCategories.map((c: any) => [c.id, [c.name, c.slug]]))
+        return productCategoryIds.flatMap((cid: string) => catMap.get(cid) || [])
+    }, [allCategories, productCategoryIds])
+
+    const tryOnProfile = useMemo(
+        () => detectTryOnProfile(initialProduct.name || "", tryOnCategoryTokens),
+        [initialProduct.name, tryOnCategoryTokens]
+    )
+
+    const hasTryOnSwatches = useMemo(
+        () => (initialProduct?.product_variants || []).some((v: any) => isValidTryOnHex(v.hex_code)),
+        [initialProduct?.product_variants]
+    )
     const resolvedGift = activeGift || (activePromo?.type === 'gift' ? {
         name: activePromo.ruleName,
         min_cart_amount: activePromo.minCartAmount,
@@ -502,6 +524,7 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
     const [variantModalVisible, setVariantModalVisible] = useState(false)
     const [couponSheetVisible, setCouponSheetVisible] = useState(false)
     const [compareShadesOpen, setCompareShadesOpen] = useState(false)
+    const [tryOnOpen, setTryOnOpen] = useState(false)
     const [addedPopup, setAddedPopup] = useState<{
         name: string
         variantTitle?: string | null
@@ -1384,37 +1407,78 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 </button>
                             </div>
                         </div>
-                        <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                        <div className="flex items-start gap-3 overflow-x-auto no-scrollbar pb-1">
                             {displayedVariants.map((v: any) => {
                                 const isSelected = selectedVariant === v.id
                                 const isOOS = v.stock != null && Number(v.stock) <= 0
+                                const supportsTryOn = Boolean(tryOnProfile) && isValidTryOnHex(v.hex_code)
+                                const canTryOnShade = isSelected && supportsTryOn
                                 return (
-                                    <button
-                                        key={v.id}
-                                        onClick={() => selectVariant(v)}
-                                        className="flex flex-col items-center gap-1 shrink-0"
-                                    >
-                                        <div className="relative">
-                                            <div
-                                                className={`w-11 h-11 rounded border-2 overflow-hidden ${isSelected ? "border-[#fc2779]" : "border-transparent"}`}
+                                    <div key={v.id} className="flex flex-col items-center gap-1 shrink-0">
+                                        <div
+                                            className={`flex items-center rounded-lg border-2 overflow-hidden transition-[border-color,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                                isSelected
+                                                    ? canTryOnShade
+                                                        ? "border-[#fc2779] bg-pink-50/70 shadow-xs"
+                                                        : "border-[#fc2779]"
+                                                    : "border-transparent"
+                                            }`}
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={() => selectVariant(v)}
+                                                aria-label={`Select shade ${v.title || ""}`}
+                                                aria-pressed={isSelected}
+                                                className="relative w-11 h-11 shrink-0 overflow-hidden"
                                             >
                                                 <div
-                                                    className="w-full h-full rounded-sm"
+                                                    className="w-full h-full"
                                                     style={{ backgroundColor: v.hex_code || "#f1f1f1" }}
                                                 />
-                                            </div>
-                                            {isOOS && (
-                                                <div className="absolute inset-0 bg-black/55 flex items-center justify-center rounded">
-                                                    <span className="text-[7px] font-black text-white uppercase tracking-wider">OOS</span>
+                                                {isOOS && (
+                                                    <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                                                        <span className="text-[7px] font-black text-white uppercase tracking-wider">OOS</span>
+                                                    </div>
+                                                )}
+                                            </button>
+                                            {supportsTryOn && (
+                                                <div
+                                                    aria-hidden={!canTryOnShade}
+                                                    className={`overflow-hidden transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                                        canTryOnShade
+                                                            ? "max-w-[92px] opacity-100"
+                                                            : "max-w-0 opacity-0 pointer-events-none"
+                                                    }`}
+                                                >
+                                                    <button
+                                                        type="button"
+                                                        tabIndex={canTryOnShade ? 0 : -1}
+                                                        onClick={() => setTryOnOpen(true)}
+                                                        aria-label={`Try on ${v.title || "shade"}`}
+                                                        className={`h-11 px-2.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-[#fc2779] hover:bg-pink-100/70 whitespace-nowrap transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                                            canTryOnShade ? "translate-x-0" : "-translate-x-2"
+                                                        }`}
+                                                    >
+                                                        <ScanFace className="w-3.5 h-3.5 shrink-0" strokeWidth={1.75} />
+                                                        <span>Try On</span>
+                                                    </button>
                                                 </div>
                                             )}
                                         </div>
                                         {v.title && (
-                                            <span className={`text-[9px] font-medium text-center max-w-[60px] truncate ${isSelected ? "text-[#fc2779]" : "text-gray-500"}`}>
+                                            <span
+                                                className={`text-[9px] font-medium text-center truncate transition-all duration-300 ${
+                                                    canTryOnShade
+                                                        ? "max-w-[116px] text-[#fc2779]"
+                                                        : isSelected
+                                                        ? "max-w-[60px] text-[#fc2779]"
+                                                        : "max-w-[60px] text-gray-500"
+                                                }`}
+                                            >
                                                 {v.title}
                                             </span>
                                         )}
-                                    </button>
+                                    </div>
                                 )
                             })}
                         </div>
@@ -1946,37 +2010,78 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                             </button>
                                         </div>
                                     </div>
-                                    <div className="flex flex-wrap gap-3">
+                                    <div className="flex flex-wrap items-start gap-3">
                                         {displayedVariants.map((v: any) => {
                                             const isSelected = selectedVariant === v.id
                                             const isOOS = v.stock != null && Number(v.stock) <= 0
+                                            const supportsTryOn = Boolean(tryOnProfile) && isValidTryOnHex(v.hex_code)
+                                            const canTryOnShade = isSelected && supportsTryOn
                                             return (
-                                                <button
-                                                    key={v.id}
-                                                    onClick={() => selectVariant(v)}
-                                                    className="flex flex-col items-center gap-1 shrink-0"
-                                                >
-                                                    <div className="relative">
-                                                        <div
-                                                            className={`w-12 h-12 rounded border-2 overflow-hidden ${isSelected ? "border-[#fc2779]" : "border-transparent"}`}
+                                                <div key={v.id} className="flex flex-col items-center gap-1 shrink-0">
+                                                    <div
+                                                        className={`flex items-center rounded-lg border-2 overflow-hidden transition-[border-color,background-color,box-shadow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                                            isSelected
+                                                                ? canTryOnShade
+                                                                    ? "border-[#fc2779] bg-pink-50/70 shadow-xs"
+                                                                    : "border-[#fc2779]"
+                                                                : "border-transparent"
+                                                        }`}
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => selectVariant(v)}
+                                                            aria-label={`Select shade ${v.title || ""}`}
+                                                            aria-pressed={isSelected}
+                                                            className="relative w-12 h-12 shrink-0 overflow-hidden cursor-pointer"
                                                         >
                                                             <div
-                                                                className="w-full h-full rounded-sm"
+                                                                className="w-full h-full"
                                                                 style={{ backgroundColor: v.hex_code || "#f1f1f1" }}
                                                             />
-                                                        </div>
-                                                        {isOOS && (
-                                                            <div className="absolute inset-0 bg-black/55 flex items-center justify-center rounded">
-                                                                <span className="text-[7px] font-black text-white uppercase tracking-wider">OOS</span>
+                                                            {isOOS && (
+                                                                <div className="absolute inset-0 bg-black/55 flex items-center justify-center">
+                                                                    <span className="text-[7px] font-black text-white uppercase tracking-wider">OOS</span>
+                                                                </div>
+                                                            )}
+                                                        </button>
+                                                        {supportsTryOn && (
+                                                            <div
+                                                                aria-hidden={!canTryOnShade}
+                                                                className={`overflow-hidden transition-[max-width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                                                    canTryOnShade
+                                                                        ? "max-w-[100px] opacity-100"
+                                                                        : "max-w-0 opacity-0 pointer-events-none"
+                                                                }`}
+                                                            >
+                                                                <button
+                                                                    type="button"
+                                                                    tabIndex={canTryOnShade ? 0 : -1}
+                                                                    onClick={() => setTryOnOpen(true)}
+                                                                    aria-label={`Try on ${v.title || "shade"}`}
+                                                                    className={`h-12 px-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#fc2779] hover:bg-pink-100/70 whitespace-nowrap cursor-pointer transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                                                                        canTryOnShade ? "translate-x-0" : "-translate-x-2"
+                                                                    }`}
+                                                                >
+                                                                    <ScanFace className="w-4 h-4 shrink-0" strokeWidth={1.75} />
+                                                                    <span>Try On</span>
+                                                                </button>
                                                             </div>
                                                         )}
                                                     </div>
                                                     {v.title && (
-                                                        <span className={`text-[10px] font-medium text-center max-w-[60px] truncate ${isSelected ? "text-[#fc2779]" : "text-gray-500"}`}>
+                                                        <span
+                                                            className={`text-[10px] font-medium text-center truncate transition-all duration-300 ${
+                                                                canTryOnShade
+                                                                    ? "max-w-[124px] text-[#fc2779]"
+                                                                    : isSelected
+                                                                    ? "max-w-[60px] text-[#fc2779]"
+                                                                    : "max-w-[60px] text-gray-500"
+                                                            }`}
+                                                        >
                                                             {v.title}
                                                         </span>
                                                     )}
-                                                </button>
+                                                </div>
                                             )
                                         })}
                                     </div>
@@ -2469,6 +2574,61 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     selectedVariantId={selectedVariant}
                     skinTone={initialBeautyProfile?.skinTone ?? null}
                     orderedVariantIds={orderedVariantIds}
+                    getVariantPrice={getVariantPrice}
+                    onSelectVariant={(variantId) => {
+                        const v = (product?.product_variants || []).find((row: any) => row.id === variantId)
+                        if (!v) return
+                        const vp = getVariantPrice(v)
+                        const variantImages = (v.variant_images || [])
+                            .sort((a: any, b: any) => (a.position || 0) - (b.position || 0))
+                            .map((vi: any) => vi.url)
+                            .filter(Boolean)
+                        setSelectedVariant(v.id)
+                        setSelectedVariantData({
+                            id: v.id, title: v.title, price: v.price,
+                            calculated_price: vp.salePrice, image_url: v.image_url || null,
+                            stock: v.stock, hex_code: v.hex_code,
+                            images: variantImages.length > 0 ? variantImages : (v.image_url ? [v.image_url] : []),
+                        })
+                    }}
+                    onQuickAddVariant={(v) => {
+                        const vp = getVariantPrice(v)
+                        addItem({
+                            id: v.id,
+                            productId: product.id,
+                            variantId: v.id,
+                            name: product.name,
+                            price: vp.salePrice,
+                            regularPrice: vp.regularPrice,
+                            mrp: vp.mrp,
+                            originalPrice: vp.mrp,
+                            image: v.image_url || product.thumbnail_url,
+                            quantity: 1,
+                            variantTitle: v.title || "Standard",
+                            categoryId: product.category_id,
+                            categoryIds: productCategoryIds,
+                            brand: product.brand || "",
+                            stock: Number(v.stock || 0),
+                        })
+                        triggerAddedPopup({
+                            name: product.name,
+                            variantTitle: v.title,
+                            image: v.image_url || product.thumbnail_url,
+                            price: vp.salePrice,
+                        })
+                    }}
+                />
+            )}
+
+            {tryOnOpen && tryOnProfile && hasTryOnSwatches && (
+                <DynamicVirtualTryOnModal
+                    open={tryOnOpen}
+                    onClose={() => setTryOnOpen(false)}
+                    productName={product.name}
+                    brand={product.brand}
+                    profile={tryOnProfile}
+                    variants={product?.product_variants || []}
+                    selectedVariantId={selectedVariant}
                     getVariantPrice={getVariantPrice}
                     onSelectVariant={(variantId) => {
                         const v = (product?.product_variants || []).find((row: any) => row.id === variantId)

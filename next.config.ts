@@ -3,11 +3,11 @@ import type { NextConfig } from "next";
 const isDev = process.env.NODE_ENV === 'development'
 const cspValue = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://*.razorpay.com https://img.icons8.com`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${isDev ? " 'unsafe-eval'" : ""} https://*.razorpay.com https://img.icons8.com https://cdn.jsdelivr.net`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://images.unsplash.com https://play-lh.googleusercontent.com https://img.icons8.com https://*.razorpay.com https://pdfkikpoalylyufuprki.supabase.co",
   "font-src 'self' data:",
-  "connect-src 'self' https://*.razorpay.com https://pdfkikpoalylyufuprki.supabase.co wss://pdfkikpoalylyufuprki.supabase.co",
+  "connect-src 'self' blob: https://*.razorpay.com https://pdfkikpoalylyufuprki.supabase.co wss://pdfkikpoalylyufuprki.supabase.co https://cdn.jsdelivr.net https://storage.googleapis.com",
   "frame-src https://*.razorpay.com",
   "media-src 'self' blob:",
   "object-src 'none'",

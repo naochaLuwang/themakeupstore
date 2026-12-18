@@ -534,7 +534,7 @@ export default function BarcodeScanner({
             </button>
 
             {open && (
-                <div className="fixed inset-0 z-[999] bg-black flex flex-col">
+                <div className="fixed inset-0 h-[100dvh] w-screen z-[999] bg-black flex flex-col overflow-hidden">
                     <input
                         ref={photoInputRef}
                         type="file"
@@ -572,7 +572,8 @@ export default function BarcodeScanner({
                             0% { width: 0%; }
                         }
                         .boutique-scanner-host,
-                        .boutique-scanner-host > div {
+                        .boutique-scanner-host > div,
+                        .boutique-scanner-host > div > div {
                             width: 100% !important;
                             height: 100% !important;
                         }

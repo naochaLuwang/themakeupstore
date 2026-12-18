@@ -24,7 +24,10 @@ interface JoinedProductRow {
     base_price: number | null
     discount_type: string | null
     discount_value: number | null
-    product_categories?: { category_id: string }[] | null
+    product_categories?: {
+        category_id: string
+        categories?: { name?: string | null; slug?: string | null } | Array<{ name?: string | null; slug?: string | null }> | null
+    }[] | null
 }
 
 export async function GET(request: Request) {
@@ -71,7 +74,7 @@ export async function GET(request: Request) {
         const { data, error } = await db
             .from("product_variants")
             .select(
-                "id, product_id, title, price, stock, hex_code, image_url, is_default, discount_type, discount_value, products!inner(id, name, brand, slug, thumbnail_url, status, has_variants, category_id, base_price, discount_type, discount_value, product_categories(category_id))"
+                "id, product_id, title, price, stock, hex_code, image_url, is_default, discount_type, discount_value, products!inner(id, name, brand, slug, thumbnail_url, status, has_variants, category_id, base_price, discount_type, discount_value, product_categories(category_id, categories(name, slug)))"
             )
             .eq("barcode", normalized)
             .eq("products.status", "active")
@@ -112,6 +115,14 @@ export async function GET(request: Request) {
                 ].filter((id): id is string => Boolean(id))
             )
         )
+        const categoryTokens = Array.from(
+            new Set(
+                (product.product_categories || []).flatMap((pc) => {
+                    const cat = Array.isArray(pc.categories) ? pc.categories[0] : pc.categories
+                    return [cat?.name, cat?.slug].filter((v): v is string => Boolean(v))
+                })
+            )
+        )
 
         return NextResponse.json(
             {
@@ -127,6 +138,7 @@ export async function GET(request: Request) {
                     has_variants: Boolean(product.has_variants),
                     category_id: product.category_id,
                     category_ids: categoryIds,
+                    category_tokens: categoryTokens,
                     discount_type: product.discount_type,
                     discount_value: product.discount_value,
                 },
