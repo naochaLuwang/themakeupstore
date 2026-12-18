@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useRef, useMemo, useCallback } from "react"
+import { useState, useEffect, useRef, useMemo, useCallback, type CSSProperties } from "react"
 import {
     X,
     Camera,
@@ -14,6 +14,12 @@ import {
     RefreshCw,
     Maximize2,
     Minimize2,
+    Download,
+    Square,
+    Layers,
+    ChevronDown,
+    ChevronUp,
+    type LucideIcon,
 } from "lucide-react"
 import {
     LandmarkPhysicsFilter,
@@ -188,6 +194,9 @@ export function VirtualTryOnModal({
     const [cameraError, setCameraError] = useState("")
     const [faceDetected, setFaceDetected] = useState(true)
     const [justAdded, setJustAdded] = useState(false)
+    const [panelOpen, setPanelOpen] = useState(true)
+    const [panelHeight, setPanelHeight] = useState(0)
+    const bottomPanelRef = useRef<HTMLDivElement>(null)
 
     // Photo mode state
     const [uploadedPhoto, setUploadedPhoto] = useState<HTMLImageElement | null>(null)
@@ -210,6 +219,7 @@ export function VirtualTryOnModal({
     const photoInputRef = useRef<HTMLInputElement>(null)
     const draggingSplitRef = useRef(false)
     const userChoseFitRef = useRef(false)
+    const backdropRef = useRef<HTMLCanvasElement>(null)
     const [cameraFit, setCameraFit] = useState<CameraFit>("cover")
     const [containedBox, setContainedBox] = useState<RenderedRect | null>(null)
 
@@ -219,20 +229,30 @@ export function VirtualTryOnModal({
         return cameraFit
     }, [sourceMode, cameraFit])
 
+    // Ref keeps syncContainedBox stable so fit changes never restart the camera effect
+    const effectiveFitRef = useRef<CameraFit>(effectiveFit)
+    effectiveFitRef.current = effectiveFit
+
     const syncContainedBox = useCallback(() => {
         const stage = stageRef.current
         const canvas = canvasRef.current
         if (!stage || !canvas || canvas.width <= 0 || canvas.height <= 0) return
         const sRect = stage.getBoundingClientRect()
         const cRect = canvas.getBoundingClientRect()
-        const rect = getRenderedMediaRect(cRect.width, cRect.height, canvas.width, canvas.height, effectiveFit)
+        const rect = getRenderedMediaRect(
+            cRect.width,
+            cRect.height,
+            canvas.width,
+            canvas.height,
+            effectiveFitRef.current
+        )
         setContainedBox({
             left: cRect.left - sRect.left + rect.left,
             top: cRect.top - sRect.top + rect.top,
             width: rect.width,
             height: rect.height,
         })
-    }, [effectiveFit])
+    }, [])
 
     useEffect(() => {
         if (!open) return
@@ -240,7 +260,7 @@ export function VirtualTryOnModal({
         const handleResize = () => syncContainedBox()
         window.addEventListener("resize", handleResize)
         return () => window.removeEventListener("resize", handleResize)
-    }, [open, syncContainedBox])
+    }, [open, effectiveFit, syncContainedBox])
 
     const primaryVariant = useMemo(
         () => validVariants.find((v) => v.id === primaryId) || validVariants[0] || null,
@@ -293,11 +313,24 @@ export function VirtualTryOnModal({
         mediaDimsRef.current = { w: 0, h: 0 }
     }, [])
 
+    // Track bottom panel height so floating labels sit just above it (no hardcoded offsets)
+    useEffect(() => {
+        const el = bottomPanelRef.current
+        if (!open || !el) return
+        const update = () => setPanelHeight(el.offsetHeight)
+        update()
+        const ro = new ResizeObserver(update)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [open])
+
     useEffect(() => {
         if (!open) {
             stopCamera()
             return
         }
+        userChoseFitRef.current = false
+        setCameraFit("cover")
         setIntensity(profile.defaultIntensity)
         setPrimaryId(initialPrimaryId)
     }, [open, initialPrimaryId, profile.defaultIntensity, stopCamera])
@@ -393,10 +426,19 @@ export function VirtualTryOnModal({
                             canvas.width = vw
                             canvas.height = vh
                         }
+                        const backdrop = backdropRef.current
+                        if (backdrop && backdrop.width !== 160) {
+                            backdrop.width = 160
+                            backdrop.height = Math.round((160 * vh) / vw)
+                        }
                         if (mediaDimsRef.current.w !== vw || mediaDimsRef.current.h !== vh) {
                             mediaDimsRef.current = { w: vw, h: vh }
-                            if (!userChoseFitRef.current && isPortrait && vw > vh) {
-                                setCameraFit("contain")
+                            // Auto fit: crop only mildly (<=25%) so faces are not zoomed; otherwise show the whole frame over a blurred backdrop
+                            if (!userChoseFitRef.current && window.innerWidth < 768) {
+                                const screenAR = window.innerWidth / window.innerHeight
+                                const videoAR = vw / vh
+                                const crop = 1 - Math.min(screenAR / videoAR, videoAR / screenAR)
+                                setCameraFit(crop > 0.25 ? "contain" : "cover")
                             }
                             syncContainedBox()
                         }
@@ -422,6 +464,10 @@ export function VirtualTryOnModal({
                             } catch {
                                 // Keep last valid frame smoothly
                             }
+                        }
+
+                        if (backdrop && effectiveFitRef.current === "contain") {
+                            backdrop.getContext("2d")?.drawImage(video, 0, 0, backdrop.width, backdrop.height)
                         }
 
                         const ctx = canvas.getContext("2d")
@@ -582,6 +628,29 @@ export function VirtualTryOnModal({
         setSplitRatio(ratio)
     }
 
+    const handleSnapshot = async () => {
+        const canvas = canvasRef.current
+        if (!canvas || canvas.width <= 0) return
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92))
+        if (!blob) return
+        const name = `${productName.replace(/\s+/g, "-").toLowerCase()}-try-on.jpg`
+        const file = new File([blob], name, { type: "image/jpeg" })
+        if (navigator.canShare?.({ files: [file] })) {
+            try {
+                await navigator.share({ files: [file], title: productName })
+                return
+            } catch (err) {
+                if ((err as Error).name === "AbortError") return
+            }
+        }
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement("a")
+        a.href = url
+        a.download = name
+        a.click()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+    }
+
     const handleSelectSwatch = (v: TryOnVariant) => {
         if (splitMode === "compare" && activeCompareSlot === "right") {
             setCompareId(v.id)
@@ -606,6 +675,7 @@ export function VirtualTryOnModal({
             aria-modal="true"
             aria-label={`Virtual Try On for ${productName}`}
             className="fixed inset-0 h-[100dvh] w-screen z-[999] bg-black flex flex-col overflow-hidden text-white"
+            style={{ "--panel-h": `${panelHeight}px` } as CSSProperties}
         >
             <input
                 ref={photoInputRef}
@@ -655,6 +725,18 @@ export function VirtualTryOnModal({
                         </button>
                     )}
 
+                    {!loadingAI && !cameraError && (
+                        <button
+                            type="button"
+                            onClick={handleSnapshot}
+                            aria-label="Save photo"
+                            title="Save photo"
+                            className="w-9 h-9 rounded-full bg-black/50 backdrop-blur-md border border-white/15 md:border-transparent md:bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 transition-colors"
+                        >
+                            <Download className="w-4 h-4 text-white" />
+                        </button>
+                    )}
+
                     <button
                         type="button"
                         onClick={onClose}
@@ -686,24 +768,32 @@ export function VirtualTryOnModal({
                     draggingSplitRef.current = false
                 }}
             >
+                {sourceMode === "camera" && effectiveFit === "contain" && (
+                    <canvas
+                        ref={backdropRef}
+                        aria-hidden="true"
+                        className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 pointer-events-none"
+                    />
+                )}
                 <canvas
                     ref={canvasRef}
                     className={
-                        sourceMode === "camera"
-                            ? cameraFit === "cover"
-                                ? "w-full h-full object-cover md:object-contain"
+                        "relative z-[1] " +
+                        (sourceMode === "camera"
+                            ? effectiveFit === "cover"
+                                ? "w-full h-full object-cover"
                                 : "w-full h-full object-contain"
-                            : "max-h-full max-w-full w-auto h-full object-contain"
+                            : "max-h-full max-w-full w-auto h-full object-contain")
                     }
                 />
 
                 {/* Top Floating Source + Mode Bar */}
-                <div className="absolute top-[max(4.4rem,calc(env(safe-area-inset-top)+3.6rem))] md:top-3 inset-x-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                <div className="absolute top-[max(4.4rem,calc(env(safe-area-inset-top)+3.6rem))] md:top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
                     <div className="inline-flex rounded-full bg-black/60 backdrop-blur-md border border-white/15 p-1 gap-1 pointer-events-auto">
                         <button
                             type="button"
                             onClick={() => setSourceMode("camera")}
-                            className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                            className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                                 sourceMode === "camera"
                                     ? "bg-[#fc2779] text-white"
                                     : "text-white/75 hover:text-white"
@@ -715,36 +805,41 @@ export function VirtualTryOnModal({
                         <button
                             type="button"
                             onClick={() => photoInputRef.current?.click()}
-                            className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                            className={`h-7 px-3 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                                 sourceMode === "photo"
                                     ? "bg-[#fc2779] text-white"
                                     : "text-white/75 hover:text-white"
                             }`}
                         >
                             <ImageUp className="w-3.5 h-3.5" />
-                            {uploadedPhoto ? "Change Photo" : "Daylight Selfie"}
+                            <span className="md:hidden">{uploadedPhoto ? "Change" : "Selfie"}</span>
+                            <span className="hidden md:inline">{uploadedPhoto ? "Change Photo" : "Daylight Selfie"}</span>
                         </button>
                     </div>
 
                     <div className="inline-flex rounded-full bg-black/60 backdrop-blur-md border border-white/15 p-1 gap-1 pointer-events-auto">
                         {(
                             [
-                                { id: "single", label: "Single" },
-                                { id: "before-after", label: "Before / After" },
-                                ...(validVariants.length > 1 ? [{ id: "compare", label: "Compare 2" }] : []),
-                            ] as { id: SplitMode; label: string }[]
+                                { id: "single", label: "Single", Icon: Square },
+                                { id: "before-after", label: "Before / After", Icon: Columns2 },
+                                ...(validVariants.length > 1 ? [{ id: "compare", label: "Compare 2", Icon: Layers }] : []),
+                            ] as { id: SplitMode; label: string; Icon: LucideIcon }[]
                         ).map((tab) => (
                             <button
                                 key={tab.id}
                                 type="button"
                                 onClick={() => setSplitMode(tab.id)}
-                                className={`h-7 px-2.5 rounded-full text-[11px] font-semibold transition-colors ${
+                                aria-label={tab.label}
+                                aria-pressed={splitMode === tab.id}
+                                title={tab.label}
+                                className={`h-7 px-2 md:px-2.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                                     splitMode === tab.id
                                         ? "bg-white text-slate-950"
                                         : "text-white/75 hover:text-white"
                                 }`}
                             >
-                                {tab.label}
+                                <tab.Icon className="w-3.5 h-3.5" />
+                                <span className="hidden md:inline">{tab.label}</span>
                             </button>
                         ))}
                     </div>
@@ -768,10 +863,10 @@ export function VirtualTryOnModal({
                         <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-white text-slate-900 shadow-lg flex items-center justify-center">
                             <Columns2 className="w-4 h-4" />
                         </div>
-                        <span className="absolute bottom-[215px] md:bottom-4 right-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="absolute bottom-[calc(var(--panel-h,215px)+12px)] md:bottom-4 right-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                             Before
                         </span>
-                        <span className="absolute bottom-[215px] md:bottom-4 left-3 rounded-full bg-[#fc2779]/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="absolute bottom-[calc(var(--panel-h,215px)+12px)] md:bottom-4 left-3 rounded-full bg-[#fc2779]/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                             After
                         </span>
                     </div>
@@ -779,11 +874,11 @@ export function VirtualTryOnModal({
 
                 {/* Compare 2 Shades Labels */}
                 {splitMode === "compare" && !loadingAI && !cameraError && (
-                    <div className="absolute bottom-[215px] md:bottom-3 inset-x-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
+                    <div className="absolute bottom-[calc(var(--panel-h,215px)+12px)] md:bottom-3 inset-x-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
                         <button
                             type="button"
                             onClick={() => setActiveCompareSlot("left")}
-                            className={`pointer-events-auto rounded-full px-3 py-1 text-[11px] font-semibold border backdrop-blur-md flex items-center gap-1.5 ${
+                            className={`pointer-events-auto min-w-0 max-w-[48%] rounded-full px-3 py-1 text-[11px] font-semibold border backdrop-blur-md flex items-center gap-1.5 ${
                                 activeCompareSlot === "left"
                                     ? "bg-black/80 border-[#fc2779] text-white"
                                     : "bg-black/55 border-white/20 text-white/75"
@@ -795,12 +890,12 @@ export function VirtualTryOnModal({
                                     style={{ backgroundColor: primaryVariant.hex_code }}
                                 />
                             )}
-                            Left: {primaryVariant?.title || "Shade A"}
+                            <span className="truncate">Left: {primaryVariant?.title || "Shade A"}</span>
                         </button>
                         <button
                             type="button"
                             onClick={() => setActiveCompareSlot("right")}
-                            className={`pointer-events-auto rounded-full px-3 py-1 text-[11px] font-semibold border backdrop-blur-md flex items-center gap-1.5 ${
+                            className={`pointer-events-auto min-w-0 max-w-[48%] rounded-full px-3 py-1 text-[11px] font-semibold border backdrop-blur-md flex items-center gap-1.5 ${
                                 activeCompareSlot === "right"
                                     ? "bg-black/80 border-[#fc2779] text-white"
                                     : "bg-black/55 border-white/20 text-white/75"
@@ -812,14 +907,14 @@ export function VirtualTryOnModal({
                                     style={{ backgroundColor: compareVariant.hex_code }}
                                 />
                             )}
-                            Right: {compareVariant?.title || "Shade B"}
+                            <span className="truncate">Right: {compareVariant?.title || "Shade B"}</span>
                         </button>
                     </div>
                 )}
 
                 {/* No face warning pill */}
                 {!loadingAI && !cameraError && !faceDetected && (
-                    <div className="absolute bottom-[230px] md:bottom-14 left-1/2 -translate-x-1/2 z-20 rounded-full bg-black/75 border border-white/15 px-4 py-1.5 text-xs font-medium text-white/90 whitespace-nowrap">
+                    <div className="absolute bottom-[calc(var(--panel-h,215px)+24px)] md:bottom-14 left-1/2 -translate-x-1/2 z-20 rounded-full bg-black/75 border border-white/15 px-4 py-1.5 text-xs font-medium text-white/90 whitespace-nowrap">
                         Center your face in good light
                     </div>
                 )}
@@ -868,7 +963,24 @@ export function VirtualTryOnModal({
             </div>
 
             {/* Bottom Controls: Floating gradient over full-screen camera on mobile, docked on desktop */}
-            <div className="absolute bottom-0 inset-x-0 z-30 md:relative bg-gradient-to-t from-black/95 via-black/75 to-transparent md:bg-none md:bg-zinc-950 md:border-t md:border-white/10 px-4 pt-6 md:pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 shrink-0">
+            <div
+                ref={bottomPanelRef}
+                className="absolute bottom-0 inset-x-0 z-30 md:relative bg-gradient-to-t from-black/95 via-black/75 to-transparent md:bg-none md:bg-zinc-950 md:border-t md:border-white/10 px-4 pt-6 md:pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] space-y-3 shrink-0"
+            >
+                {/* Mobile collapse handle keeps the camera view clear; desktop always shows the panel */}
+                <div className="flex justify-center md:hidden">
+                    <button
+                        type="button"
+                        onClick={() => setPanelOpen((o) => !o)}
+                        aria-expanded={panelOpen}
+                        className="h-8 px-3 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1.5"
+                    >
+                        {panelOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                        {panelOpen ? "Hide shades" : "Shades"}
+                    </button>
+                </div>
+
+                <div className={`space-y-3 ${panelOpen ? "" : "hidden md:block"}`}>
                 {/* Intensity Slider */}
                 <div className="flex items-center gap-3">
                     <SlidersHorizontal className="w-3.5 h-3.5 text-white/50 shrink-0" />
@@ -881,7 +993,7 @@ export function VirtualTryOnModal({
                         value={intensity}
                         onChange={(e) => setIntensity(parseFloat(e.target.value))}
                         aria-label="Shade intensity"
-                        className="flex-1 accent-[#fc2779] h-1.5 rounded-lg cursor-pointer"
+                        className="flex-1 accent-[#fc2779] h-11 cursor-pointer"
                     />
                     <span className="text-[11px] font-medium text-white/60 w-8 text-right">Bold</span>
                 </div>
@@ -900,7 +1012,7 @@ export function VirtualTryOnModal({
                                 className="flex flex-col items-center gap-1 shrink-0 max-w-[68px]"
                             >
                                 <div
-                                    className={`relative w-9 h-9 rounded-full border-2 transition-all ${
+                                    className={`relative w-11 h-11 rounded-full border-2 transition-all ${
                                         isPrimary || isCompare
                                             ? "border-[#fc2779] scale-110 shadow-[0_0_0_2px_rgba(252,39,121,0.35)]"
                                             : "border-white/25 hover:border-white/60"
@@ -972,6 +1084,7 @@ export function VirtualTryOnModal({
                         </button>
                     </div>
                 )}
+                </div>
             </div>
         </div>
     )
