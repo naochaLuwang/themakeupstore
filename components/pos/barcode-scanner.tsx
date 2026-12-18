@@ -2,7 +2,33 @@
 
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react"
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode"
-import { X, Scan, Camera, Loader2, RefreshCw, CheckCircle2, Flashlight, SkipForward } from "lucide-react"
+import { X, Scan, Camera, Loader2, RefreshCw, CheckCircle2, Flashlight, SkipForward, ImageUp } from "lucide-react"
+
+export function extractCameraErrorMessage(err: unknown): string {
+    if (typeof err === "string") return err
+    if (err instanceof Error) return err.message || err.name
+    if (err && typeof err === "object" && "message" in err && typeof err.message === "string") {
+        return err.message
+    }
+    return ""
+}
+
+export function formatCameraError(err: unknown): string {
+    const raw = extractCameraErrorMessage(err).trim()
+    if (/NotAllowedError|Permission denied|PermissionDeniedError|permission/i.test(raw)) {
+        return "Camera permission is blocked. Allow camera access for this site in your browser settings, then tap Try Again — or scan using a photo below."
+    }
+    if (/NotReadableError|TrackStartError|could not start video source|in use/i.test(raw)) {
+        return "Camera is currently in use by another app or tab. Close it and tap Try Again."
+    }
+    if (/NotFoundError|Requested device not found|no camera/i.test(raw)) {
+        return "No live camera was found on this device. You can still upload a barcode photo below."
+    }
+    if (/streaming not supported|secure context|mediaDevices/i.test(raw)) {
+        return "Live camera requires HTTPS (or localhost). Open the HTTPS URL, or use Scan Photo below."
+    }
+    return raw || "Camera access denied or not available"
+}
 
 interface ContinuousTargetInfo {
     title: string
@@ -155,6 +181,8 @@ export default function BarcodeScanner({
     const [guidance, setGuidance] = useState<Guidance | null>(null)
     const scannerRef = useRef<Html5Qrcode | null>(null)
     const containerRef = useRef<HTMLDivElement>(null)
+    const photoInputRef = useRef<HTMLInputElement>(null)
+    const fileScannerIdRef = useRef<string>(`qr-file-${Math.random().toString(36).slice(2)}`)
     const startCalledRef = useRef(false)
     const cooldownRef = useRef(false)
     const lastDecodedRef = useRef<{ value: string; time: number }>({ value: "", time: 0 })
@@ -245,6 +273,13 @@ export default function BarcodeScanner({
         setInitializing(true)
 
         try {
+            if (typeof window !== "undefined" && !window.isSecureContext) {
+                throw new Error("Live camera requires HTTPS (or localhost).")
+            }
+            if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+                throw new Error("Camera streaming not supported by the browser.")
+            }
+
             if (scannerRef.current) {
                 try { await scannerRef.current.stop() } catch {}
             }
@@ -260,28 +295,35 @@ export default function BarcodeScanner({
             readerEl.style.height = "100%"
             el.appendChild(readerEl)
 
-            const scanner = new Html5Qrcode(id, {
-                verbose: false,
-                experimentalFeatures: {
-                    useBarCodeDetectorIfSupported: true,
-                },
-                formatsToSupport: [
-                    Html5QrcodeSupportedFormats.EAN_13,
-                    Html5QrcodeSupportedFormats.EAN_8,
-                    Html5QrcodeSupportedFormats.UPC_A,
-                    Html5QrcodeSupportedFormats.UPC_E,
-                    Html5QrcodeSupportedFormats.CODE_128,
-                    Html5QrcodeSupportedFormats.CODE_39,
-                    Html5QrcodeSupportedFormats.CODE_93,
-                    Html5QrcodeSupportedFormats.CODABAR,
-                    Html5QrcodeSupportedFormats.ITF,
-                    Html5QrcodeSupportedFormats.QR_CODE,
-                    Html5QrcodeSupportedFormats.DATA_MATRIX,
-                    Html5QrcodeSupportedFormats.AZTEC,
-                    Html5QrcodeSupportedFormats.PDF_417,
-                ],
-            })
-            scannerRef.current = scanner
+            const formatsToSupport = [
+                Html5QrcodeSupportedFormats.EAN_13,
+                Html5QrcodeSupportedFormats.EAN_8,
+                Html5QrcodeSupportedFormats.UPC_A,
+                Html5QrcodeSupportedFormats.UPC_E,
+                Html5QrcodeSupportedFormats.CODE_128,
+                Html5QrcodeSupportedFormats.CODE_39,
+                Html5QrcodeSupportedFormats.CODE_93,
+                Html5QrcodeSupportedFormats.CODABAR,
+                Html5QrcodeSupportedFormats.ITF,
+                Html5QrcodeSupportedFormats.QR_CODE,
+                Html5QrcodeSupportedFormats.DATA_MATRIX,
+                Html5QrcodeSupportedFormats.AZTEC,
+                Html5QrcodeSupportedFormats.PDF_417,
+            ]
+
+            const createFreshScanner = () => {
+                const s = new Html5Qrcode(id, {
+                    verbose: false,
+                    experimentalFeatures: {
+                        useBarCodeDetectorIfSupported: true,
+                    },
+                    formatsToSupport,
+                })
+                scannerRef.current = s
+                return s
+            }
+
+            let scanner = createFreshScanner()
 
             const scanConfig = {
                 fps: 20,
@@ -324,16 +366,33 @@ export default function BarcodeScanner({
 
             try {
                 await scanner.start(
-                    {
-                        facingMode: activeFacingMode,
-                    },
+                    { facingMode: activeFacingMode },
                     scanConfig,
                     onDecoded,
                     () => {},
                 )
-            } catch {
+            } catch (firstErr: unknown) {
+                const rawMsg = extractCameraErrorMessage(firstErr)
+                if (/NotAllowedError|Permission denied|PermissionDeniedError/i.test(rawMsg)) {
+                    throw firstErr
+                }
+
+                // Fallback for laptops/devices without a rear camera or strict constraint support
+                const cameras = await Html5Qrcode.getCameras().catch(() => [])
+                const preferred = cameras.find((cam) =>
+                    activeFacingMode === "environment"
+                        ? /back|rear|environment/i.test(cam.label)
+                        : /front|user|facetime/i.test(cam.label)
+                )
+                const fallbackTarget: string | { facingMode: "user" | "environment" } =
+                    preferred?.id ||
+                    cameras[0]?.id || {
+                        facingMode: activeFacingMode === "environment" ? "user" : "environment",
+                    }
+
+                scanner = createFreshScanner()
                 await scanner.start(
-                    { facingMode: activeFacingMode },
+                    fallbackTarget,
                     { fps: 15, qrbox: { width: 220, height: 140 } },
                     onDecoded,
                     () => {},
@@ -351,11 +410,40 @@ export default function BarcodeScanner({
             startAnalysis()
         } catch (err: unknown) {
             console.error("Barcode scanner error:", err)
-            setError(err instanceof Error ? err.message : "Camera access denied or not available")
+            setError(formatCameraError(err))
             setInitializing(false)
             startCalledRef.current = false
         }
     }, [activeFacingMode, stopScanner, flashDetected, startAnalysis])
+
+    const handlePhotoScan = async (file: File | undefined) => {
+        if (!file) return
+        setError("")
+        setInitializing(true)
+        try {
+            let fileEl = document.getElementById(fileScannerIdRef.current)
+            if (!fileEl) {
+                fileEl = document.createElement("div")
+                fileEl.id = fileScannerIdRef.current
+                fileEl.style.display = "none"
+                document.body.appendChild(fileEl)
+            }
+            const fileScanner = new Html5Qrcode(fileScannerIdRef.current, { verbose: false })
+            const decodedText = await fileScanner.scanFile(file, false)
+            flashDetected()
+            setInitializing(false)
+            onDetectRef.current(decodedText)
+            if (!continuousRef.current) {
+                await stopScanner()
+                setOpen(false)
+            }
+        } catch {
+            setInitializing(false)
+            setError("No barcode could be read from that photo. Hold closer with good lighting and try again.")
+        } finally {
+            if (photoInputRef.current) photoInputRef.current.value = ""
+        }
+    }
 
     const handleToggleTorch = async () => {
         if (!scannerRef.current || !torchSupported) return
@@ -443,6 +531,14 @@ export default function BarcodeScanner({
 
             {open && (
                 <div className="fixed inset-0 z-[999] bg-black flex flex-col">
+                    <input
+                        ref={photoInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => handlePhotoScan(e.target.files?.[0])}
+                    />
                     <style>{`
                         @keyframes scanLine {
                             0%, 100% { top: 8%; }
@@ -558,17 +654,28 @@ export default function BarcodeScanner({
                             )}
 
                             {error && (
-                                <div className="absolute inset-0 rounded-2xl bg-slate-900/95 flex flex-col items-center justify-center text-white/60 gap-3 p-8 text-center z-10">
-                                    <Camera className="w-10 h-10" />
-                                    <p className="text-sm font-medium">Camera Error</p>
-                                    <p className="text-xs opacity-70 max-w-xs">{error}</p>
-                                    <button
-                                        onClick={handleRetry}
-                                        className="mt-2 h-10 px-6 bg-white/10 rounded-xl text-xs font-bold text-white hover:bg-white/20 flex items-center gap-2"
-                                    >
-                                        <RefreshCw className="w-3.5 h-3.5" />
-                                        Try Again
-                                    </button>
+                                <div className="absolute inset-0 rounded-2xl bg-slate-900/95 flex flex-col items-center justify-center text-white/75 gap-3 p-6 text-center z-10">
+                                    <Camera className="w-10 h-10 text-white/70" />
+                                    <p className="text-sm font-semibold text-white">Camera Unavailable</p>
+                                    <p className="text-xs text-white/70 max-w-xs leading-relaxed">{error}</p>
+                                    <div className="flex flex-wrap items-center justify-center gap-2 mt-2">
+                                        <button
+                                            type="button"
+                                            onClick={handleRetry}
+                                            className="h-10 px-5 bg-white/10 rounded-xl text-xs font-bold text-white hover:bg-white/20 flex items-center gap-2"
+                                        >
+                                            <RefreshCw className="w-3.5 h-3.5" />
+                                            Try Again
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => photoInputRef.current?.click()}
+                                            className="h-10 px-5 bg-pink-600 rounded-xl text-xs font-bold text-white hover:bg-pink-500 flex items-center gap-2"
+                                        >
+                                            <ImageUp className="w-3.5 h-3.5" />
+                                            Scan Photo
+                                        </button>
+                                    </div>
                                 </div>
                             )}
 
@@ -751,16 +858,24 @@ export default function BarcodeScanner({
                         </div>
                     </div>
 
-                    <div className="h-20 bg-black/90 flex items-center justify-center shrink-0 border-t border-white/5">
-                        <div className="text-center">
-                            <p className="text-xs text-white/60">
+                    <div className="h-20 bg-black/90 flex items-center justify-between px-4 sm:px-6 shrink-0 border-t border-white/5 gap-3">
+                        <div className="text-left sm:text-center flex-1">
+                            <p className="text-xs text-white/70">
                                 Position barcode inside the{" "}
                                 <span className="text-red-400 font-semibold">red guide</span>
                             </p>
-                            <p className="text-[11px] text-white/30 mt-0.5">
-                                Hold steady — the scanner will auto-detect
+                            <p className="text-[11px] text-white/40 mt-0.5">
+                                Hold steady — auto-detects or tap photo scan
                             </p>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => photoInputRef.current?.click()}
+                            className="h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
+                        >
+                            <ImageUp className="w-3.5 h-3.5" />
+                            <span>Photo</span>
+                        </button>
                     </div>
                 </div>
             )}
