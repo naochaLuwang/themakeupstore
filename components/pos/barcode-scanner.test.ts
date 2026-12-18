@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { extractCameraErrorMessage, formatCameraError } from "./barcode-scanner"
-import nextConfig from "@/next.config"
 
 describe("BarcodeScanner camera diagnostics", () => {
     it("extracts messages from html5-qrcode string rejections and Error instances", () => {
@@ -17,11 +18,10 @@ describe("BarcodeScanner camera diagnostics", () => {
         expect(formatCameraError("Camera streaming not supported by the browser.")).toMatch(/HTTPS/i)
     })
 
-    it("allows first-party camera access in Next Permissions-Policy headers", async () => {
-        const rules = await nextConfig.headers?.()
-        const globalRule = rules?.find((rule) => rule.source === "/(.*)")
-        const permissionsPolicy = globalRule?.headers.find((h) => h.key === "Permissions-Policy")?.value
-        expect(permissionsPolicy).toContain("camera=(self)")
-        expect(permissionsPolicy).not.toContain("camera=()")
+    it("allows first-party camera access in Next Permissions-Policy headers", () => {
+        const configSource = readFileSync(path.resolve(process.cwd(), "next.config.ts"), "utf8")
+        const policyMatch = configSource.match(/key:\s*['"]Permissions-Policy['"],\s*value:\s*['"]([^'"]+)['"]/)
+        expect(policyMatch?.[1]).toContain("camera=(self)")
+        expect(policyMatch?.[1]).not.toContain("camera=()")
     })
 })
