@@ -25,6 +25,142 @@ export interface TryOnRenderOptions {
     splitRatio?: number
     compareHex?: string | null
     mirrored?: boolean
+    opacity?: number
+}
+
+export interface LandmarkFilterOptions {
+    minCutoff?: number
+    beta?: number
+    dCutoff?: number
+    coastMs?: number
+}
+
+export interface LandmarkFilterResult {
+    landmarks: FaceLandmark[] | null
+    opacity: number
+    detected: boolean
+}
+
+function smoothingFactor(dt: number, cutoffHz: number): number {
+    const r = 2 * Math.PI * cutoffHz * dt
+    return r / (r + 1)
+}
+
+/**
+ * Adaptive 1-Euro landmark filter normalized to face scale with damped coasting
+ * on brief detection dropouts so live makeup stays rock-steady when still yet
+ * locked without lag during fast smiles or head turns.
+ */
+export class LandmarkPhysicsFilter {
+    private readonly minCutoff: number
+    private readonly beta: number
+    private readonly dCutoff: number
+    private readonly coastMs: number
+    private prevPos: FaceLandmark[] | null = null
+    private prevVel: { x: number; y: number; z: number }[] = []
+    private lastTimestampMs = 0
+    private missStartedAt: number | null = null
+
+    constructor(options: LandmarkFilterOptions = {}) {
+        this.minCutoff = options.minCutoff ?? 1.6
+        this.beta = options.beta ?? 7.5
+        this.dCutoff = options.dCutoff ?? 1.2
+        this.coastMs = options.coastMs ?? 180
+    }
+
+    reset() {
+        this.prevPos = null
+        this.prevVel = []
+        this.lastTimestampMs = 0
+        this.missStartedAt = null
+    }
+
+    update(raw: FaceLandmark[] | null | undefined, timestampMs: number): LandmarkFilterResult {
+        if (raw && raw.length >= 450) {
+            this.missStartedAt = null
+            if (!this.prevPos || this.prevPos.length !== raw.length || this.lastTimestampMs === 0) {
+                this.prevPos = raw.map((pt) => ({ x: pt.x, y: pt.y, z: pt.z ?? 0 }))
+                this.prevVel = raw.map(() => ({ x: 0, y: 0, z: 0 }))
+                this.lastTimestampMs = timestampMs
+                return { landmarks: this.prevPos, opacity: 1, detected: true }
+            }
+
+            const dt = Math.max(1 / 120, Math.min(0.08, (timestampMs - this.lastTimestampMs) / 1000))
+            this.lastTimestampMs = timestampMs
+
+            const leftEye = raw[33]
+            const rightEye = raw[263]
+            const faceScaleNorm =
+                leftEye && rightEye
+                    ? Math.max(0.05, Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y))
+                    : 0.15
+
+            const alphaD = smoothingFactor(dt, this.dCutoff)
+            const nextPos: FaceLandmark[] = new Array(raw.length)
+            const nextVel: { x: number; y: number; z: number }[] = new Array(raw.length)
+
+            for (let i = 0; i < raw.length; i++) {
+                const curr = raw[i]
+                const prev = this.prevPos[i]
+                const prevV = this.prevVel[i]
+                const currZ = curr.z ?? 0
+                const prevZ = prev.z ?? 0
+
+                const dx = (curr.x - prev.x) / dt
+                const dy = (curr.y - prev.y) / dt
+                const dz = (currZ - prevZ) / dt
+
+                const edx = prevV.x + (dx - prevV.x) * alphaD
+                const edy = prevV.y + (dy - prevV.y) * alphaD
+                const edz = prevV.z + (dz - prevV.z) * alphaD
+
+                const speed = Math.hypot(edx, edy) / faceScaleNorm
+                const cutoff = this.minCutoff + this.beta * speed
+                const alpha = smoothingFactor(dt, cutoff)
+
+                nextPos[i] = {
+                    x: prev.x + (curr.x - prev.x) * alpha,
+                    y: prev.y + (curr.y - prev.y) * alpha,
+                    z: prevZ + (currZ - prevZ) * alpha,
+                }
+                nextVel[i] = { x: edx, y: edy, z: edz }
+            }
+
+            this.prevPos = nextPos
+            this.prevVel = nextVel
+            return { landmarks: nextPos, opacity: 1, detected: true }
+        }
+
+        // Brief tracking loss (e.g. fast turn or motion blur): gently coast and fade instead of snapping off
+        if (!this.prevPos) {
+            return { landmarks: null, opacity: 0, detected: false }
+        }
+
+        if (this.missStartedAt === null) {
+            this.missStartedAt = timestampMs
+        }
+        const elapsed = Math.max(0, timestampMs - this.missStartedAt)
+        if (elapsed >= this.coastMs) {
+            this.reset()
+            return { landmarks: null, opacity: 0, detected: false }
+        }
+
+        const dt = Math.max(1 / 120, Math.min(0.05, (timestampMs - this.lastTimestampMs) / 1000))
+        this.lastTimestampMs = timestampMs
+        const damping = Math.exp(-elapsed / 65)
+        const opacity = Math.max(0, 1 - elapsed / this.coastMs)
+
+        const coasted: FaceLandmark[] = this.prevPos.map((pt, i) => {
+            const v = this.prevVel[i]
+            return {
+                x: Math.max(0, Math.min(1, pt.x + v.x * dt * damping * 0.5)),
+                y: Math.max(0, Math.min(1, pt.y + v.y * dt * damping * 0.5)),
+                z: pt.z ?? 0,
+            }
+        })
+        this.prevPos = coasted
+        return { landmarks: coasted, opacity, detected: true }
+    }
 }
 
 const PLACEHOLDER_HEX = "#cbd5e1"
@@ -225,6 +361,8 @@ function tracePolygon(
 
 let offscreenMaskCanvas: HTMLCanvasElement | null = null
 let offscreenPigmentCanvas: HTMLCanvasElement | null = null
+let smoothedExposureEma: number | null = null
+let smoothedLipLumEma: number | null = null
 
 function ensureCanvas(
     existing: HTMLCanvasElement | null,
@@ -239,19 +377,60 @@ function ensureCanvas(
     return c
 }
 
-function estimateAmbientExposure(
-    ctx: CanvasRenderingContext2D,
+interface FacePose {
+    faceScale: number
+    rollAngle: number
+    yaw: number
+    noseX: number
+}
+
+function computeFacePose(
     landmarks: FaceLandmark[],
     width: number,
     height: number,
     mirrored: boolean
-): number {
-    // Sample forehead/bridge landmarks to gauge room lighting without touching target makeup area
-    const probeIndices = [10, 151, 9]
+): FacePose {
+    const leftEyeRaw = getLandmarkPoint(landmarks, 33, width, height, mirrored)
+    const rightEyeRaw = getLandmarkPoint(landmarks, 263, width, height, mirrored)
+    const nose = getLandmarkPoint(landmarks, 1, width, height, mirrored)
+    const leftEdge = getLandmarkPoint(landmarks, 234, width, height, mirrored)
+    const rightEdge = getLandmarkPoint(landmarks, 454, width, height, mirrored)
+
+    let faceScale = Math.min(width, height) * 0.4
+    let rollAngle = 0
+    if (leftEyeRaw && rightEyeRaw) {
+        const screenLeft = leftEyeRaw.x <= rightEyeRaw.x ? leftEyeRaw : rightEyeRaw
+        const screenRight = leftEyeRaw.x <= rightEyeRaw.x ? rightEyeRaw : leftEyeRaw
+        const eyeDist = Math.hypot(screenRight.x - screenLeft.x, screenRight.y - screenLeft.y)
+        faceScale = Math.max(60, eyeDist * 2.2)
+        rollAngle = Math.atan2(screenRight.y - screenLeft.y, screenRight.x - screenLeft.x)
+    }
+
+    const noseX = nose ? nose.x : width * 0.5
+    let yaw = 0
+    if (nose && leftEdge && rightEdge) {
+        const minX = Math.min(leftEdge.x, rightEdge.x)
+        const maxX = Math.max(leftEdge.x, rightEdge.x)
+        const midX = (minX + maxX) * 0.5
+        const halfW = Math.max(12, (maxX - minX) * 0.5)
+        yaw = Math.max(-0.85, Math.min(0.85, (nose.x - midX) / halfW))
+    }
+
+    return { faceScale, rollAngle, yaw, noseX }
+}
+
+function sampleIndicesLuminance(
+    ctx: CanvasRenderingContext2D,
+    landmarks: FaceLandmark[],
+    indices: readonly number[],
+    width: number,
+    height: number,
+    mirrored: boolean
+): number | null {
     let lumSum = 0
     let count = 0
 
-    for (const idx of probeIndices) {
+    for (const idx of indices) {
         const pt = getLandmarkPoint(landmarks, idx, width, height, mirrored)
         if (!pt) continue
         const px = Math.max(0, Math.min(width - 1, Math.round(pt.x)))
@@ -262,14 +441,34 @@ function estimateAmbientExposure(
             lumSum += lum
             count++
         } catch {
-            return 1
+            return null
         }
     }
 
-    if (count === 0) return 1
-    const avgLum = lumSum / count
-    // Gently adapt chroma weight for dim or bright scenes (bounded 0.78..1.18)
-    return Math.max(0.78, Math.min(1.18, 0.72 + avgLum * 0.55))
+    return count > 0 ? lumSum / count : null
+}
+
+function estimateSceneLighting(
+    ctx: CanvasRenderingContext2D,
+    landmarks: FaceLandmark[],
+    width: number,
+    height: number,
+    mirrored: boolean
+): { exposureFactor: number; lipLuminance: number } {
+    const skinAvg = sampleIndicesLuminance(ctx, landmarks, [10, 151, 9, 50, 280], width, height, mirrored)
+    const rawExposure =
+        skinAvg !== null ? Math.max(0.78, Math.min(1.18, 0.72 + skinAvg * 0.55)) : 1
+    smoothedExposureEma =
+        smoothedExposureEma === null ? rawExposure : smoothedExposureEma + (rawExposure - smoothedExposureEma) * 0.25
+
+    const rawLipLum = sampleIndicesLuminance(ctx, landmarks, [13, 14, 17, 0], width, height, mirrored) ?? 0.45
+    smoothedLipLumEma =
+        smoothedLipLumEma === null ? rawLipLum : smoothedLipLumEma + (rawLipLum - smoothedLipLumEma) * 0.2
+
+    return {
+        exposureFactor: smoothedExposureEma,
+        lipLuminance: smoothedLipLumEma,
+    }
 }
 
 function paintZoneMask(
@@ -279,19 +478,35 @@ function paintZoneMask(
     width: number,
     height: number,
     mirrored: boolean,
-    faceScale: number
-) {
+    pose: FacePose
+): { isMouthClosed: boolean } {
+    const { faceScale, yaw, noseX } = pose
     maskCtx.clearRect(0, 0, width, height)
     maskCtx.save()
 
+    let isMouthClosed = false
+
     if (zone === "lip") {
-        const blurPx = Math.max(1.2, Math.min(4.5, faceScale * 0.012))
+        const outerTop = getLandmarkPoint(landmarks, 0, width, height, mirrored)
+        const outerBottom = getLandmarkPoint(landmarks, 17, width, height, mirrored)
+        const innerTop = getLandmarkPoint(landmarks, 13, width, height, mirrored)
+        const innerBottom = getLandmarkPoint(landmarks, 14, width, height, mirrored)
+
+        const outerH = outerTop && outerBottom ? Math.max(4, outerBottom.y - outerTop.y) : faceScale * 0.14
+        const innerGap = innerTop && innerBottom ? Math.max(0, innerBottom.y - innerTop.y) : 0
+        isMouthClosed = innerGap / outerH < 0.085
+
+        const blurPx = Math.max(0.9, Math.min(3.4, faceScale * 0.0085))
         maskCtx.filter = `blur(${blurPx.toFixed(1)}px)`
         maskCtx.beginPath()
         tracePolygon(maskCtx, landmarks, OUTER_LIP_INDICES, width, height, mirrored)
-        tracePolygon(maskCtx, landmarks, INNER_LIP_INDICES, width, height, mirrored)
         maskCtx.fillStyle = "#ffffff"
-        maskCtx.fill("evenodd")
+        if (isMouthClosed) {
+            maskCtx.fill("nonzero")
+        } else {
+            tracePolygon(maskCtx, landmarks, INNER_LIP_INDICES, width, height, mirrored)
+            maskCtx.fill("evenodd")
+        }
     } else if (zone === "cheek") {
         const drawCheekBlob = (centerIndices: number[], anchorIdx: number) => {
             let cx = 0
@@ -310,7 +525,12 @@ function paintZoneMask(
             cx /= valid
             cy /= valid
 
-            const radiusX = Math.max(18, faceScale * 0.145)
+            // 3D yaw foreshortening: receding cheek narrows horizontally and tucks inward
+            const sideSign = cx >= noseX ? 1 : -1
+            const foreshorten = Math.max(0.38, 1 - Math.max(0, sideSign * yaw) * 0.58)
+            cx -= (cx - noseX) * (1 - foreshorten) * 0.22
+
+            const radiusX = Math.max(16, faceScale * 0.145 * foreshorten)
             const radiusY = Math.max(14, faceScale * 0.105)
             const angle = anchor ? Math.atan2(cy - anchor.y, cx - anchor.x) : 0
 
@@ -319,8 +539,8 @@ function paintZoneMask(
             maskCtx.rotate(angle * 0.45)
             maskCtx.scale(1, radiusY / radiusX)
             const grad = maskCtx.createRadialGradient(0, 0, radiusX * 0.12, 0, 0, radiusX)
-            grad.addColorStop(0, "rgba(255,255,255,0.95)")
-            grad.addColorStop(0.55, "rgba(255,255,255,0.45)")
+            grad.addColorStop(0, "rgba(255,255,255,0.92)")
+            grad.addColorStop(0.55, "rgba(255,255,255,0.42)")
             grad.addColorStop(1, "rgba(255,255,255,0)")
             maskCtx.fillStyle = grad
             maskCtx.beginPath()
@@ -332,18 +552,37 @@ function paintZoneMask(
         drawCheekBlob([50, 123, 205], 116)
         drawCheekBlob([280, 352, 425], 345)
     } else if (zone === "eye") {
-        const blurPx = Math.max(2.5, Math.min(7, faceScale * 0.022))
+        const blurPx = Math.max(2.2, Math.min(6.5, faceScale * 0.019))
         maskCtx.filter = `blur(${blurPx.toFixed(1)}px)`
-        maskCtx.fillStyle = "#ffffff"
-        maskCtx.beginPath()
-        tracePolygon(maskCtx, landmarks, LEFT_UPPER_LID_INDICES, width, height, mirrored)
-        maskCtx.fill()
-        maskCtx.beginPath()
-        tracePolygon(maskCtx, landmarks, RIGHT_UPPER_LID_INDICES, width, height, mirrored)
-        maskCtx.fill()
+
+        const fillLid = (indices: readonly number[], topIdx: number, lashIdx: number) => {
+            const topPt = getLandmarkPoint(landmarks, topIdx, width, height, mirrored)
+            const lashPt = getLandmarkPoint(landmarks, lashIdx, width, height, mirrored)
+            if (
+                topPt &&
+                lashPt &&
+                typeof maskCtx.createLinearGradient === "function" &&
+                Math.abs(lashPt.y - topPt.y) > 2
+            ) {
+                const grad = maskCtx.createLinearGradient(0, topPt.y, 0, lashPt.y)
+                grad.addColorStop(0, "rgba(255,255,255,0.22)")
+                grad.addColorStop(0.6, "rgba(255,255,255,0.85)")
+                grad.addColorStop(1, "rgba(255,255,255,1)")
+                maskCtx.fillStyle = grad
+            } else {
+                maskCtx.fillStyle = "#ffffff"
+            }
+            maskCtx.beginPath()
+            tracePolygon(maskCtx, landmarks, indices, width, height, mirrored)
+            maskCtx.fill("nonzero")
+        }
+
+        fillLid(LEFT_UPPER_LID_INDICES, 27, 159)
+        fillLid(RIGHT_UPPER_LID_INDICES, 257, 386)
     }
 
     maskCtx.restore()
+    return { isMouthClosed }
 }
 
 function applyPigmentPass(
@@ -355,10 +594,12 @@ function applyPigmentPass(
     finish: TryOnFinish,
     intensity: number,
     exposureFactor: number,
+    lipLuminance: number,
+    opacity: number,
     clipBounds: { x: number; y: number; w: number; h: number }
 ) {
     const rgb = parseHexRgb(hex)
-    if (!rgb) return
+    if (!rgb || opacity <= 0.01) return
 
     const { width, height } = targetCtx.canvas
     const pigCtx = pigmentCanvas.getContext("2d")
@@ -373,35 +614,47 @@ function applyPigmentPass(
     pigCtx.restore()
 
     const clamped = Math.max(0.1, Math.min(1, intensity))
-    const luminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255
-    const chromaBoost = luminance > 0.55 ? 0.22 : 0.12
+    const shadeLuminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255
+    const chromaBoost = shadeLuminance > 0.55 ? 0.24 : 0.12
 
     targetCtx.save()
     targetCtx.beginPath()
     targetCtx.rect(clipBounds.x, clipBounds.y, clipBounds.w, clipBounds.h)
     targetCtx.clip()
 
+    // 0. Adaptive sheer coverage veil when light nudes/pastels sit over deeper natural lips
+    if (zone === "lip" && shadeLuminance > lipLuminance + 0.06 && finish !== "sheer") {
+        const lift = Math.min(0.24, (shadeLuminance - lipLuminance) * 0.45)
+        targetCtx.globalCompositeOperation = "source-over"
+        targetCtx.globalAlpha = lift * clamped * opacity
+        targetCtx.drawImage(pigmentCanvas, 0, 0)
+    }
+
     // 1. Multiply pass: adds authentic pigment depth while retaining lip creases & skin pores
-    const multiplyAlpha = Math.min(0.9, clamped * (zone === "lip" ? 0.72 : 0.55) * exposureFactor)
+    const finishMultiplyBias = finish === "matte" ? 1.06 : finish === "sheer" ? 0.72 : 1
+    const multiplyAlpha = Math.min(
+        0.92,
+        clamped * (zone === "lip" ? 0.72 : 0.55) * exposureFactor * finishMultiplyBias * opacity
+    )
     targetCtx.globalCompositeOperation = "multiply"
     targetCtx.globalAlpha = multiplyAlpha
     targetCtx.drawImage(pigmentCanvas, 0, 0)
 
-    // 2. Color + soft-light chroma pass: keeps light/bright corals & nudes accurate on natural skin
+    // 2. Color pass: locks accurate undertone across warm/cool skin tones
     targetCtx.globalCompositeOperation = "color"
-    targetCtx.globalAlpha = Math.min(0.85, clamped * (0.48 + chromaBoost))
+    targetCtx.globalAlpha = Math.min(0.86, clamped * (0.48 + chromaBoost) * opacity)
     targetCtx.drawImage(pigmentCanvas, 0, 0)
 
-    if (finish === "matte" || finish === "satin") {
-        targetCtx.globalCompositeOperation = "soft-light"
-        targetCtx.globalAlpha = Math.min(0.45, clamped * 0.35)
-        targetCtx.drawImage(pigmentCanvas, 0, 0)
-    }
+    // 3. Soft-light integration: velvety texture for matte/satin, delicate tint meld otherwise
+    const softLightWeight = finish === "matte" ? 0.38 : finish === "satin" ? 0.32 : 0.14
+    targetCtx.globalCompositeOperation = "soft-light"
+    targetCtx.globalAlpha = Math.min(0.45, clamped * softLightWeight * opacity)
+    targetCtx.drawImage(pigmentCanvas, 0, 0)
 
     targetCtx.restore()
 }
 
-function drawSpecularHighlights(
+function drawLipDepthAndSpeculars(
     targetCtx: CanvasRenderingContext2D,
     landmarks: FaceLandmark[],
     zone: TryOnZone,
@@ -410,38 +663,133 @@ function drawSpecularHighlights(
     width: number,
     height: number,
     mirrored: boolean,
-    faceScale: number,
+    pose: FacePose,
+    isMouthClosed: boolean,
+    opacity: number,
     clipBounds: { x: number; y: number; w: number; h: number }
 ) {
-    if (finish !== "gloss" && finish !== "shimmer") return
-    if (zone !== "lip") return
+    if (opacity <= 0.01) return
+    const { faceScale, rollAngle } = pose
 
-    const leftInner = getLandmarkPoint(landmarks, 87, width, height, mirrored)
-    const centerInner = getLandmarkPoint(landmarks, 14, width, height, mirrored)
-    const rightInner = getLandmarkPoint(landmarks, 317, width, height, mirrored)
-    const centerOuter = getLandmarkPoint(landmarks, 17, width, height, mirrored)
-    if (!leftInner || !centerInner || !rightInner || !centerOuter) return
+    if (zone === "lip") {
+        const leftInner = getLandmarkPoint(landmarks, 87, width, height, mirrored)
+        const centerInner = getLandmarkPoint(landmarks, 14, width, height, mirrored)
+        const centerUpperInner = getLandmarkPoint(landmarks, 13, width, height, mirrored)
+        const rightInner = getLandmarkPoint(landmarks, 317, width, height, mirrored)
+        const centerOuter = getLandmarkPoint(landmarks, 17, width, height, mirrored)
+        const cupidCenter = getLandmarkPoint(landmarks, 0, width, height, mirrored)
+        if (!leftInner || !centerInner || !rightInner || !centerOuter) return
 
-    const shineY = (centerInner.y + centerOuter.y) * 0.5
-    const shineWidth = Math.hypot(rightInner.x - leftInner.x, rightInner.y - leftInner.y) * 0.75
-    const shineHeight = Math.max(2, Math.abs(centerOuter.y - centerInner.y) * 0.28)
+        targetCtx.save()
+        targetCtx.beginPath()
+        targetCtx.rect(clipBounds.x, clipBounds.y, clipBounds.w, clipBounds.h)
+        targetCtx.clip()
 
-    targetCtx.save()
-    targetCtx.beginPath()
-    targetCtx.rect(clipBounds.x, clipBounds.y, clipBounds.w, clipBounds.h)
-    targetCtx.clip()
+        // Subtle lip parting seam AO when mouth is closed so top/bottom lips keep 3D definition
+        if (isMouthClosed && centerUpperInner) {
+            const seamX = (centerUpperInner.x + centerInner.x) * 0.5
+            const seamY = (centerUpperInner.y + centerInner.y) * 0.5
+            const seamW = Math.hypot(rightInner.x - leftInner.x, rightInner.y - leftInner.y) * 0.42
+            const seamH = Math.max(1.2, faceScale * 0.008)
+            targetCtx.save()
+            targetCtx.translate(seamX, seamY)
+            targetCtx.rotate(rollAngle)
+            targetCtx.globalCompositeOperation = "multiply"
+            targetCtx.filter = `blur(${Math.max(1, faceScale * 0.008).toFixed(1)}px)`
+            targetCtx.fillStyle = `rgba(38, 12, 18, ${(0.18 * intensity * opacity).toFixed(2)})`
+            targetCtx.beginPath()
+            targetCtx.ellipse(0, 0, Math.max(6, seamW), seamH, 0, 0, Math.PI * 2)
+            targetCtx.fill()
+            targetCtx.restore()
+        }
 
-    targetCtx.globalCompositeOperation = "screen"
-    targetCtx.filter = `blur(${Math.max(1.5, faceScale * 0.012).toFixed(1)}px)`
-    targetCtx.fillStyle =
-        finish === "gloss"
-            ? `rgba(255, 255, 255, ${(0.28 + intensity * 0.22).toFixed(2)})`
-            : `rgba(255, 245, 250, ${(0.18 + intensity * 0.16).toFixed(2)})`
+        // Specular & diffuse curvature sheen oriented to head roll angle
+        if (finish === "gloss" || finish === "shimmer" || finish === "satin" || finish === "matte") {
+            const shineY = (centerInner.y + centerOuter.y) * 0.48
+            const shineWidth = Math.hypot(rightInner.x - leftInner.x, rightInner.y - leftInner.y) * 0.72
+            const shineHeight = Math.max(2, Math.abs(centerOuter.y - centerInner.y) * 0.25)
 
-    targetCtx.beginPath()
-    targetCtx.ellipse(centerInner.x, shineY, Math.max(4, shineWidth * 0.45), shineHeight, 0, 0, Math.PI * 2)
-    targetCtx.fill()
-    targetCtx.restore()
+            targetCtx.save()
+            targetCtx.translate(centerInner.x, shineY)
+            targetCtx.rotate(rollAngle)
+
+            if (finish === "gloss") {
+                targetCtx.globalCompositeOperation = "screen"
+                targetCtx.filter = `blur(${Math.max(1.2, faceScale * 0.009).toFixed(1)}px)`
+                targetCtx.fillStyle = `rgba(255, 255, 255, ${((0.32 + intensity * 0.22) * opacity).toFixed(2)})`
+                targetCtx.beginPath()
+                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.42), shineHeight * 0.88, 0, 0, Math.PI * 2)
+                targetCtx.fill()
+
+                // Crisp liquid specular catchlight pinpoints
+                targetCtx.filter = `blur(${Math.max(0.6, faceScale * 0.004).toFixed(1)}px)`
+                targetCtx.fillStyle = `rgba(255, 255, 255, ${(0.42 * opacity).toFixed(2)})`
+                targetCtx.beginPath()
+                targetCtx.ellipse(-shineWidth * 0.14, -shineHeight * 0.1, Math.max(2.5, shineWidth * 0.16), Math.max(1.2, shineHeight * 0.38), 0, 0, Math.PI * 2)
+                targetCtx.fill()
+                targetCtx.beginPath()
+                targetCtx.ellipse(shineWidth * 0.17, 0, Math.max(2, shineWidth * 0.09), Math.max(1, shineHeight * 0.32), 0, 0, Math.PI * 2)
+                targetCtx.fill()
+            } else if (finish === "shimmer") {
+                targetCtx.globalCompositeOperation = "screen"
+                targetCtx.filter = `blur(${Math.max(1.4, faceScale * 0.011).toFixed(1)}px)`
+                targetCtx.fillStyle = `rgba(255, 244, 248, ${((0.2 + intensity * 0.16) * opacity).toFixed(2)})`
+                targetCtx.beginPath()
+                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.45), shineHeight, 0, 0, Math.PI * 2)
+                targetCtx.fill()
+            } else if (finish === "satin") {
+                targetCtx.globalCompositeOperation = "screen"
+                targetCtx.filter = `blur(${Math.max(2, faceScale * 0.015).toFixed(1)}px)`
+                targetCtx.fillStyle = `rgba(255, 250, 252, ${((0.1 + intensity * 0.07) * opacity).toFixed(2)})`
+                targetCtx.beginPath()
+                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.4), shineHeight * 0.85, 0, 0, Math.PI * 2)
+                targetCtx.fill()
+            } else if (finish === "matte") {
+                targetCtx.globalCompositeOperation = "soft-light"
+                targetCtx.filter = `blur(${Math.max(2.5, faceScale * 0.018).toFixed(1)}px)`
+                targetCtx.fillStyle = `rgba(255, 248, 250, ${(0.08 * opacity).toFixed(2)})`
+                targetCtx.beginPath()
+                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.35), shineHeight * 0.75, 0, 0, Math.PI * 2)
+                targetCtx.fill()
+            }
+            targetCtx.restore()
+
+            // Subtle upper Cupid's bow sheen for gloss/shimmer
+            if ((finish === "gloss" || finish === "shimmer") && cupidCenter && centerUpperInner) {
+                const bowY = (cupidCenter.y + centerUpperInner.y) * 0.55
+                targetCtx.save()
+                targetCtx.translate(cupidCenter.x, bowY)
+                targetCtx.rotate(rollAngle)
+                targetCtx.globalCompositeOperation = "screen"
+                targetCtx.filter = `blur(${Math.max(1.1, faceScale * 0.008).toFixed(1)}px)`
+                targetCtx.fillStyle = `rgba(255, 252, 255, ${((finish === "gloss" ? 0.16 : 0.12) * opacity).toFixed(2)})`
+                targetCtx.beginPath()
+                targetCtx.ellipse(0, 0, Math.max(3, shineWidth * 0.24), Math.max(1.2, shineHeight * 0.42), 0, 0, Math.PI * 2)
+                targetCtx.fill()
+                targetCtx.restore()
+            }
+        }
+
+        targetCtx.restore()
+    } else if (finish === "shimmer" && zone === "eye") {
+        // Subtle metallic lid-center pop on left/right eyelids
+        const leftLid = getLandmarkPoint(landmarks, 159, width, height, mirrored)
+        const rightLid = getLandmarkPoint(landmarks, 386, width, height, mirrored)
+        targetCtx.save()
+        targetCtx.beginPath()
+        targetCtx.rect(clipBounds.x, clipBounds.y, clipBounds.w, clipBounds.h)
+        targetCtx.clip()
+        targetCtx.globalCompositeOperation = "screen"
+        targetCtx.filter = `blur(${Math.max(1.5, faceScale * 0.012).toFixed(1)}px)`
+        targetCtx.fillStyle = `rgba(255, 248, 252, ${((0.14 + intensity * 0.12) * opacity).toFixed(2)})`
+        for (const pt of [leftLid, rightLid]) {
+            if (!pt) continue
+            targetCtx.beginPath()
+            targetCtx.ellipse(pt.x, pt.y - faceScale * 0.018, Math.max(3, faceScale * 0.035), Math.max(2, faceScale * 0.018), rollAngle, 0, Math.PI * 2)
+            targetCtx.fill()
+        }
+        targetCtx.restore()
+    }
 }
 
 export function renderTryOnOverlay(
@@ -460,16 +808,12 @@ export function renderTryOnOverlay(
         splitRatio = 0.5,
         compareHex = null,
         mirrored = false,
+        opacity = 1,
     } = options
 
-    if (!landmarks || landmarks.length < 450 || width <= 0 || height <= 0) return
+    if (!landmarks || landmarks.length < 450 || width <= 0 || height <= 0 || opacity <= 0.01) return
 
-    const leftEye = getLandmarkPoint(landmarks, 33, width, height, mirrored)
-    const rightEye = getLandmarkPoint(landmarks, 263, width, height, mirrored)
-    const faceScale =
-        leftEye && rightEye
-            ? Math.max(60, Math.hypot(rightEye.x - leftEye.x, rightEye.y - leftEye.y) * 2.2)
-            : Math.min(width, height) * 0.4
+    const pose = computeFacePose(landmarks, width, height, mirrored)
 
     offscreenMaskCanvas = ensureCanvas(offscreenMaskCanvas, width, height)
     offscreenPigmentCanvas = ensureCanvas(offscreenPigmentCanvas, width, height)
@@ -477,12 +821,11 @@ export function renderTryOnOverlay(
     const maskCtx = offscreenMaskCanvas.getContext("2d")
     if (!maskCtx) return
 
-    const exposureFactor = estimateAmbientExposure(targetCtx, landmarks, width, height, mirrored)
-    paintZoneMask(maskCtx, landmarks, zone, width, height, mirrored, faceScale)
+    const { exposureFactor, lipLuminance } = estimateSceneLighting(targetCtx, landmarks, width, height, mirrored)
+    const { isMouthClosed } = paintZoneMask(maskCtx, landmarks, zone, width, height, mirrored, pose)
 
     if (splitMode === "compare" && compareHex && isValidTryOnHex(compareHex)) {
-        const noseTip = getLandmarkPoint(landmarks, 1, width, height, mirrored)
-        const midX = Math.round(noseTip ? noseTip.x : width * 0.5)
+        const midX = Math.round(pose.noseX)
 
         const leftClip = { x: 0, y: 0, w: midX, h: height }
         const rightClip = { x: midX, y: 0, w: width - midX, h: height }
@@ -496,9 +839,24 @@ export function renderTryOnOverlay(
             finish,
             intensity,
             exposureFactor,
+            lipLuminance,
+            opacity,
             leftClip
         )
-        drawSpecularHighlights(targetCtx, landmarks, zone, finish, intensity, width, height, mirrored, faceScale, leftClip)
+        drawLipDepthAndSpeculars(
+            targetCtx,
+            landmarks,
+            zone,
+            finish,
+            intensity,
+            width,
+            height,
+            mirrored,
+            pose,
+            isMouthClosed,
+            opacity,
+            leftClip
+        )
 
         applyPigmentPass(
             targetCtx,
@@ -509,9 +867,24 @@ export function renderTryOnOverlay(
             finish,
             intensity,
             exposureFactor,
+            lipLuminance,
+            opacity,
             rightClip
         )
-        drawSpecularHighlights(targetCtx, landmarks, zone, finish, intensity, width, height, mirrored, faceScale, rightClip)
+        drawLipDepthAndSpeculars(
+            targetCtx,
+            landmarks,
+            zone,
+            finish,
+            intensity,
+            width,
+            height,
+            mirrored,
+            pose,
+            isMouthClosed,
+            opacity,
+            rightClip
+        )
         return
     }
 
@@ -532,7 +905,22 @@ export function renderTryOnOverlay(
         finish,
         intensity,
         exposureFactor,
+        lipLuminance,
+        opacity,
         clip
     )
-    drawSpecularHighlights(targetCtx, landmarks, zone, finish, intensity, width, height, mirrored, faceScale, clip)
+    drawLipDepthAndSpeculars(
+        targetCtx,
+        landmarks,
+        zone,
+        finish,
+        intensity,
+        width,
+        height,
+        mirrored,
+        pose,
+        isMouthClosed,
+        opacity,
+        clip
+    )
 }

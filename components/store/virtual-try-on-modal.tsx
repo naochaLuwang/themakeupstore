@@ -14,6 +14,7 @@ import {
     RefreshCw,
 } from "lucide-react"
 import {
+    LandmarkPhysicsFilter,
     detectTryOnProfile,
     isValidTryOnHex,
     renderTryOnOverlay,
@@ -45,6 +46,33 @@ interface VirtualTryOnModalProps {
 
 type SourceMode = "camera" | "photo"
 type SplitMode = "single" | "before-after" | "compare"
+
+interface ContainedRect {
+    left: number
+    top: number
+    width: number
+    height: number
+}
+
+function getContainedRect(
+    containerWidth: number,
+    containerHeight: number,
+    mediaWidth: number,
+    mediaHeight: number
+): ContainedRect {
+    if (containerWidth <= 0 || containerHeight <= 0 || mediaWidth <= 0 || mediaHeight <= 0) {
+        return { left: 0, top: 0, width: containerWidth, height: containerHeight }
+    }
+    const scale = Math.min(containerWidth / mediaWidth, containerHeight / mediaHeight)
+    const width = mediaWidth * scale
+    const height = mediaHeight * scale
+    return {
+        left: (containerWidth - width) * 0.5,
+        top: (containerHeight - height) * 0.5,
+        width,
+        height,
+    }
+}
 
 const MEDIAPIPE_WASM_URL =
     "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
@@ -116,19 +144,6 @@ async function loadFaceLandmarker(
     return cachedLandmarker
 }
 
-function smoothLandmarks(
-    prev: FaceLandmark[] | null,
-    next: FaceLandmark[],
-    alpha = 0.65
-): FaceLandmark[] {
-    if (!prev || prev.length !== next.length) return next
-    return next.map((pt, i) => ({
-        x: prev[i].x + (pt.x - prev[i].x) * alpha,
-        y: prev[i].y + (pt.y - prev[i].y) * alpha,
-        z: pt.z,
-    }))
-}
-
 export function VirtualTryOnModal({
     open,
     onClose,
@@ -172,14 +187,44 @@ export function VirtualTryOnModal({
     const [photoLandmarks, setPhotoLandmarks] = useState<FaceLandmark[] | null>(null)
 
     const canvasRef = useRef<HTMLCanvasElement>(null)
+    const stageRef = useRef<HTMLDivElement>(null)
     const videoRef = useRef<HTMLVideoElement | null>(null)
     const streamRef = useRef<MediaStream | null>(null)
     const rafRef = useRef<number | null>(null)
-    const smoothedRef = useRef<FaceLandmark[] | null>(null)
+    const physicsFilterRef = useRef<LandmarkPhysicsFilter | null>(null)
+    const trackingRef = useRef<{ landmarks: FaceLandmark[] | null; opacity: number }>({
+        landmarks: null,
+        opacity: 0,
+    })
+    const lastDetectedRef = useRef<boolean>(true)
     const lastVideoTimeRef = useRef<number>(-1)
     const lastTsRef = useRef<number>(0)
+    const mediaDimsRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
     const photoInputRef = useRef<HTMLInputElement>(null)
     const draggingSplitRef = useRef(false)
+    const [containedBox, setContainedBox] = useState<ContainedRect | null>(null)
+
+    const syncContainedBox = useCallback(() => {
+        const stage = stageRef.current
+        const canvas = canvasRef.current
+        if (!stage || !canvas || canvas.width <= 0 || canvas.height <= 0) return
+        const sRect = stage.getBoundingClientRect()
+        const cRect = canvas.getBoundingClientRect()
+        const rect = getContainedRect(cRect.width, cRect.height, canvas.width, canvas.height)
+        setContainedBox({
+            left: cRect.left - sRect.left + rect.left,
+            top: cRect.top - sRect.top + rect.top,
+            width: rect.width,
+            height: rect.height,
+        })
+    }, [])
+
+    useEffect(() => {
+        if (!open) return
+        const handleResize = () => syncContainedBox()
+        window.addEventListener("resize", handleResize)
+        return () => window.removeEventListener("resize", handleResize)
+    }, [open, syncContainedBox])
 
     const primaryVariant = useMemo(
         () => validVariants.find((v) => v.id === primaryId) || validVariants[0] || null,
@@ -225,8 +270,11 @@ export function VirtualTryOnModal({
         if (videoRef.current) {
             videoRef.current.srcObject = null
         }
-        smoothedRef.current = null
+        physicsFilterRef.current?.reset()
+        trackingRef.current = { landmarks: null, opacity: 0 }
+        lastDetectedRef.current = true
         lastVideoTimeRef.current = -1
+        mediaDimsRef.current = { w: 0, h: 0 }
     }, [])
 
     useEffect(() => {
@@ -265,17 +313,48 @@ export function VirtualTryOnModal({
                         .getUserMedia({
                             video: {
                                 facingMode: "user",
-                                width: { ideal: isPortrait ? 720 : 1280 },
-                                height: { ideal: isPortrait ? 1280 : 720 },
+                                // Prefer native 4:3 / 3:4 sensor FOV so mobile phones do not crop to narrow 16:9
+                                width: { ideal: isPortrait ? 960 : 1280 },
+                                height: { ideal: isPortrait ? 1280 : 960 },
+                                aspectRatio: { ideal: isPortrait ? 3 / 4 : 4 / 3 },
                             },
                             audio: false,
                         })
+                        .catch(() =>
+                            navigator.mediaDevices.getUserMedia({
+                                video: { facingMode: "user" },
+                                audio: false,
+                            })
+                        )
                         .catch(() => navigator.mediaDevices.getUserMedia({ video: true, audio: false })),
                 ])
 
                 if (cancelled) {
                     stream.getTracks().forEach((t) => t.stop())
                     return
+                }
+
+                // Reset hardware digital zoom to widest 1x FOV if supported by the device camera
+                const [videoTrack] = stream.getVideoTracks()
+                if (videoTrack && typeof videoTrack.getCapabilities === "function") {
+                    try {
+                        const caps = videoTrack.getCapabilities() as MediaTrackCapabilities & {
+                            zoom?: { min?: number; max?: number }
+                        }
+                        if (typeof caps?.zoom?.min === "number") {
+                            await videoTrack.applyConstraints({
+                                advanced: [{ zoom: caps.zoom.min } as MediaTrackConstraintSet],
+                            })
+                        }
+                    } catch {
+                        // Hardware does not expose adjustable zoom; safe to ignore
+                    }
+                }
+
+                if (!physicsFilterRef.current) {
+                    physicsFilterRef.current = new LandmarkPhysicsFilter()
+                } else {
+                    physicsFilterRef.current.reset()
                 }
 
                 streamRef.current = stream
@@ -299,6 +378,10 @@ export function VirtualTryOnModal({
                             canvas.width = vw
                             canvas.height = vh
                         }
+                        if (mediaDimsRef.current.w !== vw || mediaDimsRef.current.h !== vh) {
+                            mediaDimsRef.current = { w: vw, h: vh }
+                            syncContainedBox()
+                        }
 
                         const ctx = canvas.getContext("2d")
                         if (ctx) {
@@ -311,26 +394,29 @@ export function VirtualTryOnModal({
 
                             if (video.currentTime !== lastVideoTimeRef.current) {
                                 lastVideoTimeRef.current = video.currentTime
-                                const ts = Math.max(lastTsRef.current + 1, Math.round(performance.now()))
+                                const nowMs = performance.now()
+                                const ts = Math.max(lastTsRef.current + 1, Math.round(nowMs))
                                 lastTsRef.current = ts
                                 try {
                                     const res = landmarker.detectForVideo(video, ts)
                                     const raw = res.faceLandmarks?.[0]
-                                    if (raw && raw.length >= 450) {
-                                        smoothedRef.current = smoothLandmarks(smoothedRef.current, raw, 0.68)
-                                        setFaceDetected(true)
-                                    } else {
-                                        smoothedRef.current = null
-                                        setFaceDetected(false)
+                                    const filtered = physicsFilterRef.current!.update(raw, nowMs)
+                                    trackingRef.current = {
+                                        landmarks: filtered.landmarks,
+                                        opacity: filtered.opacity,
+                                    }
+                                    if (filtered.detected !== lastDetectedRef.current) {
+                                        lastDetectedRef.current = filtered.detected
+                                        setFaceDetected(filtered.detected)
                                     }
                                 } catch {
                                     // Keep last valid frame smoothly
                                 }
                             }
 
-                            const landmarks = smoothedRef.current
+                            const { landmarks, opacity } = trackingRef.current
                             const cfg = renderConfigRef.current
-                            if (landmarks && isValidTryOnHex(cfg.primaryHex)) {
+                            if (landmarks && opacity > 0.01 && isValidTryOnHex(cfg.primaryHex)) {
                                 renderTryOnOverlay(ctx, {
                                     width: vw,
                                     height: vh,
@@ -343,6 +429,7 @@ export function VirtualTryOnModal({
                                     splitMode: cfg.splitMode,
                                     splitRatio: cfg.splitRatio,
                                     mirrored: true,
+                                    opacity,
                                 })
                             }
                         }
@@ -368,7 +455,7 @@ export function VirtualTryOnModal({
             cancelled = true
             stopCamera()
         }
-    }, [open, sourceMode, stopCamera])
+    }, [open, sourceMode, stopCamera, syncContainedBox])
 
     // Re-render uploaded selfie whenever shade, intensity, or split changes
     useEffect(() => {
@@ -384,6 +471,7 @@ export function VirtualTryOnModal({
             canvas.width = w
             canvas.height = h
         }
+        syncContainedBox()
 
         const ctx = canvas.getContext("2d")
         if (!ctx) return
@@ -417,6 +505,7 @@ export function VirtualTryOnModal({
         intensity,
         splitMode,
         splitRatio,
+        syncContainedBox,
     ])
 
     const handleUploadPhoto = async (file: File | undefined) => {
@@ -452,6 +541,17 @@ export function VirtualTryOnModal({
     }
 
     const updateSplitFromPointer = (clientX: number, rect: DOMRect) => {
+        const canvas = canvasRef.current
+        if (canvas && canvas.width > 0 && canvas.height > 0) {
+            const cRect = canvas.getBoundingClientRect()
+            const inner = getContainedRect(cRect.width, cRect.height, canvas.width, canvas.height)
+            if (inner.width > 0) {
+                const mediaLeft = cRect.left + inner.left
+                const ratio = Math.max(0.08, Math.min(0.92, (clientX - mediaLeft) / inner.width))
+                setSplitRatio(ratio)
+                return
+            }
+        }
         if (rect.width <= 0) return
         const ratio = Math.max(0.08, Math.min(0.92, (clientX - rect.left) / rect.width))
         setSplitRatio(ratio)
@@ -515,9 +615,10 @@ export function VirtualTryOnModal({
                 </button>
             </div>
 
-            {/* Viewport (full 100dvh edge-to-edge on mobile) */}
+            {/* Viewport (full 100dvh studio backdrop; uncropped full-FOV camera framed safely between bars on mobile) */}
             <div
-                className="relative flex-1 h-full w-full bg-black md:bg-zinc-950 flex items-center justify-center overflow-hidden select-none"
+                ref={stageRef}
+                className="relative flex-1 min-h-0 h-full w-full bg-black md:bg-zinc-950 flex items-center justify-center overflow-hidden select-none pt-[max(6.75rem,calc(env(safe-area-inset-top)+6rem))] pb-[max(12.75rem,calc(env(safe-area-inset-bottom)+12rem))] md:p-0"
                 onPointerDown={(e) => {
                     if (splitMode !== "before-after") return
                     draggingSplitRef.current = true
@@ -536,11 +637,7 @@ export function VirtualTryOnModal({
             >
                 <canvas
                     ref={canvasRef}
-                    className={
-                        sourceMode === "camera"
-                            ? "w-full h-full object-cover md:object-contain"
-                            : "max-h-full max-w-full w-auto h-full object-contain"
-                    }
+                    className="w-full h-full object-contain"
                 />
 
                 {/* Top Floating Source + Mode Bar */}
@@ -599,17 +696,25 @@ export function VirtualTryOnModal({
                 {/* Before/After Interactive Split Line */}
                 {splitMode === "before-after" && !loadingAI && !cameraError && (
                     <div
-                        className="absolute inset-y-0 z-10 pointer-events-none"
-                        style={{ left: `${splitRatio * 100}%` }}
+                        className="absolute z-10 pointer-events-none"
+                        style={
+                            containedBox && containedBox.width > 0
+                                ? {
+                                      left: `${containedBox.left + containedBox.width * splitRatio}px`,
+                                      top: `${containedBox.top}px`,
+                                      height: `${containedBox.height}px`,
+                                  }
+                                : { left: `${splitRatio * 100}%`, top: 0, bottom: 0 }
+                        }
                     >
                         <div className="w-0.5 h-full bg-white/90 shadow-[0_0_8px_rgba(0,0,0,0.6)]" />
                         <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-white text-slate-900 shadow-lg flex items-center justify-center">
                             <Columns2 className="w-4 h-4" />
                         </div>
-                        <span className="absolute bottom-[215px] md:bottom-4 right-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="absolute bottom-3 right-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                             Before
                         </span>
-                        <span className="absolute bottom-[215px] md:bottom-4 left-3 rounded-full bg-[#fc2779]/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="absolute bottom-3 left-3 rounded-full bg-[#fc2779]/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                             After
                         </span>
                     </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 import {
+    LandmarkPhysicsFilter,
     detectTryOnProfile,
     inferTryOnFinish,
     isValidTryOnHex,
@@ -46,6 +47,9 @@ function makeFakeCanvas(width = 400, height = 400) {
             ops.push(`fill:${rule || "nonzero"}`)
         }),
         createRadialGradient: vi.fn(() => ({
+            addColorStop: vi.fn(),
+        })),
+        createLinearGradient: vi.fn(() => ({
             addColorStop: vi.fn(),
         })),
         getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([190, 150, 130, 255]) })),
@@ -120,6 +124,111 @@ describe("virtual-try-on engine", () => {
         expect(ops).toContain("multiply")
         expect(ops).toContain("color")
         expect(ops).toContain("fill:nonzero")
+        spy.mockRestore()
+    })
+
+    it("uses 1-Euro smoothing when still, responds fast on movement, and coasts brief dropouts", () => {
+        const filter = new LandmarkPhysicsFilter()
+        const base = makeFakeLandmarks()
+        base[33] = { x: 0.35, y: 0.4, z: 0 }
+        base[263] = { x: 0.65, y: 0.4, z: 0 }
+
+        const t0 = filter.update(base, 1000)
+        expect(t0.detected).toBe(true)
+        expect(t0.opacity).toBe(1)
+
+        // Small jitter while still should be heavily damped (< 35% of jitter)
+        const jittered = base.map((p) => ({ ...p }))
+        jittered[0] = { x: base[0].x + 0.002, y: base[0].y + 0.002, z: 0 }
+        const t1 = filter.update(jittered, 1033)
+        expect(Math.abs(t1.landmarks![0].x - base[0].x)).toBeLessThan(0.001)
+
+        // Fast jump should ramp cutoff up so tracking locks closely
+        const moved = base.map((p) => ({ x: p.x + 0.25, y: p.y, z: 0 }))
+        const t2 = filter.update(moved, 1066)
+        expect(t2.landmarks![0].x - t1.landmarks![0].x).toBeGreaterThan(0.15)
+
+        // First dropped frame holds smoothly at opacity 1; subsequent drop frames fade linearly
+        const drop1 = filter.update(null, 1120)
+        expect(drop1.detected).toBe(true)
+        expect(drop1.landmarks).not.toBeNull()
+        expect(drop1.opacity).toBe(1)
+
+        const drop2 = filter.update(null, 1190)
+        expect(drop2.detected).toBe(true)
+        expect(drop2.opacity).toBeGreaterThan(0.5)
+        expect(drop2.opacity).toBeLessThan(1)
+
+        // Prolonged dropout expires cleanly
+        const dropExpired = filter.update(null, 1400)
+        expect(dropExpired.detected).toBe(false)
+        expect(dropExpired.landmarks).toBeNull()
+        expect(dropExpired.opacity).toBe(0)
+    })
+
+    it("switches between solid closed-mouth fill and evenodd open-mouth teeth cutout", async () => {
+        vi.resetModules()
+        const { renderTryOnOverlay: renderFresh } = await import("./virtual-try-on")
+
+        const fakeOffscreen = () => makeFakeCanvas()
+        const origCreateElement = document.createElement.bind(document)
+        const maskOps: string[] = []
+        const spy = vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
+            if (tag === "canvas") {
+                const { ctx } = fakeOffscreen()
+                const origFill = ctx.fill
+                ctx.fill = ((rule?: CanvasFillRule) => {
+                    maskOps.push(`fill:${rule || "nonzero"}`)
+                    return (origFill as (r?: CanvasFillRule) => void)(rule)
+                }) as typeof ctx.fill
+                return {
+                    width: 400,
+                    height: 400,
+                    getContext: () => ctx,
+                } as unknown as HTMLCanvasElement
+            }
+            return origCreateElement(tag)
+        })
+
+        // Closed mouth (landmarks 13 & 14 nearly touching)
+        const closedLandmarks = makeFakeLandmarks()
+        closedLandmarks[0] = { x: 0.5, y: 0.6, z: 0 }
+        closedLandmarks[13] = { x: 0.5, y: 0.64, z: 0 }
+        closedLandmarks[14] = { x: 0.5, y: 0.642, z: 0 }
+        closedLandmarks[17] = { x: 0.5, y: 0.7, z: 0 }
+
+        const { ctx: closedCtx } = makeFakeCanvas()
+        renderFresh(closedCtx, {
+            width: 400,
+            height: 400,
+            landmarks: closedLandmarks,
+            zone: "lip",
+            finish: "matte",
+            primaryHex: "#c94a5a",
+            intensity: 0.75,
+        })
+        expect(maskOps).toContain("fill:nonzero")
+
+        maskOps.length = 0
+
+        // Open mouth (smiling/speaking)
+        const openLandmarks = makeFakeLandmarks()
+        openLandmarks[0] = { x: 0.5, y: 0.6, z: 0 }
+        openLandmarks[13] = { x: 0.5, y: 0.63, z: 0 }
+        openLandmarks[14] = { x: 0.5, y: 0.675, z: 0 }
+        openLandmarks[17] = { x: 0.5, y: 0.72, z: 0 }
+
+        const { ctx: openCtx } = makeFakeCanvas()
+        renderFresh(openCtx, {
+            width: 400,
+            height: 400,
+            landmarks: openLandmarks,
+            zone: "lip",
+            finish: "gloss",
+            primaryHex: "#c94a5a",
+            intensity: 0.75,
+        })
+        expect(maskOps).toContain("fill:evenodd")
         spy.mockRestore()
     })
 })
