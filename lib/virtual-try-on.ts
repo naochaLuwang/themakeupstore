@@ -62,10 +62,10 @@ export class LandmarkPhysicsFilter {
     private missStartedAt: number | null = null
 
     constructor(options: LandmarkFilterOptions = {}) {
-        this.minCutoff = options.minCutoff ?? 1.6
-        this.beta = options.beta ?? 7.5
-        this.dCutoff = options.dCutoff ?? 1.2
-        this.coastMs = options.coastMs ?? 180
+        this.minCutoff = options.minCutoff ?? 3.8
+        this.beta = options.beta ?? 35.0
+        this.dCutoff = options.dCutoff ?? 8.0
+        this.coastMs = options.coastMs ?? 90
     }
 
     reset() {
@@ -147,19 +147,11 @@ export class LandmarkPhysicsFilter {
 
         const dt = Math.max(1 / 120, Math.min(0.05, (timestampMs - this.lastTimestampMs) / 1000))
         this.lastTimestampMs = timestampMs
-        const damping = Math.exp(-elapsed / 65)
+        void dt
         const opacity = Math.max(0, 1 - elapsed / this.coastMs)
 
-        const coasted: FaceLandmark[] = this.prevPos.map((pt, i) => {
-            const v = this.prevVel[i]
-            return {
-                x: Math.max(0, Math.min(1, pt.x + v.x * dt * damping * 0.5)),
-                y: Math.max(0, Math.min(1, pt.y + v.y * dt * damping * 0.5)),
-                z: pt.z ?? 0,
-            }
-        })
-        this.prevPos = coasted
-        return { landmarks: coasted, opacity, detected: true }
+        // Hold last steady pose gently during brief drops without extrapolating overshoot
+        return { landmarks: this.prevPos, opacity, detected: true }
     }
 }
 
@@ -346,16 +338,35 @@ function tracePolygon(
     }
     if (pts.length < 3) return
 
+    const n = pts.length
     ctx.moveTo(pts[0].x, pts[0].y)
-    for (let i = 1; i < pts.length; i++) {
-        const prev = pts[i - 1]
-        const curr = pts[i]
-        const mx = (prev.x + curr.x) / 2
-        const my = (prev.y + curr.y) / 2
-        ctx.quadraticCurveTo(prev.x, prev.y, mx, my)
+    if (typeof ctx.bezierCurveTo === "function") {
+        // Closed Catmull-Rom spline passing directly through every landmark vertex (zero inward corner shrink)
+        const tension = 0.45
+        for (let i = 0; i < n; i++) {
+            const p0 = pts[(i - 1 + n) % n]
+            const p1 = pts[i]
+            const p2 = pts[(i + 1) % n]
+            const p3 = pts[(i + 2) % n]
+
+            const cp1x = p1.x + ((p2.x - p0.x) * tension) / 3
+            const cp1y = p1.y + ((p2.y - p0.y) * tension) / 3
+            const cp2x = p2.x - ((p3.x - p1.x) * tension) / 3
+            const cp2y = p2.y - ((p3.y - p1.y) * tension) / 3
+
+            ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y)
+        }
+    } else {
+        for (let i = 1; i < n; i++) {
+            const prev = pts[i - 1]
+            const curr = pts[i]
+            const mx = (prev.x + curr.x) / 2
+            const my = (prev.y + curr.y) / 2
+            ctx.quadraticCurveTo(prev.x, prev.y, mx, my)
+        }
+        const last = pts[n - 1]
+        ctx.quadraticCurveTo(last.x, last.y, pts[0].x, pts[0].y)
     }
-    const last = pts[pts.length - 1]
-    ctx.quadraticCurveTo(last.x, last.y, pts[0].x, pts[0].y)
     ctx.closePath()
 }
 
@@ -363,6 +374,7 @@ let offscreenMaskCanvas: HTMLCanvasElement | null = null
 let offscreenPigmentCanvas: HTMLCanvasElement | null = null
 let smoothedExposureEma: number | null = null
 let smoothedLipLumEma: number | null = null
+let lightingFrameCounter = 0
 
 function ensureCanvas(
     existing: HTMLCanvasElement | null,
@@ -455,19 +467,25 @@ function estimateSceneLighting(
     height: number,
     mirrored: boolean
 ): { exposureFactor: number; lipLuminance: number } {
-    const skinAvg = sampleIndicesLuminance(ctx, landmarks, [10, 151, 9, 50, 280], width, height, mirrored)
-    const rawExposure =
-        skinAvg !== null ? Math.max(0.78, Math.min(1.18, 0.72 + skinAvg * 0.55)) : 1
-    smoothedExposureEma =
-        smoothedExposureEma === null ? rawExposure : smoothedExposureEma + (rawExposure - smoothedExposureEma) * 0.25
+    // Sample every 16 frames to avoid synchronous GPU->CPU getImageData stalls on mobile live video
+    const shouldSample = smoothedExposureEma === null || lightingFrameCounter % 16 === 0
+    lightingFrameCounter = (lightingFrameCounter + 1) % 1024
 
-    const rawLipLum = sampleIndicesLuminance(ctx, landmarks, [13, 14, 17, 0], width, height, mirrored) ?? 0.45
-    smoothedLipLumEma =
-        smoothedLipLumEma === null ? rawLipLum : smoothedLipLumEma + (rawLipLum - smoothedLipLumEma) * 0.2
+    if (shouldSample) {
+        const skinAvg = sampleIndicesLuminance(ctx, landmarks, [10, 151, 9, 50, 280], width, height, mirrored)
+        const rawExposure =
+            skinAvg !== null ? Math.max(0.78, Math.min(1.18, 0.72 + skinAvg * 0.55)) : 1
+        smoothedExposureEma =
+            smoothedExposureEma === null ? rawExposure : smoothedExposureEma + (rawExposure - smoothedExposureEma) * 0.35
+
+        const rawLipLum = sampleIndicesLuminance(ctx, landmarks, [13, 14, 17, 0], width, height, mirrored) ?? 0.45
+        smoothedLipLumEma =
+            smoothedLipLumEma === null ? rawLipLum : smoothedLipLumEma + (rawLipLum - smoothedLipLumEma) * 0.3
+    }
 
     return {
-        exposureFactor: smoothedExposureEma,
-        lipLuminance: smoothedLipLumEma,
+        exposureFactor: smoothedExposureEma ?? 1,
+        lipLuminance: smoothedLipLumEma ?? 0.45,
     }
 }
 
@@ -496,7 +514,7 @@ function paintZoneMask(
         const innerGap = innerTop && innerBottom ? Math.max(0, innerBottom.y - innerTop.y) : 0
         isMouthClosed = innerGap / outerH < 0.085
 
-        const blurPx = Math.max(0.9, Math.min(3.4, faceScale * 0.0085))
+        const blurPx = Math.max(0.6, Math.min(2.3, faceScale * 0.0055))
         maskCtx.filter = `blur(${blurPx.toFixed(1)}px)`
         maskCtx.beginPath()
         tracePolygon(maskCtx, landmarks, OUTER_LIP_INDICES, width, height, mirrored)
@@ -677,7 +695,6 @@ function drawLipDepthAndSpeculars(
         const centerUpperInner = getLandmarkPoint(landmarks, 13, width, height, mirrored)
         const rightInner = getLandmarkPoint(landmarks, 317, width, height, mirrored)
         const centerOuter = getLandmarkPoint(landmarks, 17, width, height, mirrored)
-        const cupidCenter = getLandmarkPoint(landmarks, 0, width, height, mirrored)
         if (!leftInner || !centerInner || !rightInner || !centerOuter) return
 
         targetCtx.save()
@@ -703,91 +720,36 @@ function drawLipDepthAndSpeculars(
             targetCtx.restore()
         }
 
-        // Specular & diffuse curvature sheen oriented to head roll angle
-        if (finish === "gloss" || finish === "shimmer" || finish === "satin" || finish === "matte") {
-            const shineY = (centerInner.y + centerOuter.y) * 0.48
-            const shineWidth = Math.hypot(rightInner.x - leftInner.x, rightInner.y - leftInner.y) * 0.72
-            const shineHeight = Math.max(2, Math.abs(centerOuter.y - centerInner.y) * 0.25)
+        // Subtle hydrated gloss sheen clipped strictly inside the lip mask (no artificial white blobs on matte/satin)
+        if (finish === "gloss" && offscreenMaskCanvas && offscreenPigmentCanvas) {
+            const pigCtx = offscreenPigmentCanvas.getContext("2d")
+            if (pigCtx) {
+                const shineY = (centerInner.y + centerOuter.y) * 0.48
+                const shineWidth = Math.hypot(rightInner.x - leftInner.x, rightInner.y - leftInner.y) * 0.65
+                const shineHeight = Math.max(1.5, Math.abs(centerOuter.y - centerInner.y) * 0.22)
 
-            targetCtx.save()
-            targetCtx.translate(centerInner.x, shineY)
-            targetCtx.rotate(rollAngle)
+                pigCtx.clearRect(0, 0, width, height)
+                pigCtx.save()
+                pigCtx.translate(centerInner.x, shineY)
+                pigCtx.rotate(rollAngle)
+                pigCtx.filter = `blur(${Math.max(1.6, faceScale * 0.012).toFixed(1)}px)`
+                pigCtx.fillStyle = `rgba(255, 250, 252, ${((0.08 + intensity * 0.08) * opacity).toFixed(2)})`
+                pigCtx.beginPath()
+                pigCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.42), shineHeight, 0, 0, Math.PI * 2)
+                pigCtx.fill()
+                pigCtx.restore()
 
-            if (finish === "gloss") {
-                targetCtx.globalCompositeOperation = "screen"
-                targetCtx.filter = `blur(${Math.max(1.2, faceScale * 0.009).toFixed(1)}px)`
-                targetCtx.fillStyle = `rgba(255, 255, 255, ${((0.32 + intensity * 0.22) * opacity).toFixed(2)})`
-                targetCtx.beginPath()
-                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.42), shineHeight * 0.88, 0, 0, Math.PI * 2)
-                targetCtx.fill()
+                // Mask highlight strictly to lip boundaries so teeth/skin stay untouched
+                pigCtx.save()
+                pigCtx.globalCompositeOperation = "destination-in"
+                pigCtx.drawImage(offscreenMaskCanvas, 0, 0)
+                pigCtx.restore()
 
-                // Crisp liquid specular catchlight pinpoints
-                targetCtx.filter = `blur(${Math.max(0.6, faceScale * 0.004).toFixed(1)}px)`
-                targetCtx.fillStyle = `rgba(255, 255, 255, ${(0.42 * opacity).toFixed(2)})`
-                targetCtx.beginPath()
-                targetCtx.ellipse(-shineWidth * 0.14, -shineHeight * 0.1, Math.max(2.5, shineWidth * 0.16), Math.max(1.2, shineHeight * 0.38), 0, 0, Math.PI * 2)
-                targetCtx.fill()
-                targetCtx.beginPath()
-                targetCtx.ellipse(shineWidth * 0.17, 0, Math.max(2, shineWidth * 0.09), Math.max(1, shineHeight * 0.32), 0, 0, Math.PI * 2)
-                targetCtx.fill()
-            } else if (finish === "shimmer") {
                 targetCtx.globalCompositeOperation = "screen"
-                targetCtx.filter = `blur(${Math.max(1.4, faceScale * 0.011).toFixed(1)}px)`
-                targetCtx.fillStyle = `rgba(255, 244, 248, ${((0.2 + intensity * 0.16) * opacity).toFixed(2)})`
-                targetCtx.beginPath()
-                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.45), shineHeight, 0, 0, Math.PI * 2)
-                targetCtx.fill()
-            } else if (finish === "satin") {
-                targetCtx.globalCompositeOperation = "screen"
-                targetCtx.filter = `blur(${Math.max(2, faceScale * 0.015).toFixed(1)}px)`
-                targetCtx.fillStyle = `rgba(255, 250, 252, ${((0.1 + intensity * 0.07) * opacity).toFixed(2)})`
-                targetCtx.beginPath()
-                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.4), shineHeight * 0.85, 0, 0, Math.PI * 2)
-                targetCtx.fill()
-            } else if (finish === "matte") {
-                targetCtx.globalCompositeOperation = "soft-light"
-                targetCtx.filter = `blur(${Math.max(2.5, faceScale * 0.018).toFixed(1)}px)`
-                targetCtx.fillStyle = `rgba(255, 248, 250, ${(0.08 * opacity).toFixed(2)})`
-                targetCtx.beginPath()
-                targetCtx.ellipse(0, 0, Math.max(4, shineWidth * 0.35), shineHeight * 0.75, 0, 0, Math.PI * 2)
-                targetCtx.fill()
-            }
-            targetCtx.restore()
-
-            // Subtle upper Cupid's bow sheen for gloss/shimmer
-            if ((finish === "gloss" || finish === "shimmer") && cupidCenter && centerUpperInner) {
-                const bowY = (cupidCenter.y + centerUpperInner.y) * 0.55
-                targetCtx.save()
-                targetCtx.translate(cupidCenter.x, bowY)
-                targetCtx.rotate(rollAngle)
-                targetCtx.globalCompositeOperation = "screen"
-                targetCtx.filter = `blur(${Math.max(1.1, faceScale * 0.008).toFixed(1)}px)`
-                targetCtx.fillStyle = `rgba(255, 252, 255, ${((finish === "gloss" ? 0.16 : 0.12) * opacity).toFixed(2)})`
-                targetCtx.beginPath()
-                targetCtx.ellipse(0, 0, Math.max(3, shineWidth * 0.24), Math.max(1.2, shineHeight * 0.42), 0, 0, Math.PI * 2)
-                targetCtx.fill()
-                targetCtx.restore()
+                targetCtx.drawImage(offscreenPigmentCanvas, 0, 0)
             }
         }
 
-        targetCtx.restore()
-    } else if (finish === "shimmer" && zone === "eye") {
-        // Subtle metallic lid-center pop on left/right eyelids
-        const leftLid = getLandmarkPoint(landmarks, 159, width, height, mirrored)
-        const rightLid = getLandmarkPoint(landmarks, 386, width, height, mirrored)
-        targetCtx.save()
-        targetCtx.beginPath()
-        targetCtx.rect(clipBounds.x, clipBounds.y, clipBounds.w, clipBounds.h)
-        targetCtx.clip()
-        targetCtx.globalCompositeOperation = "screen"
-        targetCtx.filter = `blur(${Math.max(1.5, faceScale * 0.012).toFixed(1)}px)`
-        targetCtx.fillStyle = `rgba(255, 248, 252, ${((0.14 + intensity * 0.12) * opacity).toFixed(2)})`
-        for (const pt of [leftLid, rightLid]) {
-            if (!pt) continue
-            targetCtx.beginPath()
-            targetCtx.ellipse(pt.x, pt.y - faceScale * 0.018, Math.max(3, faceScale * 0.035), Math.max(2, faceScale * 0.018), rollAngle, 0, Math.PI * 2)
-            targetCtx.fill()
-        }
         targetCtx.restore()
     }
 }

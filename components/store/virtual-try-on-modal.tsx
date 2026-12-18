@@ -12,6 +12,8 @@ import {
     ShoppingBag,
     Check,
     RefreshCw,
+    Maximize2,
+    Minimize2,
 } from "lucide-react"
 import {
     LandmarkPhysicsFilter,
@@ -46,24 +48,29 @@ interface VirtualTryOnModalProps {
 
 type SourceMode = "camera" | "photo"
 type SplitMode = "single" | "before-after" | "compare"
+type CameraFit = "cover" | "contain"
 
-interface ContainedRect {
+interface RenderedRect {
     left: number
     top: number
     width: number
     height: number
 }
 
-function getContainedRect(
+function getRenderedMediaRect(
     containerWidth: number,
     containerHeight: number,
     mediaWidth: number,
-    mediaHeight: number
-): ContainedRect {
+    mediaHeight: number,
+    fit: CameraFit
+): RenderedRect {
     if (containerWidth <= 0 || containerHeight <= 0 || mediaWidth <= 0 || mediaHeight <= 0) {
         return { left: 0, top: 0, width: containerWidth, height: containerHeight }
     }
-    const scale = Math.min(containerWidth / mediaWidth, containerHeight / mediaHeight)
+    const scale =
+        fit === "cover"
+            ? Math.max(containerWidth / mediaWidth, containerHeight / mediaHeight)
+            : Math.min(containerWidth / mediaWidth, containerHeight / mediaHeight)
     const width = mediaWidth * scale
     const height = mediaHeight * scale
     return {
@@ -202,7 +209,15 @@ export function VirtualTryOnModal({
     const mediaDimsRef = useRef<{ w: number; h: number }>({ w: 0, h: 0 })
     const photoInputRef = useRef<HTMLInputElement>(null)
     const draggingSplitRef = useRef(false)
-    const [containedBox, setContainedBox] = useState<ContainedRect | null>(null)
+    const userChoseFitRef = useRef(false)
+    const [cameraFit, setCameraFit] = useState<CameraFit>("cover")
+    const [containedBox, setContainedBox] = useState<RenderedRect | null>(null)
+
+    const effectiveFit: CameraFit = useMemo(() => {
+        if (sourceMode !== "camera") return "contain"
+        if (typeof window !== "undefined" && window.innerWidth >= 768) return "contain"
+        return cameraFit
+    }, [sourceMode, cameraFit])
 
     const syncContainedBox = useCallback(() => {
         const stage = stageRef.current
@@ -210,17 +225,18 @@ export function VirtualTryOnModal({
         if (!stage || !canvas || canvas.width <= 0 || canvas.height <= 0) return
         const sRect = stage.getBoundingClientRect()
         const cRect = canvas.getBoundingClientRect()
-        const rect = getContainedRect(cRect.width, cRect.height, canvas.width, canvas.height)
+        const rect = getRenderedMediaRect(cRect.width, cRect.height, canvas.width, canvas.height, effectiveFit)
         setContainedBox({
             left: cRect.left - sRect.left + rect.left,
             top: cRect.top - sRect.top + rect.top,
             width: rect.width,
             height: rect.height,
         })
-    }, [])
+    }, [effectiveFit])
 
     useEffect(() => {
         if (!open) return
+        syncContainedBox()
         const handleResize = () => syncContainedBox()
         window.addEventListener("resize", handleResize)
         return () => window.removeEventListener("resize", handleResize)
@@ -313,10 +329,9 @@ export function VirtualTryOnModal({
                         .getUserMedia({
                             video: {
                                 facingMode: "user",
-                                // Prefer native 4:3 / 3:4 sensor FOV so mobile phones do not crop to narrow 16:9
-                                width: { ideal: isPortrait ? 960 : 1280 },
-                                height: { ideal: isPortrait ? 1280 : 960 },
-                                aspectRatio: { ideal: isPortrait ? 3 / 4 : 4 / 3 },
+                                width: { ideal: isPortrait ? 720 : 1280 },
+                                height: { ideal: isPortrait ? 1280 : 720 },
+                                frameRate: { ideal: 30 },
                             },
                             audio: false,
                         })
@@ -380,7 +395,33 @@ export function VirtualTryOnModal({
                         }
                         if (mediaDimsRef.current.w !== vw || mediaDimsRef.current.h !== vh) {
                             mediaDimsRef.current = { w: vw, h: vh }
+                            if (!userChoseFitRef.current && isPortrait && vw > vh) {
+                                setCameraFit("contain")
+                            }
                             syncContainedBox()
+                        }
+
+                        // Detect on the new decoded frame BEFORE drawing so video & overlay share exact frame timing
+                        if (video.currentTime !== lastVideoTimeRef.current) {
+                            lastVideoTimeRef.current = video.currentTime
+                            const nowMs = performance.now()
+                            const ts = Math.max(lastTsRef.current + 1, Math.round(nowMs))
+                            lastTsRef.current = ts
+                            try {
+                                const res = landmarker.detectForVideo(video, ts)
+                                const raw = res.faceLandmarks?.[0]
+                                const filtered = physicsFilterRef.current!.update(raw, nowMs)
+                                trackingRef.current = {
+                                    landmarks: filtered.landmarks,
+                                    opacity: filtered.opacity,
+                                }
+                                if (filtered.detected !== lastDetectedRef.current) {
+                                    lastDetectedRef.current = filtered.detected
+                                    setFaceDetected(filtered.detected)
+                                }
+                            } catch {
+                                // Keep last valid frame smoothly
+                            }
                         }
 
                         const ctx = canvas.getContext("2d")
@@ -391,28 +432,6 @@ export function VirtualTryOnModal({
                             ctx.scale(-1, 1)
                             ctx.drawImage(video, 0, 0, vw, vh)
                             ctx.restore()
-
-                            if (video.currentTime !== lastVideoTimeRef.current) {
-                                lastVideoTimeRef.current = video.currentTime
-                                const nowMs = performance.now()
-                                const ts = Math.max(lastTsRef.current + 1, Math.round(nowMs))
-                                lastTsRef.current = ts
-                                try {
-                                    const res = landmarker.detectForVideo(video, ts)
-                                    const raw = res.faceLandmarks?.[0]
-                                    const filtered = physicsFilterRef.current!.update(raw, nowMs)
-                                    trackingRef.current = {
-                                        landmarks: filtered.landmarks,
-                                        opacity: filtered.opacity,
-                                    }
-                                    if (filtered.detected !== lastDetectedRef.current) {
-                                        lastDetectedRef.current = filtered.detected
-                                        setFaceDetected(filtered.detected)
-                                    }
-                                } catch {
-                                    // Keep last valid frame smoothly
-                                }
-                            }
 
                             const { landmarks, opacity } = trackingRef.current
                             const cfg = renderConfigRef.current
@@ -544,7 +563,13 @@ export function VirtualTryOnModal({
         const canvas = canvasRef.current
         if (canvas && canvas.width > 0 && canvas.height > 0) {
             const cRect = canvas.getBoundingClientRect()
-            const inner = getContainedRect(cRect.width, cRect.height, canvas.width, canvas.height)
+            const inner = getRenderedMediaRect(
+                cRect.width,
+                cRect.height,
+                canvas.width,
+                canvas.height,
+                effectiveFit
+            )
             if (inner.width > 0) {
                 const mediaLeft = cRect.left + inner.left
                 const ratio = Math.max(0.08, Math.min(0.92, (clientX - mediaLeft) / inner.width))
@@ -605,20 +630,46 @@ export function VirtualTryOnModal({
                     <h2 className="text-sm font-bold text-white truncate mt-0.5 drop-shadow">{productName}</h2>
                 </div>
 
-                <button
-                    type="button"
-                    onClick={onClose}
-                    aria-label="Close virtual try on"
-                    className="w-9 h-9 rounded-full bg-black/50 backdrop-blur-md border border-white/15 md:border-transparent md:bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 transition-colors"
-                >
-                    <X className="w-4 h-4 text-white" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                    {sourceMode === "camera" && !loadingAI && !cameraError && (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                userChoseFitRef.current = true
+                                setCameraFit((prev) => (prev === "cover" ? "contain" : "cover"))
+                            }}
+                            aria-label={cameraFit === "cover" ? "Switch to wide uncropped view" : "Switch to full screen view"}
+                            className="md:hidden h-9 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-white inline-flex items-center gap-1 transition-colors hover:bg-white/15"
+                        >
+                            {cameraFit === "cover" ? (
+                                <>
+                                    <Minimize2 className="w-3.5 h-3.5" />
+                                    Wide
+                                </>
+                            ) : (
+                                <>
+                                    <Maximize2 className="w-3.5 h-3.5" />
+                                    Full
+                                </>
+                            )}
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="Close virtual try on"
+                        className="w-9 h-9 rounded-full bg-black/50 backdrop-blur-md border border-white/15 md:border-transparent md:bg-white/10 hover:bg-white/20 flex items-center justify-center shrink-0 transition-colors"
+                    >
+                        <X className="w-4 h-4 text-white" />
+                    </button>
+                </div>
             </div>
 
-            {/* Viewport (full 100dvh studio backdrop; uncropped full-FOV camera framed safely between bars on mobile) */}
+            {/* Viewport (edge-to-edge full screen on mobile, contained frame on desktop/photo/Wide mode) */}
             <div
                 ref={stageRef}
-                className="relative flex-1 min-h-0 h-full w-full bg-black md:bg-zinc-950 flex items-center justify-center overflow-hidden select-none pt-[max(6.75rem,calc(env(safe-area-inset-top)+6rem))] pb-[max(12.75rem,calc(env(safe-area-inset-bottom)+12rem))] md:p-0"
+                className="relative flex-1 min-h-0 h-full w-full bg-black md:bg-zinc-950 flex items-center justify-center overflow-hidden select-none"
                 onPointerDown={(e) => {
                     if (splitMode !== "before-after") return
                     draggingSplitRef.current = true
@@ -637,7 +688,13 @@ export function VirtualTryOnModal({
             >
                 <canvas
                     ref={canvasRef}
-                    className="w-full h-full object-contain"
+                    className={
+                        sourceMode === "camera"
+                            ? cameraFit === "cover"
+                                ? "w-full h-full object-cover md:object-contain"
+                                : "w-full h-full object-contain"
+                            : "max-h-full max-w-full w-auto h-full object-contain"
+                    }
                 />
 
                 {/* Top Floating Source + Mode Bar */}
@@ -711,10 +768,10 @@ export function VirtualTryOnModal({
                         <div className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-8 h-8 rounded-full bg-white text-slate-900 shadow-lg flex items-center justify-center">
                             <Columns2 className="w-4 h-4" />
                         </div>
-                        <span className="absolute bottom-3 right-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="absolute bottom-[215px] md:bottom-4 right-3 rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                             Before
                         </span>
-                        <span className="absolute bottom-3 left-3 rounded-full bg-[#fc2779]/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
+                        <span className="absolute bottom-[215px] md:bottom-4 left-3 rounded-full bg-[#fc2779]/90 px-2.5 py-0.5 text-[10px] font-semibold text-white">
                             After
                         </span>
                     </div>

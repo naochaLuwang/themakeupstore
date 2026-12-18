@@ -32,6 +32,7 @@ function makeFakeCanvas(width = 400, height = 400) {
         closePath: vi.fn(),
         moveTo: vi.fn(),
         quadraticCurveTo: vi.fn(),
+        bezierCurveTo: vi.fn(),
         rect: vi.fn(),
         clip: vi.fn(),
         arc: vi.fn(),
@@ -137,24 +138,24 @@ describe("virtual-try-on engine", () => {
         expect(t0.detected).toBe(true)
         expect(t0.opacity).toBe(1)
 
-        // Small jitter while still should be heavily damped (< 35% of jitter)
+        // Small jitter while still should be damped (< 65% of raw jitter)
         const jittered = base.map((p) => ({ ...p }))
         jittered[0] = { x: base[0].x + 0.002, y: base[0].y + 0.002, z: 0 }
         const t1 = filter.update(jittered, 1033)
-        expect(Math.abs(t1.landmarks![0].x - base[0].x)).toBeLessThan(0.001)
+        expect(Math.abs(t1.landmarks![0].x - base[0].x)).toBeLessThan(0.0014)
 
-        // Fast jump should ramp cutoff up so tracking locks closely
+        // Fast jump should lock closely (>= 85% response on a sudden head turn)
         const moved = base.map((p) => ({ x: p.x + 0.25, y: p.y, z: 0 }))
         const t2 = filter.update(moved, 1066)
-        expect(t2.landmarks![0].x - t1.landmarks![0].x).toBeGreaterThan(0.15)
+        expect(t2.landmarks![0].x - t1.landmarks![0].x).toBeGreaterThan(0.21)
 
-        // First dropped frame holds smoothly at opacity 1; subsequent drop frames fade linearly
+        // First dropped frame holds smoothly at opacity 1; subsequent drop frames fade cleanly
         const drop1 = filter.update(null, 1120)
         expect(drop1.detected).toBe(true)
         expect(drop1.landmarks).not.toBeNull()
         expect(drop1.opacity).toBe(1)
 
-        const drop2 = filter.update(null, 1190)
+        const drop2 = filter.update(null, 1150)
         expect(drop2.detected).toBe(true)
         expect(drop2.opacity).toBeGreaterThan(0.5)
         expect(drop2.opacity).toBeLessThan(1)
