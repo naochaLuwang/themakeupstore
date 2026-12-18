@@ -57,7 +57,11 @@ export default function PosClient({ cashierId, products, categories, pendingOrde
             const q = searchQuery.toLowerCase()
             list = list.filter((p: any) =>
                 p.name.toLowerCase().includes(q) ||
-                p.product_variants?.some((v: any) => v.sku?.toLowerCase().includes(q))
+                p.product_variants?.some(
+                    (v: any) =>
+                        v.sku?.toLowerCase().includes(q) ||
+                        v.barcode?.toLowerCase().includes(q)
+                )
             )
         }
         return list
@@ -289,9 +293,30 @@ export default function PosClient({ cashierId, products, categories, pendingOrde
                                 <input
                                     ref={searchRef}
                                     type="text"
-                                    placeholder="Search products or SKU..."
+                                    placeholder="Search product, SKU or scan barcode..."
                                     value={searchQuery}
                                     onChange={e => setSearchQuery(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key !== "Enter") return
+                                        const code = searchQuery.trim().toLowerCase()
+                                        if (!code) return
+                                        for (const p of products) {
+                                            const matchedVariant = (p.product_variants || []).find(
+                                                (v: any) => v.barcode && v.barcode.toLowerCase() === code
+                                            )
+                                            if (matchedVariant) {
+                                                e.preventDefault()
+                                                if ((matchedVariant.stock ?? 0) <= 0) {
+                                                    toast.error(`${p.name} (${matchedVariant.title || "Default"}) is out of stock`)
+                                                } else {
+                                                    addToCart(matchedVariant, p)
+                                                    toast.success(`Scanned: ${p.name}${p.has_variants && matchedVariant.title ? ` (${matchedVariant.title})` : ""}`)
+                                                    setSearchQuery("")
+                                                }
+                                                return
+                                            }
+                                        }
+                                    }}
                                     className="w-full h-9 pl-9 pr-3 text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-200 focus:bg-white"
                                 />
                             </div>

@@ -19,6 +19,7 @@ import {
     ChevronRight, X, PlusCircle, Image as ImageIcon, AlertTriangle
 } from "lucide-react"
 import { createProduct, updateProduct } from "@/app/actions/products"
+import BarcodeScanner from "@/components/pos/barcode-scanner"
 import { toast } from "sonner"
 import { useRouter } from "next/navigation"
 
@@ -77,7 +78,7 @@ export default function ProductForm({ categories = [], concerns = [], initialDat
         resolver: zodResolver(productSchema) as any,
         defaultValues: {
             name: "", slug: "", description: "", how_to_use: "", ingredients: "", brand: "", tag: "",
-            has_variants: false, category_ids: [], concern_ids: [], base_price: 0, stock: 0,
+            has_variants: false, category_ids: [], concern_ids: [], base_price: 0, stock: 0, default_barcode: "",
             discount_type: "none", discount_value: 0, image_files: [], existing_images: [], variants: []
         }
     })
@@ -94,11 +95,13 @@ export default function ProductForm({ categories = [], concerns = [], initialDat
                 ingredients: initialData.ingredients || "",
                 base_price: Number(initialData.base_price) || 0,
                 stock: !initialData.has_variants ? (initialData.variants?.find((v: any) => v.is_default)?.stock || 0) : 0,
+                default_barcode: !initialData.has_variants ? (initialData.variants?.find((v: any) => v.is_default)?.barcode || "") : "",
                 discount_value: Number(initialData.discount_value) || 0,
                 variants: initialData.variants?.filter((v: any) => !v.is_default).map((v: any) => ({
                     ...v,
                     price: Number(v.price) || 0,
                     stock: Number(v.stock) || 0,
+                    barcode: v.barcode || "",
                     discount_value: Number(v.discount_value) || 0,
                     variant_image_urls: v.variant_images?.map((img: any) => img.url) || []
                 })) || []
@@ -360,17 +363,35 @@ export default function ProductForm({ categories = [], concerns = [], initialDat
                                                     </div>
 
                                                     <div className="pt-8 border-t border-slate-50">
-                                                        <div className="grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4">
+                                                        <div className="grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-5">
                                                             <div className="space-y-2"><FormLabel className="text-xs font-semibold tracking-normal text-slate-500 ml-1">Retail Price</FormLabel><div className="relative"><span className="absolute left-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-500">₹</span><Input className="rounded-xl h-10 font-semibold text-slate-900 bg-white border-slate-200 pl-8 focus:bg-white min-w-0 font-normal" value={form.watch(`variants.${index}.price`)} onChange={(e) => handleNumberChange(e.target.value, (v) => form.setValue(`variants.${index}.price`, v))} /></div></div>
                                                             <div className="space-y-2"><div className="flex justify-between px-1"><FormLabel className={`text-xs font-semibold tracking-normal ${isLowStock ? 'text-rose-500' : ''}`}>Stock Level</FormLabel>{isLowStock && <AlertTriangle className="w-4 h-4 text-rose-500 stroke-[1.5]" />}</div><Input className={`rounded-xl h-10 font-semibold border-slate-200 px-4 transition-colors  min-w-0 font-normal${isLowStock ? 'bg-rose-50 text-rose-600 min-w-0 font-normal' : 'bg-white text-slate-900 focus:bg-white min-w-0 font-normal'} min-w-0 font-normal`} value={form.watch(`variants.${index}.stock`)} onChange={(e) => handleNumberChange(e.target.value, (v) => form.setValue(`variants.${index}.stock`, v))} /></div>
                                                             <div className="space-y-2"><FormLabel className="text-xs font-semibold tracking-normal text-slate-500 ml-1">Discount Mode</FormLabel><Select onValueChange={(v) => form.setValue(`variants.${index}.discount_type`, v as any)} value={form.watch(`variants.${index}.discount_type`)}><SelectTrigger className="h-10 rounded-xl text-slate-900 bg-slate-50/50 border-none font-semibold text-xs tracking-normal focus:bg-white shadow-none"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Standard</SelectItem><SelectItem value="percentage">Percentage %</SelectItem><SelectItem value="amount">Fixed Amount</SelectItem></SelectContent></Select></div>
                                                             <div className="space-y-2"><FormLabel className="text-xs font-semibold tracking-normal text-slate-500 ml-1">Reduction Value</FormLabel><Input className="rounded-xl h-10 text-slate-900 bg-white border-slate-200 px-4 font-semibold focus:bg-white min-w-0 font-normal" value={form.watch(`variants.${index}.discount_value`)} onChange={(e) => handleNumberChange(e.target.value, (v) => form.setValue(`variants.${index}.discount_value`, v))} /></div>
+                                                            <div className="col-span-2 lg:col-span-1 space-y-2">
+                                                                <FormLabel className="text-xs font-semibold tracking-normal text-slate-500 ml-1">Barcode</FormLabel>
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <Input
+                                                                        className="rounded-xl h-10 text-slate-900 bg-white border-slate-200 px-3 font-mono text-xs focus:bg-white min-w-0 font-normal"
+                                                                        placeholder="Optional"
+                                                                        value={form.watch(`variants.${index}.barcode`) || ""}
+                                                                        onChange={(e) => form.setValue(`variants.${index}.barcode`, e.target.value, { shouldDirty: true })}
+                                                                    />
+                                                                    <BarcodeScanner
+                                                                        facingMode="environment"
+                                                                        modalTitle={`Scan Shade #${index + 1} Barcode`}
+                                                                        triggerTitle="Scan shade barcode"
+                                                                        triggerClassName="h-10 w-10 shrink-0 rounded-xl border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-900 hover:text-white transition-colors"
+                                                                        onDetect={(code) => form.setValue(`variants.${index}.barcode`, code, { shouldDirty: true })}
+                                                                    />
+                                                                </div>
+                                                            </div>
                                                         </div>
                                                     </div>
                                                 </div>
                                             )
                                         })}
-                                        <Button type="button" variant="outline" className="w-full border-2 border-dashed border-slate-100 h-20 rounded-xl font-semibold text-xs tracking-normal text-slate-400 hover:text-slate-700 hover:border-slate-200 hover:bg-slate-50/20 transition-colors duration-200" onClick={() => addV({ title: "", price: 0, stock: 0, discount_type: "none", discount_value: 0, hex_code: "#cbd5e1", variant_image_urls: [] })}><Plus className="w-5 h-5 mr-3 stroke-[1.5]" /> Append New Shade Entry</Button>
+                                        <Button type="button" variant="outline" className="w-full border-2 border-dashed border-slate-100 h-20 rounded-xl font-semibold text-xs tracking-normal text-slate-400 hover:text-slate-700 hover:border-slate-200 hover:bg-slate-50/20 transition-colors duration-200" onClick={() => addV({ title: "", barcode: "", price: 0, stock: 0, discount_type: "none", discount_value: 0, hex_code: "#cbd5e1", variant_image_urls: [] })}><Plus className="w-5 h-5 mr-3 stroke-[1.5]" /> Append New Shade Entry</Button>
                                     </div>
                                 ) : (
                                     <div className="py-10 px-4 text-center border-2 border-dashed border-slate-50 rounded-2xl bg-slate-50/20"><p className="text-xs font-semibold tracking-normal text-slate-400">Default Inventory Management Protocol</p></div>
@@ -387,6 +408,32 @@ export default function ProductForm({ categories = [], concerns = [], initialDat
                                 <CardContent className="space-y-4 p-4 sm:p-5">
                                     <FormField control={form.control} name="base_price" render={({ field }) => <FormItem><FormLabel className="text-xs font-semibold tracking-normal text-slate-900">Retail Price</FormLabel><FormControl><Input className="h-10 rounded-xl bg-white border-blue-100 font-semibold text-slate-900 min-w-0 font-normal" type="text" value={field.value} onChange={(e) => handleNumberChange(e.target.value, field.onChange)} /></FormControl></FormItem>} />
                                     <FormField control={form.control} name="stock" render={({ field }) => <FormItem><FormLabel className="text-xs font-semibold tracking-normal text-slate-900">Total Units</FormLabel><FormControl><Input className="h-10 rounded-xl bg-white border-blue-100 font-semibold text-slate-900 min-w-0 font-normal" type="text" value={field.value} onChange={(e) => handleNumberChange(e.target.value, field.onChange)} /></FormControl></FormItem>} />
+                                    <FormField
+                                        control={form.control}
+                                        name="default_barcode"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormLabel className="text-xs font-semibold tracking-normal text-slate-900">Barcode (Optional)</FormLabel>
+                                                <div className="flex items-center gap-1.5">
+                                                    <FormControl>
+                                                        <Input
+                                                            className="h-10 rounded-xl bg-white border-blue-100 font-mono text-xs text-slate-900 min-w-0 font-normal"
+                                                            placeholder="Scan or enter barcode..."
+                                                            value={field.value || ""}
+                                                            onChange={(e) => field.onChange(e.target.value)}
+                                                        />
+                                                    </FormControl>
+                                                    <BarcodeScanner
+                                                        facingMode="environment"
+                                                        modalTitle="Scan Product Barcode"
+                                                        triggerTitle="Scan product barcode"
+                                                        triggerClassName="h-10 w-10 shrink-0 rounded-xl border border-blue-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-900 hover:text-white transition-colors"
+                                                        onDetect={(code) => field.onChange(code)}
+                                                    />
+                                                </div>
+                                            </FormItem>
+                                        )}
+                                    />
                                 </CardContent>
                             </Card>
                         )}

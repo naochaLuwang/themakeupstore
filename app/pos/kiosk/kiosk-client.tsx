@@ -56,7 +56,11 @@ export default function KioskClient({ products, categories, brands }: any) {
             list = list.filter((p: any) =>
                 p.name.toLowerCase().includes(q) ||
                 p.brand?.toLowerCase().includes(q) ||
-                p.product_variants?.some((v: any) => v.sku?.toLowerCase().includes(q))
+                p.product_variants?.some(
+                    (v: any) =>
+                        v.sku?.toLowerCase().includes(q) ||
+                        v.barcode?.toLowerCase().includes(q)
+                )
             )
         }
         return list

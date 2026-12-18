@@ -38,6 +38,7 @@ import {
     HelpCircle,
     Smartphone,
     Wallet,
+    ScanBarcode,
 } from "lucide-react"
 import type { SidebarGroup, SidebarItem } from "@/lib/admin-sidebar-utils"
 
@@ -70,6 +71,7 @@ const navGroups: SidebarGroup[] = [
         label: "Catalog & Stock",
         items: [
             { title: "Products", href: "/admin/products", icon: ShoppingBag, quickCreateHref: "/admin/products/add", quickCreateLabel: "Add Product", keywords: ["sku", "shades"] },
+            { title: "Barcodes", href: "/admin/barcodes", icon: ScanBarcode, keywords: ["barcode", "ean", "upc", "scan", "sku", "shades"] },
             { title: "Inventory", href: "/admin/inventory", icon: PackageSearch, keywords: ["stock", "oos", "variants"] },
             { title: "Back in Stock", href: "/admin/inventory/demand", icon: Bell, keywords: ["demand", "waitlist", "notify"] },
             { title: "Pricing", href: "/admin/pricing", icon: TrendingUp, keywords: ["mrp", "discount"] },

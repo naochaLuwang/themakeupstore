@@ -13,7 +13,7 @@ export default async function KioskPage() {
             .from("products")
             .select(`
                 id, name, slug, brand, thumbnail_url, base_price, has_variants,
-                product_variants(id, title, price, stock, sku, image_url),
+                product_variants(id, title, price, stock, sku, barcode, image_url),
                 product_categories!inner(category_id)
             `)
             .eq("status", "active")

@@ -4,6 +4,7 @@ import { revalidatePath, revalidateTag } from "next/cache"
 import { requireAdmin } from "@/lib/admin"
 import { uploadStoreImage, deleteStoreImage } from "@/lib/storage"
 import { getZeroStockVariantIds, notifyNewlyRestockedVariants } from "@/lib/restock-alerts"
+import { normalizeBarcode } from "@/lib/barcodes"
 
 /**
  * CREATE PRODUCT
@@ -90,6 +91,7 @@ export async function createProduct(formData: FormData) {
                     price: Number(v.price),
                     stock: Number(v.stock),
                     sku: v.sku || `${payload.slug}-${Math.random().toString(36).substring(2, 7)}`,
+                    barcode: normalizeBarcode(v.barcode),
                     hex_code: v.hex_code,
                     discount_type: v.discount_type,
                     discount_value: Number(v.discount_value),
@@ -110,9 +112,10 @@ export async function createProduct(formData: FormData) {
             }
         } else {
             // Simple product default variant
-            await supabase.from("product_variants").insert({
+            const { error: defErr } = await supabase.from("product_variants").insert({
                 product_id: product.id,
                 sku: `${payload.slug}-std`,
+                barcode: normalizeBarcode(payload.default_barcode),
                 title: "Standard",
                 price: Number(payload.base_price),
                 stock: Number(payload.stock ?? 0),
@@ -120,14 +123,20 @@ export async function createProduct(formData: FormData) {
                 discount_type: payload.discount_type,
                 discount_value: Number(payload.discount_value)
             })
+            if (defErr) throw defErr
         }
 
         revalidateTag("storefront-discovery-catalog", { expire: 0 })
         revalidatePath("/admin/products")
+        revalidatePath("/admin/barcodes")
         return { success: true }
     } catch (error: any) {
         console.error("Create Product Error:", error)
-        return { success: false, error: error.message }
+        const msg =
+            error?.code === "23505" && String(error?.message || "").includes("barcode")
+                ? "Barcode is already assigned to another product or shade."
+                : error.message
+        return { success: false, error: msg }
     }
 }
 
@@ -246,7 +255,8 @@ export async function updateProduct(productId: string, formData: FormData) {
                     discount_value: Number(v.discount_value),
                     image_url: variantPrimaryImage, // Main image for selection
                     is_default: false,
-                    sku: v.sku || `${payload.slug}-${Math.random().toString(36).substring(2, 5)}`
+                    sku: v.sku || `${payload.slug}-${Math.random().toString(36).substring(2, 5)}`,
+                    ...(v.barcode !== undefined ? { barcode: normalizeBarcode(v.barcode) } : {}),
                 }).select().single()
 
                 if (vError) throw vError
@@ -272,12 +282,16 @@ export async function updateProduct(productId: string, formData: FormData) {
                 .maybeSingle()
 
             const nextStock = Number(payload.stock ?? 0)
-            await supabase.from("product_variants").update({
+            const { error: defUpdateErr } = await supabase.from("product_variants").update({
                 stock: nextStock,
                 price: Number(payload.base_price),
                 discount_type: payload.discount_type,
                 discount_value: Number(payload.discount_value),
+                ...(payload.default_barcode !== undefined
+                    ? { barcode: normalizeBarcode(payload.default_barcode) }
+                    : {}),
             }).eq("product_id", productId).eq("is_default", true)
+            if (defUpdateErr) throw defUpdateErr
 
             if (defaultVariant?.id && Number(defaultVariant.stock ?? 0) <= 0 && nextStock > 0) {
                 await notifyNewlyRestockedVariants(supabase, [defaultVariant.id])
@@ -286,11 +300,16 @@ export async function updateProduct(productId: string, formData: FormData) {
 
         revalidateTag("storefront-discovery-catalog", { expire: 0 })
         revalidatePath("/admin/products")
+        revalidatePath("/admin/barcodes")
         revalidatePath(`/products/${payload.slug}`)
         return { success: true }
     } catch (error: any) {
         console.error("Update Action Error:", error)
-        return { success: false, error: error.message }
+        const msg =
+            error?.code === "23505" && String(error?.message || "").includes("barcode")
+                ? "Barcode is already assigned to another product or shade."
+                : error.message
+        return { success: false, error: msg }
     }
 }
 

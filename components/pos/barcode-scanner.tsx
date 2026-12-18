@@ -1,11 +1,26 @@
 "use client"
 
-import { useState, useRef, useEffect, useCallback } from "react"
+import { useState, useRef, useEffect, useCallback, type ReactNode } from "react"
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode"
-import { X, Scan, Camera, Loader2, RefreshCw, CheckCircle2 } from "lucide-react"
+import { X, Scan, Camera, Loader2, RefreshCw, CheckCircle2, Flashlight, SkipForward } from "lucide-react"
+
+interface ContinuousTargetInfo {
+    title: string
+    subtitle?: string
+    onSkip?: () => void
+}
 
 interface BarcodeScannerProps {
     onDetect: (value: string) => void
+    facingMode?: "user" | "environment"
+    triggerClassName?: string
+    triggerIcon?: ReactNode
+    triggerLabel?: string
+    triggerTitle?: string
+    modalTitle?: string
+    disabled?: boolean
+    continuous?: boolean
+    continuousTarget?: ContinuousTargetInfo | null
 }
 
 type Direction = "left" | "right" | "up" | "down" | "center"
@@ -19,20 +34,27 @@ interface Guidance {
 
 const SCAN_W = 280
 const SCAN_H = 180
+const ANALYSIS_W = 160
+const ANALYSIS_H = 120
+let sharedAnalysisCanvas: HTMLCanvasElement | null = null
 
 function analyzeVideoFrame(video: HTMLVideoElement): Guidance {
-    const cw = video.videoWidth || 640
-    const ch = video.videoHeight || 480
-    if (cw < 10 || ch < 10) {
+    const vw = video.videoWidth || 640
+    const vh = video.videoHeight || 480
+    if (vw < 10 || vh < 10) {
         return { direction: "center", proximity: "good", confidence: 0 }
     }
 
-    const canvas = document.createElement("canvas")
-    canvas.width = cw
-    canvas.height = ch
-    const ctx = canvas.getContext("2d")
+    if (!sharedAnalysisCanvas) {
+        sharedAnalysisCanvas = document.createElement("canvas")
+        sharedAnalysisCanvas.width = ANALYSIS_W
+        sharedAnalysisCanvas.height = ANALYSIS_H
+    }
+    const ctx = sharedAnalysisCanvas.getContext("2d", { willReadFrequently: true })
     if (!ctx) return { direction: "center", proximity: "good", confidence: 0 }
 
+    const cw = ANALYSIS_W
+    const ch = ANALYSIS_H
     ctx.drawImage(video, 0, 0, cw, ch)
 
     const cols = 5
@@ -110,17 +132,49 @@ function analyzeVideoFrame(video: HTMLVideoElement): Guidance {
     return { direction, proximity, confidence }
 }
 
-export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
+export default function BarcodeScanner({
+    onDetect,
+    facingMode = "user",
+    triggerClassName,
+    triggerIcon,
+    triggerLabel,
+    triggerTitle = "Scan barcode",
+    modalTitle = "Scan Barcode",
+    disabled = false,
+    continuous = false,
+    continuousTarget = null,
+}: BarcodeScannerProps) {
     const [open, setOpen] = useState(false)
+    const [activeFacingMode, setActiveFacingMode] = useState<"user" | "environment">(facingMode)
     const [error, setError] = useState("")
     const [initializing, setInitializing] = useState(false)
     const [detected, setDetected] = useState(false)
+    const [cooldownActive, setCooldownActive] = useState(false)
+    const [torchSupported, setTorchSupported] = useState(false)
+    const [torchOn, setTorchOn] = useState(false)
     const [guidance, setGuidance] = useState<Guidance | null>(null)
     const scannerRef = useRef<Html5Qrcode | null>(null)
     const containerRef = useRef<HTMLDivElement>(null)
     const startCalledRef = useRef(false)
+    const cooldownRef = useRef(false)
+    const lastDecodedRef = useRef<{ value: string; time: number }>({ value: "", time: 0 })
     const detectedTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+    const cooldownTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
     const analysisTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined)
+    const onDetectRef = useRef(onDetect)
+    const continuousRef = useRef(continuous)
+
+    useEffect(() => {
+        onDetectRef.current = onDetect
+    }, [onDetect])
+
+    useEffect(() => {
+        continuousRef.current = continuous
+    }, [continuous])
+
+    useEffect(() => {
+        setActiveFacingMode(facingMode)
+    }, [facingMode])
 
     useEffect(() => {
         return () => {
@@ -132,6 +186,14 @@ export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
 
     const stopScanner = useCallback(async () => {
         startCalledRef.current = false
+        cooldownRef.current = false
+        setCooldownActive(false)
+        setTorchOn(false)
+        setTorchSupported(false)
+        if (cooldownTimeoutRef.current) {
+            clearTimeout(cooldownTimeoutRef.current)
+            cooldownTimeoutRef.current = undefined
+        }
         if (analysisTimerRef.current) {
             clearInterval(analysisTimerRef.current)
             analysisTimerRef.current = undefined
@@ -144,7 +206,7 @@ export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
     const flashDetected = useCallback(() => {
         setDetected(true)
         if (detectedTimeoutRef.current) clearTimeout(detectedTimeoutRef.current)
-        detectedTimeoutRef.current = setTimeout(() => setDetected(false), 600)
+        detectedTimeoutRef.current = setTimeout(() => setDetected(false), 550)
     }, [])
 
     const startAnalysis = useCallback(() => {
@@ -166,13 +228,13 @@ export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
                         const g = analyzeVideoFrame(v)
                         setGuidance(g)
                     }
-                }, 300)
+                }, 450)
             } else if (retries < 20) {
                 retries++
-                setTimeout(tryStart, 300)
+                setTimeout(tryStart, 250)
             }
         }
-        setTimeout(tryStart, 500)
+        setTimeout(tryStart, 350)
     }, [])
 
     const startScanner = useCallback(async () => {
@@ -200,6 +262,9 @@ export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
 
             const scanner = new Html5Qrcode(id, {
                 verbose: false,
+                experimentalFeatures: {
+                    useBarCodeDetectorIfSupported: true,
+                },
                 formatsToSupport: [
                     Html5QrcodeSupportedFormats.EAN_13,
                     Html5QrcodeSupportedFormats.EAN_8,
@@ -218,41 +283,111 @@ export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
             })
             scannerRef.current = scanner
 
-            await scanner.start(
-                { facingMode: "user" },
-                {
-                    fps: 15,
-                    qrbox: { width: SCAN_W, height: SCAN_H },
-                },
-                (decodedText: string) => {
-                    flashDetected()
+            const scanConfig = {
+                fps: 20,
+                qrbox: (viewfinderWidth: number, viewfinderHeight: number) => ({
+                    width: Math.min(SCAN_W, Math.max(180, Math.floor(viewfinderWidth * 0.85))),
+                    height: Math.min(SCAN_H, Math.max(120, Math.floor(viewfinderHeight * 0.55))),
+                }),
+            }
+
+            const onDecoded = (decodedText: string) => {
+                if (cooldownRef.current) return
+                const now = Date.now()
+                if (
+                    continuousRef.current &&
+                    lastDecodedRef.current.value === decodedText &&
+                    now - lastDecodedRef.current.time < 2600
+                ) {
+                    return
+                }
+                lastDecodedRef.current = { value: decodedText, time: now }
+                cooldownRef.current = true
+                flashDetected()
+
+                if (continuousRef.current) {
+                    setCooldownActive(true)
+                    onDetectRef.current(decodedText)
+                    if (cooldownTimeoutRef.current) clearTimeout(cooldownTimeoutRef.current)
+                    cooldownTimeoutRef.current = setTimeout(() => {
+                        cooldownRef.current = false
+                        setCooldownActive(false)
+                    }, 1300)
+                } else {
                     setTimeout(() => {
-                        onDetect(decodedText)
+                        onDetectRef.current(decodedText)
                         stopScanner()
                         setOpen(false)
-                    }, 400)
-                },
-                () => {},
-            )
+                    }, 220)
+                }
+            }
+
+            try {
+                await scanner.start(
+                    {
+                        facingMode: activeFacingMode,
+                    },
+                    scanConfig,
+                    onDecoded,
+                    () => {},
+                )
+            } catch {
+                await scanner.start(
+                    { facingMode: activeFacingMode },
+                    { fps: 15, qrbox: { width: 220, height: 140 } },
+                    onDecoded,
+                    () => {},
+                )
+            }
+
+            try {
+                const caps = scanner.getRunningTrackCapabilities() as MediaTrackCapabilities & { torch?: boolean }
+                if (caps?.torch) setTorchSupported(true)
+            } catch {
+                // Torch capabilities unavailable on desktop/iOS Safari
+            }
 
             setInitializing(false)
             startAnalysis()
-        } catch (err: any) {
+        } catch (err: unknown) {
             console.error("Barcode scanner error:", err)
-            setError(err?.message || "Camera access denied or not available")
+            setError(err instanceof Error ? err.message : "Camera access denied or not available")
             setInitializing(false)
             startCalledRef.current = false
         }
-    }, [onDetect, stopScanner, flashDetected, startAnalysis])
+    }, [activeFacingMode, stopScanner, flashDetected, startAnalysis])
+
+    const handleToggleTorch = async () => {
+        if (!scannerRef.current || !torchSupported) return
+        const nextTorch = !torchOn
+        try {
+            await scannerRef.current.applyVideoConstraints({
+                advanced: [{ torch: nextTorch } as MediaTrackConstraintSet],
+            } as MediaTrackConstraints)
+            setTorchOn(nextTorch)
+        } catch {
+            toastTorchFallback()
+        }
+    }
+
+    const toastTorchFallback = () => {
+        setTorchSupported(false)
+    }
 
     const handleOpen = () => {
+        if (disabled) return
         setOpen(true)
+    }
+
+    const handleFlipCamera = async () => {
+        await stopScanner()
+        setActiveFacingMode((prev) => (prev === "environment" ? "user" : "environment"))
     }
 
     useEffect(() => {
         if (!open) return
         setGuidance(null)
-        const t = setTimeout(() => startScanner(), 500)
+        const t = setTimeout(() => startScanner(), 60)
         return () => {
             clearTimeout(t)
             stopScanner()
@@ -292,15 +427,22 @@ export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
     return (
         <>
             <button
+                type="button"
                 onClick={handleOpen}
-                className="h-10 w-10 rounded-xl bg-slate-100 flex items-center justify-center hover:bg-slate-200 transition-all"
-                title="Scan barcode"
+                disabled={disabled}
+                className={
+                    triggerClassName ||
+                    "h-10 w-10 rounded-xl bg-slate-100 flex items-center justify-center hover:bg-slate-200 transition-all disabled:opacity-40 disabled:pointer-events-none"
+                }
+                title={triggerTitle}
+                aria-label={triggerTitle}
             >
-                <Scan className="w-5 h-5 text-slate-600" />
+                {triggerIcon ?? <Scan className="w-4 h-4 shrink-0" />}
+                {triggerLabel && <span>{triggerLabel}</span>}
             </button>
 
             {open && (
-                <div className="fixed inset-0 z-[60] bg-black flex flex-col">
+                <div className="fixed inset-0 z-[999] bg-black flex flex-col">
                     <style>{`
                         @keyframes scanLine {
                             0%, 100% { top: 8%; }
@@ -331,20 +473,77 @@ export default function BarcodeScanner({ onDetect }: BarcodeScannerProps) {
                         }
                     `}</style>
 
-                    <div className="h-16 bg-black/90 flex items-center justify-between px-6 shrink-0 border-b border-white/5">
-                        <div className="flex items-center gap-3 text-white">
-                            <Camera className="w-5 h-5" />
-                            <span className="text-base font-bold">Scan Barcode</span>
+                    <div className="h-14 sm:h-16 bg-black/90 flex items-center justify-between px-4 sm:px-6 shrink-0 border-b border-white/10">
+                        <div className="flex items-center gap-2.5 text-white min-w-0">
+                            <Camera className="w-5 h-5 shrink-0" />
+                            <span className="text-sm sm:text-base font-bold truncate">{modalTitle}</span>
                         </div>
-                        <button
-                            onClick={handleClose}
-                            className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center hover:bg-white/20 transition-all"
-                        >
-                            <X className="w-5 h-5 text-white" />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                            {torchSupported && (
+                                <button
+                                    type="button"
+                                    onClick={handleToggleTorch}
+                                    className={`h-10 px-3 rounded-xl flex items-center gap-1.5 text-xs font-semibold transition-all ${
+                                        torchOn
+                                            ? "bg-amber-400 text-slate-950"
+                                            : "bg-white/10 text-white hover:bg-white/20"
+                                    }`}
+                                    title="Toggle flashlight"
+                                >
+                                    <Flashlight className="w-4 h-4" />
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={handleFlipCamera}
+                                className="h-10 px-3 rounded-xl bg-white/10 flex items-center gap-1.5 text-xs font-semibold text-white hover:bg-white/20 transition-all"
+                                title="Switch camera"
+                            >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                <span className="hidden sm:inline">
+                                    {activeFacingMode === "environment" ? "Back cam" : "Front cam"}
+                                </span>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={handleClose}
+                                className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center hover:bg-white/20 transition-all"
+                                aria-label="Close scanner"
+                            >
+                                <X className="w-5 h-5 text-white" />
+                            </button>
+                        </div>
                     </div>
 
-                    <div className="flex-1 flex items-center justify-center bg-black p-8 relative">
+                    {continuous && continuousTarget && (
+                        <div className="bg-slate-900 border-b border-white/10 px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+                            <div className="min-w-0">
+                                <div className="text-[11px] font-bold uppercase tracking-wider text-pink-400">
+                                    {cooldownActive ? "Saved — move to next box..." : "Now Scanning"}
+                                </div>
+                                <div className="text-sm font-bold text-white truncate">
+                                    {continuousTarget.title}
+                                </div>
+                                {continuousTarget.subtitle && (
+                                    <div className="text-xs text-white/60 truncate">
+                                        {continuousTarget.subtitle}
+                                    </div>
+                                )}
+                            </div>
+                            {continuousTarget.onSkip && (
+                                <button
+                                    type="button"
+                                    onClick={continuousTarget.onSkip}
+                                    className="h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white inline-flex items-center gap-1.5 shrink-0"
+                                >
+                                    <SkipForward className="w-3.5 h-3.5" />
+                                    Skip
+                                </button>
+                            )}
+                        </div>
+                    )}
+
+                    <div className="flex-1 flex items-center justify-center bg-black p-4 sm:p-8 relative">
                         <div className="w-full max-w-md aspect-square relative">
                             <div
                                 ref={containerRef}

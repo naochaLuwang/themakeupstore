@@ -12,6 +12,7 @@ import { clearDiscoveryHistory, readDiscoveryHistory, rememberSearch, rememberVi
 import { rememberBrowseOrigin, restoreBrowseScroll } from '@/lib/storefront-navigation'
 import { discoveryEvent } from '@/lib/storefront-events'
 import { MobileSearchBar, SearchLanding } from './mobile-search-screen'
+import { StorefrontBarcodeScan } from './storefront-barcode-scan'
 import { ShopMerchandising } from './shop-merchandising'
 import { ShopBackToTop } from './shop-back-to-top'
 
@@ -170,6 +171,11 @@ export function CatalogBrowser({ search = false, scope = {}, title = 'Shop all p
         <input id="catalog-desktop-search" type="search" enterKeyHint="search" autoComplete="off" maxLength={150} placeholder="Try lipstick, Rare Beauty or a shade"
           value={text} onChange={event => setText(event.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-gray-800 outline-none [&::-webkit-search-cancel-button]:hidden" />
         {text && <button type="button" aria-label="Clear search" className="flex h-9 w-7 items-center justify-center text-gray-400" onClick={() => { setText(''); navigate({ ...state, q: '' }, true) }}><X className="h-4 w-4" /></button>}
+        <StorefrontBarcodeScan
+          source="search"
+          buttonClassName="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-white hover:text-[#fc2779] transition-colors disabled:opacity-50"
+          onSearchFallback={() => document.getElementById('catalog-desktop-search')?.focus()}
+        />
         {isAiChatEnabled() && (
           <button
             type="button"

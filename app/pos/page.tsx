@@ -13,7 +13,7 @@ export default async function PosPage() {
             .from("products")
             .select(`
                 id, name, slug, brand, thumbnail_url, base_price, has_variants,
-                product_variants(id, title, price, stock, sku, image_url, discount_type, discount_value)
+                product_variants(id, title, price, stock, sku, barcode, image_url, discount_type, discount_value)
             `)
             .eq("status", "active")
             .order("name"),

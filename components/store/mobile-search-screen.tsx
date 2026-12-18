@@ -4,6 +4,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Clock, MessageSquareText, Search, X } from 'lucide-react'
 import { isAiChatEnabled, openBeautyAdvisor } from './beauty-advisor-widget'
+import { StorefrontBarcodeScan } from './storefront-barcode-scan'
 import { ACTIVE_INGREDIENTS, type CatalogCategory } from '@/lib/storefront-catalog'
 import type { readDiscoveryHistory } from '@/lib/storefront-history'
 
@@ -18,6 +19,12 @@ export function MobileSearchBar({ value, onChange, onSubmit, onClear }: {
       <label htmlFor="catalog-search" className="sr-only">Search products, brands and shades</label>
       <input id="catalog-search" type="search" enterKeyHint="search" autoComplete="off" maxLength={150} value={value} onChange={event => onChange(event.target.value)} placeholder="Search products, brands..." className="min-w-0 flex-1 bg-transparent text-sm text-gray-800 outline-none placeholder:text-gray-400 [&::-webkit-search-cancel-button]:hidden" />
       {value && <button type="button" aria-label="Clear search" onClick={onClear} className="flex h-9 w-7 shrink-0 items-center justify-center"><X className="h-4 w-4 text-gray-400" /></button>}
+      <StorefrontBarcodeScan
+        source="search"
+        iconClassName="h-4 w-4 shrink-0"
+        buttonClassName="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-600 hover:bg-white hover:text-[#fc2779] transition-colors disabled:opacity-50"
+        onSearchFallback={() => document.getElementById('catalog-search')?.focus()}
+      />
       {isAiChatEnabled() && (
         <button
           type="button"

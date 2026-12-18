@@ -6,6 +6,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { Search, X, Loader2, MessageSquareText } from 'lucide-react'
 import { isAiChatEnabled, openBeautyAdvisor } from './store/beauty-advisor-widget'
+import { StorefrontBarcodeScan } from './store/storefront-barcode-scan'
 import { catalogInStock, type CatalogResult, type CatalogProduct } from '@/lib/storefront-catalog'
 import { productFlashPricing } from '@/lib/flash-sale-helper'
 import { readDiscoveryHistory, rememberSearch, rememberViewedProduct, clearDiscoveryHistory, type ViewedProduct } from '@/lib/storefront-history'
@@ -108,6 +109,12 @@ export function NavSearch() {
           }} className="min-w-0 flex-1 bg-transparent text-[11px] font-bold uppercase tracking-wider text-slate-900 outline-none placeholder:text-slate-400 [&::-webkit-search-cancel-button]:hidden" />
         {loading ? <Loader2 aria-label="Searching" className="h-4 w-4 animate-spin text-pink-600" /> : query &&
           <button aria-label="Clear search" type="button" className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-slate-200" onClick={() => { setQuery(''); setActive(-1); field.current?.focus() }}><X className="h-4 w-4" /></button>}
+        <StorefrontBarcodeScan
+          source={pathname === '/' ? 'home' : 'search'}
+          buttonClassName="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-pink-50 hover:text-[#fc2779] transition-colors disabled:opacity-50"
+          onNavigate={url => router.push(url)}
+          onSearchFallback={() => field.current?.focus()}
+        />
       </div>
     </form>
     {open && <div className="absolute left-0 right-0 top-full z-[450] mt-2 max-h-[calc(100dvh-12rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">

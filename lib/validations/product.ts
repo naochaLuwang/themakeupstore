@@ -16,6 +16,7 @@ export const productSchema = z.object({
     // Basic Product Fields
     base_price: z.coerce.number().min(0).default(0),
     stock: z.coerce.number().min(0).default(0),
+    default_barcode: z.string().nullable().optional().default(""),
     discount_type: z.enum(["none", "percentage", "amount"]).default("none"),
     discount_value: z.coerce.number().min(0).default(0),
 
@@ -29,6 +30,7 @@ export const productSchema = z.object({
             price: z.coerce.number().min(0).default(0),
             stock: z.coerce.number().min(0).default(0),
             sku: z.string().optional(),
+            barcode: z.string().nullable().optional().default(""),
             hex_code: z.string().nullable().default(null),
             discount_type: z.enum(["none", "percentage", "amount"]).default("none"),
             discount_value: z.coerce.number().min(0).default(0),
