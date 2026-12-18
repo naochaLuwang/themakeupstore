@@ -23,12 +23,14 @@ import {
 } from "lucide-react"
 import {
     LandmarkPhysicsFilter,
+    buildTryOnGLParams,
     detectTryOnProfile,
     isValidTryOnHex,
     renderTryOnOverlay,
     type FaceLandmark,
     type TryOnProfile,
 } from "@/lib/virtual-try-on"
+import { TryOnGLCompositor } from "@/lib/try-on-gl"
 
 export interface TryOnVariant {
     id: string
@@ -51,6 +53,9 @@ interface VirtualTryOnModalProps {
     onSelectVariant?: (variantId: string) => void
     onQuickAddVariant: (variant: TryOnVariant) => void
 }
+
+// Live overlay is drawn at this width; the canvas CSS-scales it up. Cuts per-frame blur/readback cost a lot.
+const PROCESS_MAX_W = 540
 
 type SourceMode = "camera" | "photo"
 type SplitMode = "single" | "before-after" | "compare"
@@ -203,11 +208,23 @@ export function VirtualTryOnModal({
     const [photoLandmarks, setPhotoLandmarks] = useState<FaceLandmark[] | null>(null)
 
     const canvasRef = useRef<HTMLCanvasElement>(null)
+    const glCanvasRef = useRef<HTMLCanvasElement>(null)
+    const compositorRef = useRef<TryOnGLCompositor | null>(null)
+    const maskCanvasRef = useRef<HTMLCanvasElement | null>(null)
+    const sampleCanvasRef = useRef<HTMLCanvasElement | null>(null)
     const stageRef = useRef<HTMLDivElement>(null)
     const videoRef = useRef<HTMLVideoElement | null>(null)
     const streamRef = useRef<MediaStream | null>(null)
     const rafRef = useRef<number | null>(null)
     const physicsFilterRef = useRef<LandmarkPhysicsFilter | null>(null)
+    // Last two detections, blended per display frame so the overlay glides between ~30fps detections
+    const interpRef = useRef<{
+        prev: FaceLandmark[] | null
+        curr: FaceLandmark[] | null
+        prevT: number
+        currT: number
+        out: FaceLandmark[]
+    }>({ prev: null, curr: null, prevT: 0, currT: 0, out: [] })
     const trackingRef = useRef<{ landmarks: FaceLandmark[] | null; opacity: number }>({
         landmarks: null,
         opacity: 0,
@@ -235,7 +252,7 @@ export function VirtualTryOnModal({
 
     const syncContainedBox = useCallback(() => {
         const stage = stageRef.current
-        const canvas = canvasRef.current
+        const canvas = glCanvasRef.current ?? canvasRef.current
         if (!stage || !canvas || canvas.width <= 0 || canvas.height <= 0) return
         const sRect = stage.getBoundingClientRect()
         const cRect = canvas.getBoundingClientRect()
@@ -307,7 +324,10 @@ export function VirtualTryOnModal({
             videoRef.current.srcObject = null
         }
         physicsFilterRef.current?.reset()
+        compositorRef.current?.dispose()
+        compositorRef.current = null
         trackingRef.current = { landmarks: null, opacity: 0 }
+        interpRef.current = { prev: null, curr: null, prevT: 0, currT: 0, out: [] }
         lastDetectedRef.current = true
         lastVideoTimeRef.current = -1
         mediaDimsRef.current = { w: 0, h: 0 }
@@ -416,15 +436,39 @@ export function VirtualTryOnModal({
                 if (cancelled) return
                 setLoadingAI(false)
 
+                const glCanvas = glCanvasRef.current
+                if (glCanvas && !compositorRef.current) {
+                    compositorRef.current = TryOnGLCompositor.create(glCanvas)
+                }
+
+                // Lighting samples only read a small mirrored frame every 16 frames (getImageData is the expensive part)
+                const getSampleCtx = () => {
+                    const s = sampleCanvasRef.current ?? (sampleCanvasRef.current = document.createElement("canvas"))
+                    const pw = Math.min(video.videoWidth, PROCESS_MAX_W)
+                    const ph = Math.round((pw * video.videoHeight) / video.videoWidth)
+                    if (s.width !== pw || s.height !== ph) {
+                        s.width = pw
+                        s.height = ph
+                    }
+                    const sctx = s.getContext("2d", { willReadFrequently: true })!
+                    sctx.save()
+                    sctx.setTransform(-1, 0, 0, 1, pw, 0)
+                    sctx.drawImage(video, 0, 0, pw, ph)
+                    sctx.restore()
+                    return sctx
+                }
+
                 const tick = () => {
                     if (cancelled) return
-                    const canvas = canvasRef.current
+                    const canvas = glCanvasRef.current
                     if (canvas && video.readyState >= 2 && video.videoWidth > 0) {
                         const vw = video.videoWidth
                         const vh = video.videoHeight
-                        if (canvas.width !== vw || canvas.height !== vh) {
-                            canvas.width = vw
-                            canvas.height = vh
+                        const pw = Math.min(vw, PROCESS_MAX_W)
+                        const ph = Math.round((pw * vh) / vw)
+                        if (canvas.width !== pw || canvas.height !== ph) {
+                            canvas.width = pw
+                            canvas.height = ph
                         }
                         const backdrop = backdropRef.current
                         if (backdrop && backdrop.width !== 160) {
@@ -433,13 +477,7 @@ export function VirtualTryOnModal({
                         }
                         if (mediaDimsRef.current.w !== vw || mediaDimsRef.current.h !== vh) {
                             mediaDimsRef.current = { w: vw, h: vh }
-                            // Auto fit: crop only mildly (<=25%) so faces are not zoomed; otherwise show the whole frame over a blurred backdrop
-                            if (!userChoseFitRef.current && window.innerWidth < 768) {
-                                const screenAR = window.innerWidth / window.innerHeight
-                                const videoAR = vw / vh
-                                const crop = 1 - Math.min(screenAR / videoAR, videoAR / screenAR)
-                                setCameraFit(crop > 0.25 ? "contain" : "cover")
-                            }
+                            // Mobile stays full screen by default; the Wide button is the only way to switch
                             syncContainedBox()
                         }
 
@@ -457,6 +495,16 @@ export function VirtualTryOnModal({
                                     landmarks: filtered.landmarks,
                                     opacity: filtered.opacity,
                                 }
+                                const ip = interpRef.current
+                                if (filtered.landmarks) {
+                                    ip.prev = ip.curr
+                                    ip.prevT = ip.currT
+                                    ip.curr = filtered.landmarks
+                                    ip.currT = nowMs
+                                } else {
+                                    ip.prev = null
+                                    ip.curr = null
+                                }
                                 if (filtered.detected !== lastDetectedRef.current) {
                                     lastDetectedRef.current = filtered.detected
                                     setFaceDetected(filtered.detected)
@@ -470,32 +518,76 @@ export function VirtualTryOnModal({
                             backdrop.getContext("2d")?.drawImage(video, 0, 0, backdrop.width, backdrop.height)
                         }
 
-                        const ctx = canvas.getContext("2d")
-                        if (ctx) {
-                            // Draw mirrored selfie frame
-                            ctx.save()
-                            ctx.translate(vw, 0)
-                            ctx.scale(-1, 1)
-                            ctx.drawImage(video, 0, 0, vw, vh)
-                            ctx.restore()
+                        const { landmarks: tracked, opacity } = trackingRef.current
+                        const cfg = renderConfigRef.current
+                        let landmarks = tracked
+                        const ip = interpRef.current
+                        if (tracked && ip.prev && ip.curr && ip.prev.length === tracked.length) {
+                            // Blend previous -> latest detection by display time (clamped; holds at latest)
+                            const span = Math.max(1, ip.currT - ip.prevT)
+                            const s = Math.min(1, Math.max(0, (performance.now() - ip.prevT) / span))
+                            const out = ip.out.length === tracked.length ? ip.out : (ip.out = tracked.map(() => ({ x: 0, y: 0, z: 0 })))
+                            for (let i = 0; i < tracked.length; i++) {
+                                const a = ip.prev[i]
+                                const b = ip.curr[i]
+                                out[i].x = a.x + (b.x - a.x) * s
+                                out[i].y = a.y + (b.y - a.y) * s
+                                out[i].z = (a.z ?? 0) + ((b.z ?? 0) - (a.z ?? 0)) * s
+                            }
+                            landmarks = out
+                        }
+                        const live = Boolean(landmarks) && opacity > 0.01 && isValidTryOnHex(cfg.primaryHex)
 
-                            const { landmarks, opacity } = trackingRef.current
-                            const cfg = renderConfigRef.current
-                            if (landmarks && opacity > 0.01 && isValidTryOnHex(cfg.primaryHex)) {
-                                renderTryOnOverlay(ctx, {
-                                    width: vw,
-                                    height: vh,
-                                    landmarks,
-                                    zone: cfg.zone,
-                                    finish: cfg.finish,
-                                    primaryHex: cfg.primaryHex,
-                                    compareHex: cfg.compareHex,
-                                    intensity: cfg.intensity,
-                                    splitMode: cfg.splitMode,
-                                    splitRatio: cfg.splitRatio,
-                                    mirrored: true,
-                                    opacity,
-                                })
+                        const compositor = compositorRef.current
+                        if (compositor) {
+                            // GPU path: frame + makeup composited in one shader pass
+                            const params =
+                                live && landmarks
+                                    ? buildTryOnGLParams(
+                                          {
+                                              width: pw,
+                                              height: ph,
+                                              landmarks,
+                                              zone: cfg.zone,
+                                              finish: cfg.finish,
+                                              primaryHex: cfg.primaryHex,
+                                              compareHex: cfg.compareHex,
+                                              intensity: cfg.intensity,
+                                              splitMode: cfg.splitMode,
+                                              splitRatio: cfg.splitRatio,
+                                              mirrored: true,
+                                              opacity,
+                                          },
+                                          maskCanvasRef.current ?? (maskCanvasRef.current = document.createElement("canvas")),
+                                          getSampleCtx
+                                      )
+                                    : null
+                            compositor.render(video, maskCanvasRef.current!, pw, ph, params)
+                        } else {
+                            // 2D fallback for browsers without WebGL2
+                            const ctx = canvas.getContext("2d")
+                            if (ctx) {
+                                ctx.save()
+                                ctx.translate(pw, 0)
+                                ctx.scale(-1, 1)
+                                ctx.drawImage(video, 0, 0, pw, ph)
+                                ctx.restore()
+                                if (live && landmarks) {
+                                    renderTryOnOverlay(ctx, {
+                                        width: pw,
+                                        height: ph,
+                                        landmarks,
+                                        zone: cfg.zone,
+                                        finish: cfg.finish,
+                                        primaryHex: cfg.primaryHex,
+                                        compareHex: cfg.compareHex,
+                                        intensity: cfg.intensity,
+                                        splitMode: cfg.splitMode,
+                                        splitRatio: cfg.splitRatio,
+                                        mirrored: true,
+                                        opacity,
+                                    })
+                                }
                             }
                         }
                     }
@@ -606,7 +698,7 @@ export function VirtualTryOnModal({
     }
 
     const updateSplitFromPointer = (clientX: number, rect: DOMRect) => {
-        const canvas = canvasRef.current
+        const canvas = glCanvasRef.current ?? canvasRef.current
         if (canvas && canvas.width > 0 && canvas.height > 0) {
             const cRect = canvas.getBoundingClientRect()
             const inner = getRenderedMediaRect(
@@ -629,7 +721,7 @@ export function VirtualTryOnModal({
     }
 
     const handleSnapshot = async () => {
-        const canvas = canvasRef.current
+        const canvas = glCanvasRef.current ?? canvasRef.current
         if (!canvas || canvas.width <= 0) return
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.92))
         if (!blob) return
@@ -775,17 +867,14 @@ export function VirtualTryOnModal({
                         className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-60 pointer-events-none"
                     />
                 )}
-                <canvas
-                    ref={canvasRef}
-                    className={
-                        "relative z-[1] " +
-                        (sourceMode === "camera"
-                            ? effectiveFit === "cover"
-                                ? "w-full h-full object-cover"
-                                : "w-full h-full object-contain"
-                            : "max-h-full max-w-full w-auto h-full object-contain")
-                    }
-                />
+                {sourceMode === "camera" ? (
+                    <canvas
+                        ref={glCanvasRef}
+                        className={`relative z-[1] w-full h-full ${effectiveFit === "cover" ? "object-cover" : "object-contain"}`}
+                    />
+                ) : (
+                    <canvas ref={canvasRef} className="relative z-[1] max-h-full max-w-full w-auto h-full object-contain" />
+                )}
 
                 {/* Top Floating Source + Mode Bar */}
                 <div className="absolute top-[max(4.4rem,calc(env(safe-area-inset-top)+3.6rem))] md:top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">

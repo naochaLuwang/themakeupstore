@@ -1,5 +1,6 @@
 import {
     LayoutDashboard,
+    ScanFace,
     ShoppingBag,
     FolderTree,
     Settings,
@@ -71,6 +72,7 @@ const navGroups: SidebarGroup[] = [
         label: "Catalog & Stock",
         items: [
             { title: "Products", href: "/admin/products", icon: ShoppingBag, quickCreateHref: "/admin/products/add", quickCreateLabel: "Add Product", keywords: ["sku", "shades"] },
+            { title: "Beauty Tags", href: "/admin/beauty-tags", icon: ScanFace, keywords: ["skin type", "fragrance", "fit", "bulk"] },
             { title: "Barcodes", href: "/admin/barcodes", icon: ScanBarcode, keywords: ["barcode", "ean", "upc", "scan", "sku", "shades"] },
             { title: "Inventory", href: "/admin/inventory", icon: PackageSearch, keywords: ["stock", "oos", "variants"] },
             { title: "Back in Stock", href: "/admin/inventory/demand", icon: Bell, keywords: ["demand", "waitlist", "notify"] },

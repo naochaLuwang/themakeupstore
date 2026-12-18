@@ -62,7 +62,7 @@ export class LandmarkPhysicsFilter {
     private missStartedAt: number | null = null
 
     constructor(options: LandmarkFilterOptions = {}) {
-        this.minCutoff = options.minCutoff ?? 3.8
+        this.minCutoff = options.minCutoff ?? 2.0
         this.beta = options.beta ?? 35.0
         this.dCutoff = options.dCutoff ?? 8.0
         this.coastMs = options.coastMs ?? 90
@@ -461,7 +461,7 @@ function sampleIndicesLuminance(
 }
 
 function estimateSceneLighting(
-    ctx: CanvasRenderingContext2D,
+    getCtx: () => CanvasRenderingContext2D,
     landmarks: FaceLandmark[],
     width: number,
     height: number,
@@ -472,6 +472,7 @@ function estimateSceneLighting(
     lightingFrameCounter = (lightingFrameCounter + 1) % 1024
 
     if (shouldSample) {
+        const ctx = getCtx()
         const skinAvg = sampleIndicesLuminance(ctx, landmarks, [10, 151, 9, 50, 280], width, height, mirrored)
         const rawExposure =
             skinAvg !== null ? Math.max(0.78, Math.min(1.18, 0.72 + skinAvg * 0.55)) : 1
@@ -783,7 +784,7 @@ export function renderTryOnOverlay(
     const maskCtx = offscreenMaskCanvas.getContext("2d")
     if (!maskCtx) return
 
-    const { exposureFactor, lipLuminance } = estimateSceneLighting(targetCtx, landmarks, width, height, mirrored)
+    const { exposureFactor, lipLuminance } = estimateSceneLighting(() => targetCtx, landmarks, width, height, mirrored)
     const { isMouthClosed } = paintZoneMask(maskCtx, landmarks, zone, width, height, mirrored, pose)
 
     if (splitMode === "compare" && compareHex && isValidTryOnHex(compareHex)) {
@@ -885,4 +886,160 @@ export function renderTryOnOverlay(
         opacity,
         clip
     )
+}
+
+// ---- GPU path: the same effects expressed as per-pixel parameters for lib/try-on-gl.ts ----
+
+export interface TryOnGLColor {
+    rgb: [number, number, number] // 0..1
+    veil: number // source-over lift (lip, light shades)
+    multiply: number
+    color: number
+    softLight: number
+}
+
+export interface TryOnGLEllipse {
+    on: boolean
+    cx: number
+    cy: number
+    axisX: number // cos(roll)
+    axisY: number // sin(roll)
+    rx: number
+    ry: number
+    alpha: number
+    soft: number // blur radius in px
+}
+
+export interface TryOnGLParams {
+    mode: 0 | 1 | 2 // 0 single, 1 before/after split, 2 compare
+    splitX: number
+    colorA: TryOnGLColor
+    colorB: TryOnGLColor
+    seam: TryOnGLEllipse
+    gloss: TryOnGLEllipse
+}
+
+/** Pigment strengths; mirrors the globalAlpha values in applyPigmentPass. */
+export function pigmentStrengths(
+    hex: string,
+    zone: TryOnZone,
+    finish: TryOnFinish,
+    intensity: number,
+    exposureFactor: number,
+    lipLuminance: number,
+    opacity: number
+): TryOnGLColor | null {
+    const rgb = parseHexRgb(hex)
+    if (!rgb || opacity <= 0.01) return null
+    const clamped = Math.max(0.1, Math.min(1, intensity))
+    const shadeLuminance = (0.299 * rgb.r + 0.587 * rgb.g + 0.114 * rgb.b) / 255
+    const chromaBoost = shadeLuminance > 0.55 ? 0.24 : 0.12
+    const veil =
+        zone === "lip" && shadeLuminance > lipLuminance + 0.06 && finish !== "sheer"
+            ? Math.min(0.24, (shadeLuminance - lipLuminance) * 0.45) * clamped * opacity
+            : 0
+    const multiplyBias = finish === "matte" ? 1.06 : finish === "sheer" ? 0.72 : 1
+    const multiply = Math.min(
+        0.92,
+        clamped * (zone === "lip" ? 0.72 : 0.55) * exposureFactor * multiplyBias * opacity
+    )
+    const color = Math.min(0.86, clamped * (0.48 + chromaBoost) * opacity)
+    const softWeight = finish === "matte" ? 0.38 : finish === "satin" ? 0.32 : 0.14
+    const softLight = Math.min(0.45, clamped * softWeight * opacity)
+    return { rgb: [rgb.r / 255, rgb.g / 255, rgb.b / 255], veil, multiply, color, softLight }
+}
+
+/** Builds GPU params for one live frame. Paints the zone mask into maskCanvas (2D, low-res). */
+export function buildTryOnGLParams(
+    options: TryOnRenderOptions,
+    maskCanvas: HTMLCanvasElement,
+    getSampleCtx: () => CanvasRenderingContext2D
+): TryOnGLParams | null {
+    const {
+        width,
+        height,
+        landmarks,
+        zone,
+        finish,
+        primaryHex,
+        intensity,
+        splitMode = "single",
+        splitRatio = 0.5,
+        compareHex = null,
+        mirrored = false,
+        opacity = 1,
+    } = options
+
+    if (!landmarks || landmarks.length < 450 || width <= 0 || height <= 0 || opacity <= 0.01) return null
+    const maskCtx = (() => {
+        if (maskCanvas.width !== width || maskCanvas.height !== height) {
+            maskCanvas.width = width
+            maskCanvas.height = height
+        }
+        return maskCanvas.getContext("2d")
+    })()
+    if (!maskCtx) return null
+
+    const pose = computeFacePose(landmarks, width, height, mirrored)
+    const { exposureFactor, lipLuminance } = estimateSceneLighting(getSampleCtx, landmarks, width, height, mirrored)
+    const { isMouthClosed } = paintZoneMask(maskCtx, landmarks, zone, width, height, mirrored, pose)
+
+    const colorA = pigmentStrengths(primaryHex, zone, finish, intensity, exposureFactor, lipLuminance, opacity)
+    if (!colorA) return null
+    const colorB =
+        splitMode === "compare" && compareHex && isValidTryOnHex(compareHex)
+            ? pigmentStrengths(compareHex, zone, finish, intensity, exposureFactor, lipLuminance, opacity)
+            : null
+    const mode: 0 | 1 | 2 = colorB ? 2 : splitMode === "before-after" ? 1 : 0
+    const splitX =
+        mode === 2
+            ? Math.round(pose.noseX)
+            : mode === 1
+              ? Math.max(0, Math.min(width, Math.round(width * splitRatio)))
+              : 0
+
+    const off: TryOnGLEllipse = { on: false, cx: 0, cy: 0, axisX: 1, axisY: 0, rx: 1, ry: 1, alpha: 0, soft: 1 }
+    let seam = off
+    let gloss = off
+    if (zone === "lip") {
+        const leftInner = getLandmarkPoint(landmarks, 87, width, height, mirrored)
+        const centerInner = getLandmarkPoint(landmarks, 14, width, height, mirrored)
+        const centerUpperInner = getLandmarkPoint(landmarks, 13, width, height, mirrored)
+        const rightInner = getLandmarkPoint(landmarks, 317, width, height, mirrored)
+        const centerOuter = getLandmarkPoint(landmarks, 17, width, height, mirrored)
+        if (leftInner && centerInner && rightInner && centerOuter) {
+            const { faceScale, rollAngle } = pose
+            const axisX = Math.cos(rollAngle)
+            const axisY = Math.sin(rollAngle)
+            const lipWidth = Math.hypot(rightInner.x - leftInner.x, rightInner.y - leftInner.y)
+            if (isMouthClosed && centerUpperInner) {
+                seam = {
+                    on: true,
+                    cx: (centerUpperInner.x + centerInner.x) * 0.5,
+                    cy: (centerUpperInner.y + centerInner.y) * 0.5,
+                    axisX,
+                    axisY,
+                    rx: Math.max(6, lipWidth * 0.42),
+                    ry: Math.max(1.2, faceScale * 0.008),
+                    alpha: 0.18 * intensity * opacity,
+                    soft: Math.max(1, faceScale * 0.008),
+                }
+            }
+            if (finish === "gloss") {
+                gloss = {
+                    on: true,
+                    cx: centerInner.x,
+                    cy: (centerInner.y + centerOuter.y) * 0.48,
+                    axisX,
+                    axisY,
+                    rx: Math.max(4, lipWidth * 0.65 * 0.42),
+                    ry: Math.max(1.5, Math.abs(centerOuter.y - centerInner.y) * 0.22),
+                    alpha: (0.08 + intensity * 0.08) * opacity,
+                    soft: Math.max(1.6, faceScale * 0.012),
+                }
+            }
+        }
+    }
+
+    return { mode, splitX, colorA, colorB: colorB ?? colorA, seam, gloss }
 }

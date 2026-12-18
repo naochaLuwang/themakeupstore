@@ -8,6 +8,7 @@ import { createClient } from "@/utils/supabase/client"
 import Link from "next/link"
 import Image from "next/image"
 import { updateBeautyProfile } from "@/app/actions/beauty-profile"
+import { CONCERN_KEYWORDS, SKIN_TYPE_KEYWORDS, hasKeyword, type BeautyConcernOption, type SkinTypeOption } from "@/lib/beauty-profile"
 
 type SkinType = "dry" | "oily" | "combination" | "normal" | "sensitive"
 type Concern = "acne" | "aging" | "pigmentation" | "dryness" | "dullness" | "redness" | "pores"
@@ -78,24 +79,23 @@ const INGREDIENTS: { value: Ingredient; label: string; concerns: Concern[] }[] =
     { value: "zinc", label: "Zinc", concerns: ["acne", "redness"] },
 ]
 
-// Keyword maps for text matching against product name/description
-const CONCERN_KEYWORDS: Record<Concern, string[]> = {
-    acne: ["acne", "breakout", "blemish", "salicylic", "spot", "pimple", "clog"],
-    aging: ["aging", "wrinkle", "fine line", "retinol", "peptide", "firm", "lift", "collagen"],
-    pigmentation: ["pigment", "dark spot", "brighten", "vitamin c", "glow", "uneven tone", "hyperpigmentation"],
-    dryness: ["dry", "hydrat", "moistur", "dehydrat", "hyaluronic", "squalane", "nourish", "ceramide"],
-    dullness: ["dull", "glow", "brighten", "radiance", "vitamin c", "aha", "exfoliat"],
-    redness: ["redness", "soothe", "calm", "sensitive", "niacinamide", "ceramide", "barrier"],
-    pores: ["pore", "blackhead", "salicylic", "niacinamide", "tighten", "clarify"],
+// Shared beauty keyword lists; redness has no profile label so it stays local
+const SKIN_TYPE_LABEL: Record<SkinType, SkinTypeOption> = {
+    dry: "Dry",
+    oily: "Oily",
+    combination: "Combination",
+    normal: "Normal",
+    sensitive: "Sensitive",
 }
-
-const SKIN_TYPE_KEYWORDS: Record<SkinType, string[]> = {
-    dry: ["dry", "dry skin", "dehydrat", "nourish", "rich", "cream"],
-    oily: ["oily", "oil-control", "matte", "gel", "non-comedogenic", "lightweight", "sebum"],
-    combination: ["combination", "balance", "normal"],
-    normal: ["normal", "all skin", "daily"],
-    sensitive: ["sensitive", "soothe", "calm", "gentle", "fragrance-free", "barrier"],
+const CONCERN_LABEL: Partial<Record<Concern, BeautyConcernOption>> = {
+    acne: "Acne & Blemishes",
+    aging: "Fine Lines",
+    pigmentation: "Dark Spots",
+    dryness: "Dryness",
+    dullness: "Dullness",
+    pores: "Pores & Texture",
 }
+const REDNESS_KEYWORDS = ["redness", "soothe", "calm", "sensitive", "niacinamide", "ceramide", "barrier"]
 
 const TEXTURE_KEYWORDS: Record<Texture, string[]> = {
     gel: ["gel", "gel-based"],
@@ -290,15 +290,16 @@ export default function SkincareRoutineFinder({ open, onClose }: Props) {
 
             // Match by concern
             if (concern) {
-                const concernKeywords = CONCERN_KEYWORDS[concern]
-                const concernMatch = concernKeywords.some(kw => text.includes(kw))
+                const concernLabel = CONCERN_LABEL[concern]
+                const concernKeywords = concernLabel ? CONCERN_KEYWORDS[concernLabel] : REDNESS_KEYWORDS
+                const concernMatch = concernKeywords.some(kw => hasKeyword(text, kw))
                 if (concernMatch) { score += 3; matches.push("Targets your concern") }
             }
 
             // Match by skin type
             if (skinType) {
-                const stKeywords = SKIN_TYPE_KEYWORDS[skinType]
-                const stMatch = stKeywords.some(kw => text.includes(kw))
+                const stKeywords = SKIN_TYPE_KEYWORDS[SKIN_TYPE_LABEL[skinType]]
+                const stMatch = stKeywords.some(kw => hasKeyword(text, kw))
                 if (stMatch) { score += 2; matches.push("Suitable for your skin type") }
             }
 

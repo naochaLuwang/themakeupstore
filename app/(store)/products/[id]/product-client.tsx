@@ -13,7 +13,7 @@ import { ProductCard } from "@/components/store/product-card"
 import {
     Heart, ShoppingBag, Star, Share2, Store, MapPin,
     ShieldCheck, RotateCcw, ChevronDown, ChevronUp, ChevronRight, Check, X, Plus, Minus, Bell,
-    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2, Lock, Ticket, Sparkles, ScanFace
+    Search, ZoomIn, ZoomOut, ChevronLeft, Maximize2, Coins, Truck, Columns2, Lock, Ticket, ScanFace
 } from "lucide-react"
 import { FREE_SHIPPING_THRESHOLD } from "@/lib/cart-constants"
 import { toast } from "sonner"
@@ -73,7 +73,7 @@ import { isAiChatEnabled, openBeautyAdvisor } from "@/components/store/beauty-ad
 import { PdpPincodeChecker } from "@/components/store/pdp-pincode-checker"
 import { buildPincodeQuote } from "@/lib/pincode-delivery"
 import { ProductDetailsTabs } from "@/components/store/product-details-tabs"
-import { matchBeautyProfileReasons, type BeautyProfileData } from "@/lib/beauty-profile"
+import { closestVariantForTone, evaluateBeautyFit, isFaceShadeProduct, type BeautyProfileData } from "@/lib/beauty-profile"
 import { pickRoutinePairCandidate, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import type { ProductQuestionRow } from "@/app/actions/product-qa"
 
@@ -840,23 +840,72 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
         router.push("/checkout")
     }
 
-    const beautyProfileContextText = useMemo(() => {
-        const categoryNames = (initialProduct.product_categories || [])
-            .map((entry: any) => entry?.category?.name)
-            .filter(Boolean)
-            .join(" ")
-        return [
-            initialProduct.name,
-            initialProduct.description,
-            initialProduct.ingredients,
-            initialProduct.how_to_use,
-            categoryNames,
-        ].filter(Boolean).join(" ")
-    }, [initialProduct.name, initialProduct.description, initialProduct.ingredients, initialProduct.how_to_use, initialProduct.product_categories])
+    const beautyCategoryNames = useMemo(
+        () => (initialProduct.product_categories || []).map((entry: any) => entry?.category?.name).filter(Boolean) as string[],
+        [initialProduct.product_categories]
+    )
 
-    const beautyMatchReasons = useMemo(
-        () => matchBeautyProfileReasons(beautyProfileContextText, initialBeautyProfile),
-        [beautyProfileContextText, initialBeautyProfile]
+    const beautyFit = useMemo(
+        () =>
+            evaluateBeautyFit(
+                {
+                    name: initialProduct.name,
+                    description: initialProduct.description,
+                    ingredients: initialProduct.ingredients,
+                    how_to_use: initialProduct.how_to_use,
+                    categoryNames: beautyCategoryNames,
+                    skin_types: initialProduct.skin_types,
+                    fragrance_free: initialProduct.fragrance_free,
+                },
+                initialBeautyProfile
+            ),
+        [initialProduct.name, initialProduct.description, initialProduct.ingredients, initialProduct.how_to_use, initialProduct.skin_types, initialProduct.fragrance_free, beautyCategoryNames, initialBeautyProfile]
+    )
+
+    // Face shades only: lipsticks are chosen by look, not by skin tone
+    const toneMatchVariantId = useMemo(() => {
+        if (!initialBeautyProfile?.skinTone) return null
+        if (!isFaceShadeProduct([initialProduct.name, ...beautyCategoryNames])) return null
+        return closestVariantForTone(initialProduct.product_variants || [], initialBeautyProfile.skinTone)
+    }, [initialProduct.name, initialProduct.product_variants, beautyCategoryNames, initialBeautyProfile])
+
+    // Shown above "Complete Your Routine" on both layouts
+    const beautyFitSection = (
+        <section aria-labelledby="your-skin-heading" className="space-y-1.5 py-4 border-t border-stone-200">
+            <div className="flex items-center justify-between gap-3">
+                <h2 id="your-skin-heading" className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+                    Your skin
+                </h2>
+                {beautyFit && (
+                    <Link href="/profile" className="text-[11px] font-medium text-slate-500 underline underline-offset-2 hover:text-slate-900">
+                        Edit profile
+                    </Link>
+                )}
+            </div>
+            {beautyFit ? (
+                <>
+                    <p
+                        className={`text-sm font-medium ${
+                            beautyFit.status === "caution"
+                                ? "text-amber-800"
+                                : beautyFit.status === "match"
+                                  ? "text-emerald-700"
+                                  : "text-slate-600"
+                        }`}
+                    >
+                        {beautyFit.headline}
+                    </p>
+                    {beautyFit.reasons.length > 0 && <p className="text-xs text-slate-500">{beautyFit.reasons.join(" · ")}</p>}
+                </>
+            ) : (
+                <p className="text-sm text-slate-600">
+                    Add your skin type to see whether this suits you.{" "}
+                    <Link href="/profile" className="font-medium text-slate-900 underline underline-offset-2">
+                        Set up profile
+                    </Link>
+                </p>
+            )}
+        </section>
     )
 
     const allVariants = product?.product_variants || []
@@ -1247,14 +1296,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                     )}
                     <h1 className="text-lg font-normal text-gray-900 mt-1 leading-snug">{product.name}</h1>
 
-                    {beautyMatchReasons.length > 0 && (
-                        <div className="mt-2 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-pink-200/80 bg-pink-50/70 px-2.5 py-1.5 text-[11px] font-medium text-slate-800">
-                            <Sparkles className="w-3.5 h-3.5 text-[#fc2779] shrink-0" />
-                            <span>Matches your Beauty Profile: <strong className="font-bold">{beautyMatchReasons.join(" · ")}</strong></span>
-                            <Link href="/profile" className="text-[10px] font-bold text-[#fc2779] underline ml-1">Edit</Link>
-                        </div>
-                    )}
-
                     {averageRating > 0 && (
                         <button onClick={() => setReviewsModalVisible(true)} className="flex items-center gap-2 mt-2">
                             <div className="flex items-center gap-1 bg-green-700 text-white px-1.5 py-0.5 rounded text-[11px] font-bold">
@@ -1286,9 +1327,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     <>
                                         <span className="text-sm text-gray-400 line-through">₹{Math.round(displayMrp).toLocaleString("en-IN")}</span>
                                         <span className="text-[11px] font-bold text-[#fc2779] bg-[#fc2779]/10 px-2 py-0.5 rounded">{discountPct}% OFF</span>
-                                        <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded">
-                                            You save ₹{Math.max(0, Math.round(displayMrp - (currentSalePrice ?? finalPrice ?? sellingPrice))).toLocaleString("en-IN")}
-                                        </span>
                                     </>
                                 )}
                             </div>
@@ -1323,6 +1361,11 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                 )}
                             </button>
                         </div>
+                        {discountPct > 0 && (
+                            <p className="text-[11px] font-bold text-emerald-700 mt-1">
+                                You save ₹{Math.max(0, Math.round(displayMrp - (currentSalePrice ?? finalPrice ?? sellingPrice))).toLocaleString("en-IN")}
+                            </p>
+                        )}
                         <p className="text-[11px] text-gray-400 mt-1">inclusive of all taxes</p>
                         {bestCouponEstimate && (
                             <CouponPriceCallout
@@ -1441,6 +1484,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                                     </div>
                                                 )}
                                             </button>
+                                            {toneMatchVariantId === v.id && (
+                                                <span className="rounded-full bg-pink-50 border border-pink-200 px-1.5 py-0.5 text-[9px] font-semibold text-[#fc2779] whitespace-nowrap">Your tone</span>
+                                            )}
                                             {supportsTryOn && (
                                                 <div
                                                     aria-hidden={!canTryOnShade}
@@ -1531,6 +1577,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                         />
                     </div>
                 )}
+
+                <div className="mx-4">{beautyFitSection}</div>
 
                 {/* Complete Your Routine Bundle — Mobile */}
                 {!showOOSButton && (
@@ -1669,7 +1717,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                                 : "bg-white text-gray-600 border-gray-200"
                                         }`}
                                     >
-                                        {chip.id === "matches_me" && <Sparkles className="w-3 h-3" />}
                                         {chip.label}
                                     </button>
                                 ))}
@@ -1786,12 +1833,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     </span>
                                 )}
                             </div>
-                            {(discountPct > 0 || coinsToEarn > 0) && (
-                                <p className="mt-0.5 flex items-center justify-end gap-1.5 text-[10px] font-semibold">
-                                    {discountPct > 0 && <span className="text-[#fc2779]">{discountPct}% OFF</span>}
-                                    {discountPct > 0 && coinsToEarn > 0 && <span className="text-slate-300">·</span>}
-                                    {coinsToEarn > 0 && <span className="text-amber-700">Earn {coinsToEarn} M Coins</span>}
-                                </p>
+                            {coinsToEarn > 0 && (
+                                <p className="mt-0.5 text-[10px] font-semibold text-amber-700 text-right">Earn {coinsToEarn} M Coins</p>
                             )}
                         </div>
                     </div>
@@ -1885,14 +1928,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                             )}
                             <h1 className="text-2xl font-normal text-gray-900 leading-snug">{product?.name}</h1>
 
-                            {beautyMatchReasons.length > 0 && (
-                                <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-pink-200/80 bg-pink-50/70 px-3 py-1.5 text-xs font-medium text-slate-800">
-                                    <Sparkles className="w-3.5 h-3.5 text-[#fc2779] shrink-0" />
-                                    <span>Matches your Beauty Profile: <strong className="font-bold">{beautyMatchReasons.join(" · ")}</strong></span>
-                                    <Link href="/profile" className="text-[11px] font-bold text-[#fc2779] underline ml-1">Edit</Link>
-                                </div>
-                            )}
-
                             {averageRating > 0 && (
                                 <button onClick={() => setReviewsModalVisible(true)} className="flex items-center gap-2 w-fit">
                                     <div className="flex items-center gap-1 bg-green-700 text-white px-1.5 py-0.5 rounded text-xs font-bold">
@@ -1921,10 +1956,12 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                         <>
                                             <span className="text-base text-gray-400 line-through">₹{Math.round(displayMrp).toLocaleString("en-IN")}</span>
                                             <span className="text-xs font-bold text-[#fc2779] bg-[#fc2779]/10 px-2.5 py-0.5 rounded">{discountPct}% OFF</span>
-                                            <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded">
-                                                You save ₹{Math.max(0, Math.round(displayMrp - (currentSalePrice ?? finalPrice ?? sellingPrice))).toLocaleString("en-IN")}
-                                            </span>
                                         </>
+                                    )}
+                                    {discountPct > 0 && (
+                                        <p className="text-xs font-bold text-emerald-700 w-full">
+                                            You save ₹{Math.max(0, Math.round(displayMrp - (currentSalePrice ?? finalPrice ?? sellingPrice))).toLocaleString("en-IN")}
+                                        </p>
                                     )}
                                     <p className="text-xs text-gray-400 w-full">inclusive of all taxes</p>
                                     {bestCouponEstimate && (
@@ -2044,6 +2081,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                                                 </div>
                                                             )}
                                                         </button>
+                                                        {toneMatchVariantId === v.id && (
+                                                            <span className="rounded-full bg-pink-50 border border-pink-200 px-1.5 py-0.5 text-[9px] font-semibold text-[#fc2779] whitespace-nowrap">Your tone</span>
+                                                        )}
                                                         {supportsTryOn && (
                                                             <div
                                                                 aria-hidden={!canTryOnShade}
@@ -2131,6 +2171,8 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                     brand={product?.brand}
                                 />
                             )}
+
+                            {beautyFitSection}
 
                             {/* Complete Your Routine Bundle — Desktop */}
                             {!showOOSButton && (
@@ -2302,7 +2344,6 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                                     : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
                                             }`}
                                         >
-                                            {chip.id === "matches_me" && <Sparkles className="w-3.5 h-3.5" />}
                                             {chip.label}
                                         </button>
                                     ))}
@@ -2443,6 +2484,9 @@ export default function ProductClient({ initialProduct, activeBXGY, activeGift, 
                                             <span className="rounded-full bg-amber-50 border border-amber-200 px-1.5 py-0.5 text-[9px] font-semibold text-amber-800">
                                                 Ordered before
                                             </span>
+                                        )}
+                                        {toneMatchVariantId === v.id && (
+                                            <span className="rounded-full bg-pink-50 border border-pink-200 px-1.5 py-0.5 text-[9px] font-semibold text-[#fc2779]">Your tone</span>
                                         )}
                                         <span className="text-[10px] font-bold text-gray-900">₹{Math.round(vp.salePrice)}</span>
                                     </button>

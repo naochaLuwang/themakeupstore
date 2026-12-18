@@ -12,7 +12,7 @@ import { readStoreCategories } from "@/lib/storefront-catalog-server"
 import { resolveComplementaryCategoryPlan, type RoutinePairingCategory, type RoutinePairingProduct } from "@/lib/routine-pairing"
 import { outOfStockLast } from "@/lib/product-stock"
 import type { CatalogProduct } from "@/lib/storefront-catalog"
-import type { BeautyProfileData } from "@/lib/beauty-profile"
+import { rankByBeautyFit, type BeautyProfileData } from "@/lib/beauty-profile"
 
 export interface ProductRecommendationsData {
     similarProducts: CatalogProduct[]
@@ -120,9 +120,10 @@ async function loadProductRecommendations(
     id: string,
     productBrand: string | null | undefined,
     productCategoryIds: string[],
-    allCategories: RoutinePairingCategory[]
+    allCategories: RoutinePairingCategory[],
+    beautyProfile: BeautyProfileData | null
 ): Promise<ProductRecommendationsData> {
-    const RECS_SELECT = "id, name, slug, created_at, base_price, thumbnail_url, brand, category_id, tag, discount_type, discount_value, has_variants, status, product_categories(category_id), product_variants(id, price, stock, discount_type, discount_value, hex_code, title, image_url)"
+    const RECS_SELECT = "id, name, slug, created_at, base_price, thumbnail_url, brand, category_id, tag, discount_type, discount_value, has_variants, status, skin_types, fragrance_free, product_categories(category_id), product_variants(id, price, stock, discount_type, discount_value, hex_code, title, image_url)"
     const catSet = new Set(productCategoryIds)
     const matchedCats = allCategories.filter((c) => catSet.has(c.id))
     const subCats = matchedCats.filter((c) => c.parent_id)
@@ -174,8 +175,8 @@ async function loadProductRecommendations(
     }
 
     return {
-        similarProducts: outOfStockLast(similarRows.filter((p) => p.thumbnail_url)).slice(0, 10),
-        brandProducts: outOfStockLast(brandRows).slice(0, 10),
+        similarProducts: outOfStockLast(rankByBeautyFit(similarRows.filter((p) => p.thumbnail_url), beautyProfile)).slice(0, 10),
+        brandProducts: outOfStockLast(rankByBeautyFit(brandRows, beautyProfile)).slice(0, 10),
     }
 }
 
@@ -405,7 +406,8 @@ export default async function ProductPage({
         id,
         data.brand,
         productCategoryIds,
-        allCategories
+        allCategories,
+        beautyProfile
     ).catch((): ProductRecommendationsData => ({ similarProducts: [], brandProducts: [] }))
 
     const variantPrices = (data.product_variants || []).map((v) => Number(v.price)).filter((p) => p > 0)
