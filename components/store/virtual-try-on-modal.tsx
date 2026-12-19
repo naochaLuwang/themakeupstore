@@ -31,6 +31,7 @@ import {
     type TryOnProfile,
 } from "@/lib/virtual-try-on"
 import { TryOnGLCompositor } from "@/lib/try-on-gl"
+import { Capacitor } from "@capacitor/core"
 
 export interface TryOnVariant {
     id: string
@@ -56,6 +57,9 @@ interface VirtualTryOnModalProps {
 
 // Live overlay is drawn at this width; the canvas CSS-scales it up. Cuts per-frame blur/readback cost a lot.
 const PROCESS_MAX_W = 540
+// Android WebView: smaller processing and throttled face detection keep the UI thread responsive
+const NATIVE_PROCESS_MAX_W = 360
+const NATIVE_DETECT_INTERVAL_MS = 50
 
 type SourceMode = "camera" | "photo"
 type SplitMode = "single" | "before-after" | "compare"
@@ -384,7 +388,9 @@ export function VirtualTryOnModal({
                                 facingMode: "user",
                                 width: { ideal: isPortrait ? 720 : 1280 },
                                 height: { ideal: isPortrait ? 1280 : 720 },
-                                frameRate: { ideal: 30 },
+                                // Asking for a portrait aspect stops Android from sending a landscape frame that gets cropped (zoomed) on a phone
+                                aspectRatio: { ideal: isPortrait ? 9 / 16 : 16 / 9 },
+                                frameRate: { ideal: 30, max: 30 },
                             },
                             audio: false,
                         })
@@ -444,7 +450,7 @@ export function VirtualTryOnModal({
                 // Lighting samples only read a small mirrored frame every 16 frames (getImageData is the expensive part)
                 const getSampleCtx = () => {
                     const s = sampleCanvasRef.current ?? (sampleCanvasRef.current = document.createElement("canvas"))
-                    const pw = Math.min(video.videoWidth, PROCESS_MAX_W)
+                    const pw = Math.min(video.videoWidth, Capacitor.isNativePlatform() ? NATIVE_PROCESS_MAX_W : PROCESS_MAX_W)
                     const ph = Math.round((pw * video.videoHeight) / video.videoWidth)
                     if (s.width !== pw || s.height !== ph) {
                         s.width = pw
@@ -458,13 +464,17 @@ export function VirtualTryOnModal({
                     return sctx
                 }
 
+                const isNative = Capacitor.isNativePlatform()
+                const maxW = isNative ? NATIVE_PROCESS_MAX_W : PROCESS_MAX_W
+                let lastDetectMs = 0
+
                 const tick = () => {
                     if (cancelled) return
                     const canvas = glCanvasRef.current
                     if (canvas && video.readyState >= 2 && video.videoWidth > 0) {
                         const vw = video.videoWidth
                         const vh = video.videoHeight
-                        const pw = Math.min(vw, PROCESS_MAX_W)
+                        const pw = Math.min(vw, maxW)
                         const ph = Math.round((pw * vh) / vw)
                         if (canvas.width !== pw || canvas.height !== ph) {
                             canvas.width = pw
@@ -482,8 +492,13 @@ export function VirtualTryOnModal({
                         }
 
                         // Detect on the new decoded frame BEFORE drawing so video & overlay share exact frame timing
-                        if (video.currentTime !== lastVideoTimeRef.current) {
+                        const detectNow = performance.now()
+                        if (
+                            video.currentTime !== lastVideoTimeRef.current &&
+                            detectNow - lastDetectMs >= (isNative ? NATIVE_DETECT_INTERVAL_MS : 0)
+                        ) {
                             lastVideoTimeRef.current = video.currentTime
+                            lastDetectMs = detectNow
                             const nowMs = performance.now()
                             const ts = Math.max(lastTsRef.current + 1, Math.round(nowMs))
                             lastTsRef.current = ts
@@ -514,7 +529,7 @@ export function VirtualTryOnModal({
                             }
                         }
 
-                        if (backdrop && effectiveFitRef.current === "contain") {
+                        if (backdrop && effectiveFitRef.current === "contain" && !isNative) {
                             backdrop.getContext("2d")?.drawImage(video, 0, 0, backdrop.width, backdrop.height)
                         }
 
@@ -860,7 +875,7 @@ export function VirtualTryOnModal({
                     draggingSplitRef.current = false
                 }}
             >
-                {sourceMode === "camera" && effectiveFit === "contain" && (
+                {sourceMode === "camera" && effectiveFit === "contain" && !Capacitor.isNativePlatform() && (
                     <canvas
                         ref={backdropRef}
                         aria-hidden="true"
