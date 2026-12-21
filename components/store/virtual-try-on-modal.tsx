@@ -32,6 +32,8 @@ import {
 } from "@/lib/virtual-try-on"
 import { TryOnGLCompositor } from "@/lib/try-on-gl"
 import { Capacitor } from "@capacitor/core"
+import { startFaceWorker, type FaceWorkerClient } from "@/lib/face-worker-client"
+import { FACE_LANDMARKER_MODEL_URL, MEDIAPIPE_WASM_URL } from "@/lib/face-model"
 
 export interface TryOnVariant {
     id: string
@@ -60,6 +62,8 @@ const PROCESS_MAX_W = 540
 // Android WebView: smaller processing and throttled face detection keep the UI thread responsive
 const NATIVE_PROCESS_MAX_W = 360
 const NATIVE_DETECT_INTERVAL_MS = 50
+// Full view fills the screen, but the face is never zoomed more than this times the uncropped size
+const CAMERA_MAX_ZOOM = 1.6
 
 type SourceMode = "camera" | "photo"
 type SplitMode = "single" | "before-after" | "compare"
@@ -96,10 +100,6 @@ function getRenderedMediaRect(
     }
 }
 
-const MEDIAPIPE_WASM_URL =
-    "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm"
-const FACE_LANDMARKER_MODEL_URL =
-    "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
 
 interface FaceLandmarkerInstance {
     setOptions: (opts: { runningMode?: "IMAGE" | "VIDEO" }) => Promise<void>
@@ -221,6 +221,7 @@ export function VirtualTryOnModal({
     const streamRef = useRef<MediaStream | null>(null)
     const rafRef = useRef<number | null>(null)
     const physicsFilterRef = useRef<LandmarkPhysicsFilter | null>(null)
+    const detectClientRef = useRef<FaceWorkerClient | null>(null)
     // Last two detections, blended per display frame so the overlay glides between ~30fps detections
     const interpRef = useRef<{
         prev: FaceLandmark[] | null
@@ -243,6 +244,16 @@ export function VirtualTryOnModal({
     const backdropRef = useRef<HTMLCanvasElement>(null)
     const [cameraFit, setCameraFit] = useState<CameraFit>("cover")
     const [containedBox, setContainedBox] = useState<RenderedRect | null>(null)
+    const [frameSize, setFrameSize] = useState<{ w: number; h: number } | null>(null)
+    const [viewport, setViewport] = useState({ w: 0, h: 0 })
+
+    useEffect(() => {
+        if (!open) return
+        const update = () => setViewport({ w: window.innerWidth, h: window.innerHeight })
+        update()
+        window.addEventListener("resize", update)
+        return () => window.removeEventListener("resize", update)
+    }, [open])
 
     const effectiveFit: CameraFit = useMemo(() => {
         if (sourceMode !== "camera") return "contain"
@@ -328,6 +339,8 @@ export function VirtualTryOnModal({
             videoRef.current.srcObject = null
         }
         physicsFilterRef.current?.reset()
+        detectClientRef.current?.terminate()
+        detectClientRef.current = null
         compositorRef.current?.dispose()
         compositorRef.current = null
         trackingRef.current = { landmarks: null, opacity: 0 }
@@ -371,6 +384,7 @@ export function VirtualTryOnModal({
         setLoadingAI(true)
 
         const startLiveSession = async () => {
+            let workerPromise: Promise<FaceWorkerClient | null> = Promise.resolve(null)
             try {
                 if (typeof window !== "undefined" && !window.isSecureContext) {
                     throw new Error("Live camera requires HTTPS or localhost. Try Daylight Selfie photo instead.")
@@ -380,8 +394,30 @@ export function VirtualTryOnModal({
                 }
 
                 const isPortrait = typeof window !== "undefined" && window.innerHeight > window.innerWidth
-                const [landmarker, stream] = await Promise.all([
-                    loadFaceLandmarker("VIDEO"),
+
+                // Shared by the worker and the main-thread fallback
+                const applyDetection = (raw: FaceLandmark[] | null | undefined, nowMs: number) => {
+                    const filtered = physicsFilterRef.current!.update(raw, nowMs)
+                    trackingRef.current = { landmarks: filtered.landmarks, opacity: filtered.opacity }
+                    const ip = interpRef.current
+                    if (filtered.landmarks) {
+                        ip.prev = ip.curr
+                        ip.prevT = ip.currT
+                        ip.curr = filtered.landmarks
+                        ip.currT = nowMs
+                    } else {
+                        ip.prev = null
+                        ip.curr = null
+                    }
+                    if (filtered.detected !== lastDetectedRef.current) {
+                        lastDetectedRef.current = filtered.detected
+                        setFaceDetected(filtered.detected)
+                    }
+                }
+
+                workerPromise = startFaceWorker(applyDetection)
+                const [worker, stream] = await Promise.all([
+                    workerPromise.catch(() => null),
                     navigator.mediaDevices
                         .getUserMedia({
                             video: {
@@ -405,8 +441,13 @@ export function VirtualTryOnModal({
 
                 if (cancelled) {
                     stream.getTracks().forEach((t) => t.stop())
+                    worker?.terminate()
                     return
                 }
+
+                // Main-thread detector only when the worker is unavailable
+                const landmarker = worker ? null : await loadFaceLandmarker("VIDEO")
+                detectClientRef.current = worker
 
                 // Reset hardware digital zoom to widest 1x FOV if supported by the device camera
                 const [videoTrack] = stream.getVideoTracks()
@@ -487,6 +528,7 @@ export function VirtualTryOnModal({
                         }
                         if (mediaDimsRef.current.w !== vw || mediaDimsRef.current.h !== vh) {
                             mediaDimsRef.current = { w: vw, h: vh }
+                            setFrameSize({ w: vw, h: vh })
                             // Mobile stays full screen by default; the Wide button is the only way to switch
                             syncContainedBox()
                         }
@@ -499,33 +541,19 @@ export function VirtualTryOnModal({
                         ) {
                             lastVideoTimeRef.current = video.currentTime
                             lastDetectMs = detectNow
-                            const nowMs = performance.now()
-                            const ts = Math.max(lastTsRef.current + 1, Math.round(nowMs))
-                            lastTsRef.current = ts
-                            try {
-                                const res = landmarker.detectForVideo(video, ts)
-                                const raw = res.faceLandmarks?.[0]
-                                const filtered = physicsFilterRef.current!.update(raw, nowMs)
-                                trackingRef.current = {
-                                    landmarks: filtered.landmarks,
-                                    opacity: filtered.opacity,
+                            const worker = detectClientRef.current
+                            if (worker) {
+                                // Non-blocking: result arrives later via applyDetection
+                                worker.detect(video, detectNow)
+                            } else if (landmarker) {
+                                try {
+                                    const ts = Math.max(lastTsRef.current + 1, Math.round(detectNow))
+                                    lastTsRef.current = ts
+                                    const res = landmarker.detectForVideo(video, ts)
+                                    applyDetection(res.faceLandmarks?.[0], detectNow)
+                                } catch {
+                                    // Keep last valid frame smoothly
                                 }
-                                const ip = interpRef.current
-                                if (filtered.landmarks) {
-                                    ip.prev = ip.curr
-                                    ip.prevT = ip.currT
-                                    ip.curr = filtered.landmarks
-                                    ip.currT = nowMs
-                                } else {
-                                    ip.prev = null
-                                    ip.curr = null
-                                }
-                                if (filtered.detected !== lastDetectedRef.current) {
-                                    lastDetectedRef.current = filtered.detected
-                                    setFaceDetected(filtered.detected)
-                                }
-                            } catch {
-                                // Keep last valid frame smoothly
                             }
                         }
 
@@ -611,6 +639,7 @@ export function VirtualTryOnModal({
 
                 rafRef.current = requestAnimationFrame(tick)
             } catch (err: unknown) {
+                void workerPromise.then((w) => w?.terminate())
                 if (cancelled) return
                 setLoadingAI(false)
                 setCameraError(
@@ -769,6 +798,18 @@ export function VirtualTryOnModal({
 
     if (!open) return null
 
+    // Full camera view: cover the screen, but cap the zoom so the face is not magnified too much.
+    // Only the Full view is capped; Wide (contain) and desktop use the classes below.
+    let cameraStyle: CSSProperties | undefined
+    if (sourceMode === "camera" && effectiveFit === "cover" && frameSize && viewport.w > 0) {
+        const contain = Math.min(viewport.w / frameSize.w, viewport.h / frameSize.h)
+        const cover = Math.max(viewport.w / frameSize.w, viewport.h / frameSize.h)
+        const scale = Math.min(cover, contain * CAMERA_MAX_ZOOM)
+        const w = frameSize.w * scale
+        const h = frameSize.h * scale
+        cameraStyle = { position: "absolute", width: w, height: h, left: (viewport.w - w) / 2, top: (viewport.h - h) / 2 }
+    }
+
     const activePricing = primaryVariant ? getVariantPrice(primaryVariant) : null
     const primaryStock = Number(primaryVariant?.stock ?? 0)
     const isOOS = !primaryVariant || primaryStock <= 0
@@ -885,7 +926,8 @@ export function VirtualTryOnModal({
                 {sourceMode === "camera" ? (
                     <canvas
                         ref={glCanvasRef}
-                        className={`relative z-[1] w-full h-full ${effectiveFit === "cover" ? "object-cover" : "object-contain"}`}
+                        style={cameraStyle}
+                        className={cameraStyle ? "z-[1]" : "relative z-[1] w-full h-full object-contain"}
                     />
                 ) : (
                     <canvas ref={canvasRef} className="relative z-[1] max-h-full max-w-full w-auto h-full object-contain" />

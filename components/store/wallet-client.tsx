@@ -10,6 +10,7 @@ import {
   type WalletTransactionRow,
 } from "@/app/actions/wallet"
 import { loadRazorpayCheckout, type PaymentConfirmation } from "@/lib/razorpay-checkout"
+import { WalletPosBarcode } from "@/components/store/wallet-pos-barcode"
 import {
   ChevronLeft,
   ChevronRight,
@@ -450,6 +451,8 @@ export function WalletClient({
             </button>
           </div>
         </section>
+
+        <WalletPosBarcode />
 
         {notice && (
           <p

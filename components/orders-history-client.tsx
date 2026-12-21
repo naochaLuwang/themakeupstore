@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/utils/supabase/client"
-import { ChevronLeft, ShoppingBag, ImageIcon, RotateCw, Loader2, Store } from "lucide-react"
+import { ChevronLeft, ShoppingBag, ImageIcon, RotateCw, Loader2, Store, FileText } from "lucide-react"
 import { motion } from "framer-motion"
 import { useCart } from "@/components/store/use-cart"
 import { getReorderCartItems } from "@/app/actions/reorder"
@@ -74,7 +74,150 @@ function formatDate(dateStr: string) {
     return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
-export default function OrdersHistoryClient({ initialOrders }: { initialOrders: any[] }) {
+export interface StorePurchaseRow {
+    id: string
+    sale_no: string
+    location_name: string
+    status: string
+    grand_total: number
+    paid_total: number
+    due_total: number
+    returned_total: number
+    tenders: Array<{ method: string; amount: number }>
+    items: Array<{
+        sku?: string | null
+        product_name: string
+        variant_name?: string | null
+        qty: number
+        unit_price: number
+        line_total: number
+        image_url?: string | null
+    }>
+    purchased_at: string
+}
+
+function StorePurchaseCard({ sale, idx }: { sale: StorePurchaseRow; idx: number }) {
+    const items = Array.isArray(sale.items) ? sale.items : []
+    const previewItems = items.slice(0, 3)
+    const remainder = Math.max(0, items.length - 3)
+    const isVoided = sale.status === "voided"
+    const paymentLabel =
+        (sale.tenders || []).length > 0
+            ? sale.tenders.map((t) => `${t.method} ₹${Math.round(Number(t.amount))}`).join(" • ")
+            : "IN-STORE"
+
+    return (
+        <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: idx * 0.03 }}
+        >
+            <div className="flex items-center justify-between mb-2 px-1">
+                <p className="text-[10px] font-semibold text-slate-400 tracking-wider">
+                    Bill No: {sale.sale_no}
+                </p>
+                <p className="text-[10px] font-semibold text-slate-400">
+                    {formatDate(sale.purchased_at)}
+                </p>
+            </div>
+
+            <Link
+                href={`/profile/orders/store/${sale.id}`}
+                className="block bg-white rounded-[1.25rem] border border-slate-100 hover:border-pink-100 hover:shadow-sm transition-all overflow-hidden"
+            >
+                <div className="p-4">
+                    <div className="flex items-center justify-between mb-3 gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                                className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border ${
+                                    isVoided
+                                        ? "bg-red-50 text-red-500 border-red-200"
+                                        : "bg-emerald-50 text-emerald-600 border-emerald-200"
+                                }`}
+                            >
+                                {isVoided ? "VOIDED" : "COMPLETED"}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-pink-50 text-[#fc2779] border border-pink-100">
+                                <Store className="w-2.5 h-2.5" /> {sale.location_name}
+                            </span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                            <FileText className="w-3 h-3 text-[#fc2779]" />
+                            Invoice
+                        </span>
+                    </div>
+
+                    <div className="space-y-2 mb-3">
+                        {previewItems.map((item, i) => (
+                            <div key={i} className="flex items-center gap-2.5">
+                                {item.image_url ? (
+                                    <img
+                                        src={item.image_url}
+                                        alt={item.product_name || "Store item"}
+                                        className="w-10 h-10 rounded-lg object-cover bg-slate-50"
+                                    />
+                                ) : (
+                                    <div className="w-10 h-10 rounded-lg bg-pink-50/70 flex items-center justify-center shrink-0">
+                                        <ShoppingBag className="w-4 h-4 text-[#fc2779]/70" />
+                                    </div>
+                                )}
+                                <div className="flex-1 min-w-0">
+                                    <p className="text-xs font-medium text-slate-800 truncate">
+                                        {item.product_name}
+                                        {item.variant_name && item.variant_name !== item.product_name
+                                            ? ` · ${item.variant_name}`
+                                            : ""}
+                                    </p>
+                                    <p className="text-[10px] font-semibold text-slate-400">
+                                        ×{item.qty}
+                                        {item.sku ? ` · ${item.sku}` : ""}
+                                    </p>
+                                </div>
+                                <span className="text-xs font-semibold text-slate-700 tabular-nums shrink-0">
+                                    ₹{Math.round(Number(item.line_total))}
+                                </span>
+                            </div>
+                        ))}
+                        {remainder > 0 && (
+                            <p className="text-xs font-semibold text-slate-400 ml-12">
+                                +{remainder} more item{remainder > 1 ? "s" : ""}
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2.5 border-t border-slate-50 gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold text-slate-400 uppercase tracking-wider min-w-0">
+                            <span className="truncate">{paymentLabel}</span>
+                            <span className="text-slate-200">•</span>
+                            {Number(sale.due_total) > 0 ? (
+                                <span className="text-amber-600">
+                                    ₹{Math.round(Number(sale.due_total))} due
+                                </span>
+                            ) : Number(sale.returned_total) > 0 ? (
+                                <span className="text-sky-600">
+                                    ₹{Math.round(Number(sale.returned_total))} returned
+                                </span>
+                            ) : (
+                                <span className="text-emerald-600">paid</span>
+                            )}
+                        </div>
+                        <span className="text-base font-black text-slate-900 shrink-0 tabular-nums">
+                            ₹{Math.round(Number(sale.grand_total))}
+                        </span>
+                    </div>
+                </div>
+            </Link>
+        </motion.div>
+    )
+}
+
+export default function OrdersHistoryClient({
+    initialOrders,
+    initialStorePurchases = [],
+}: {
+    initialOrders: any[]
+    initialStorePurchases?: StorePurchaseRow[]
+}) {
     const [orders, setOrders] = useState(() => {
         const priority = ["pending", "approved", "refunded", "rejected"]
         return initialOrders.map(o => {
@@ -86,7 +229,7 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
         })
     })
     const [fallbackLabels, setFallbackLabels] = useState<Record<string, string>>({})
-    const [activeFilter, setActiveFilter] = useState<"all" | "active" | "pickup" | "delivered" | "returns">("all")
+    const [activeFilter, setActiveFilter] = useState<"all" | "active" | "pickup" | "delivered" | "returns" | "store">("all")
     const [reorderingId, setReorderingId] = useState<string | null>(null)
     const [orderNotice, setOrderNotice] = useState<{ type: "error" | "info" | "success"; text: string } | null>(null)
     const router = useRouter()
@@ -242,7 +385,7 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
                         My Orders
                     </h1>
                 </div>
-                {orders.length > 0 && (
+                {(orders.length > 0 || initialStorePurchases.length > 0) && (
                     <div className="max-w-3xl mx-auto px-6 pb-3 flex items-center gap-2 overflow-x-auto no-scrollbar">
                         {([
                             { id: "all", label: "All" },
@@ -250,6 +393,7 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
                             { id: "pickup", label: "Store Pickup" },
                             { id: "delivered", label: "Delivered" },
                             { id: "returns", label: "Returns" },
+                            { id: "store", label: `Store Purchases (${initialStorePurchases.length})` },
                         ] as const).map((tab) => (
                             <button
                                 key={tab.id}
@@ -283,7 +427,156 @@ export default function OrdersHistoryClient({ initialOrders }: { initialOrders: 
                         <button type="button" onClick={() => setOrderNotice(null)} aria-label="Dismiss notice" className="opacity-60 hover:opacity-100">×</button>
                     </div>
                 )}
-                {filteredOrders.length > 0 ? (
+                {activeFilter === "store" ? (
+                    initialStorePurchases.length > 0 ? (
+                        <div className="space-y-4">
+                            {initialStorePurchases.map((sale, idx) => (
+                                <StorePurchaseCard key={sale.id} sale={sale} idx={idx} />
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="rounded-2xl border border-slate-100 bg-white p-10 text-center">
+                            <Store className="mx-auto h-8 w-8 text-slate-300" />
+                            <p className="mt-3 text-sm font-bold text-slate-900">No in-store purchases yet</p>
+                            <p className="mt-1 text-xs text-slate-500">
+                                Bills linked to your phone or MWallet at our store will appear here.
+                            </p>
+                        </div>
+                    )
+                ) : activeFilter === "all" && (filteredOrders.length > 0 || initialStorePurchases.length > 0) ? (
+                    <div className="space-y-4">
+                        {[
+                            ...filteredOrders.map((o) => ({
+                                kind: "online" as const,
+                                at: String(o.created_at),
+                                order: o,
+                            })),
+                            ...initialStorePurchases.map((s) => ({
+                                kind: "store" as const,
+                                at: String(s.purchased_at),
+                                sale: s,
+                            })),
+                        ]
+                            .sort((a, b) => b.at.localeCompare(a.at))
+                            .map((entry, idx) => {
+                                if (entry.kind === "store") {
+                                    return (
+                                        <StorePurchaseCard
+                                            key={`store-${entry.sale.id}`}
+                                            sale={entry.sale}
+                                            idx={idx}
+                                        />
+                                    )
+                                }
+                                const order = entry.order
+                                const config = getStatusConfig(order)
+                                const deliveryLine =
+                                    order.status !== "cancelled"
+                                        ? getDeliveryLine(order, fallbackLabels)
+                                        : null
+                                const items = order.order_items || []
+                                const previewItems = items.slice(0, 3)
+                                const remainder = items.length - 3
+
+                                return (
+                                    <motion.div
+                                        key={`online-${order.id}`}
+                                        initial={{ opacity: 0, y: 10 }}
+                                        animate={{ opacity: 1, y: 0 }}
+                                        transition={{ delay: idx * 0.03 }}
+                                    >
+                                        {deliveryLine && (
+                                            <p className="text-sm font-semibold text-emerald-600 mb-1.5 ml-1">
+                                                {deliveryLine}
+                                            </p>
+                                        )}
+                                        <div className="flex items-center justify-between mb-2 px-1">
+                                            <p className="text-[10px] font-semibold text-slate-400 tracking-wider">
+                                                Order No: MUS-{order.id.toUpperCase()}
+                                            </p>
+                                            <p className="text-[10px] font-semibold text-slate-400">
+                                                {formatDate(order.created_at)}
+                                            </p>
+                                        </div>
+                                        <Link
+                                            href={`/profile/orders/${order.id}`}
+                                            className="block bg-white rounded-[1.25rem] border border-slate-100 hover:border-pink-100 hover:shadow-sm transition-all overflow-hidden"
+                                        >
+                                            <div className="p-4">
+                                                <div className="flex items-center justify-between mb-3 gap-2">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <span className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full border ${config.color}`}>
+                                                            {config.label}
+                                                        </span>
+                                                        {order.order_type === "pickup" && (
+                                                            <span className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-stone-100 text-slate-700 border border-stone-200">
+                                                                <Store className="w-2.5 h-2.5" /> Store Pickup
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        disabled={reorderingId === order.id}
+                                                        onClick={(e) => { void handleReorder(e, order.id) }}
+                                                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-[#fc2779] hover:text-[#fc2779] transition-colors disabled:opacity-50"
+                                                    >
+                                                        {reorderingId === order.id ? (
+                                                            <Loader2 className="w-3 h-3 animate-spin" />
+                                                        ) : (
+                                                            <RotateCw className="w-3 h-3" />
+                                                        )}
+                                                        Buy Again
+                                                    </button>
+                                                </div>
+                                                <div className="space-y-2 mb-3">
+                                                    {previewItems.map((oi: any) => (
+                                                        <div key={oi.id} className="flex items-center gap-2.5">
+                                                            {oi.image_url ? (
+                                                                <img
+                                                                    src={oi.image_url}
+                                                                    alt={oi.product_name || "Order item"}
+                                                                    className="w-10 h-10 rounded-lg object-cover bg-slate-50"
+                                                                />
+                                                            ) : (
+                                                                <div className="w-10 h-10 rounded-lg bg-slate-50 flex items-center justify-center">
+                                                                    <ImageIcon className="w-4 h-4 text-slate-300" />
+                                                                </div>
+                                                            )}
+                                                            <div className="flex-1 min-w-0">
+                                                                <p className="text-xs font-medium text-slate-800 truncate">
+                                                                    {oi.product_name}
+                                                                </p>
+                                                                <p className="text-[10px] font-semibold text-slate-400">
+                                                                    ×{oi.quantity}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                    {remainder > 0 && (
+                                                        <p className="text-xs font-semibold text-slate-400 ml-12">
+                                                            +{remainder} more item{remainder > 1 ? "s" : ""}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center justify-between pt-2.5 border-t border-slate-50">
+                                                    <div className="flex items-center gap-2 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                                                        <span>{order.payment_method}</span>
+                                                        <span className="text-slate-200">•</span>
+                                                        <span className={order.payment_status === "paid" ? "text-emerald-600" : "text-amber-600"}>
+                                                            {order.payment_status}
+                                                        </span>
+                                                    </div>
+                                                    <span className="text-base font-black text-slate-900">
+                                                        ₹{Math.round(Number(order.total))}
+                                                    </span>
+                                                </div>
+                                            </div>
+                                        </Link>
+                                    </motion.div>
+                                )
+                            })}
+                    </div>
+                ) : filteredOrders.length > 0 ? (
                     <div className="space-y-4">
                         {filteredOrders.map((order, idx) => {
                             const config = getStatusConfig(order)

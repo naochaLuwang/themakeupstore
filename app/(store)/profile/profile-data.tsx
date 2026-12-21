@@ -24,12 +24,17 @@ export default async function ProfileData() {
   }
   if (!user) redirect("/login")
 
-  let profileRes: any, ordersCountRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any, stockAlerts: any[] = [], vouchersRes: any, walletBalance = 0
+  let profileRes: any, ordersCountRes: any, storePurchasesRes: any, wishlistRes: any, addressesRes: any, unreadNotificationsRes: any, totalSpentRes: any, recentOrdersRes: any, giftCards: any, loyaltyData: any, stockAlerts: any[] = [], vouchersRes: any, walletBalance = 0
   const nowIso = new Date().toISOString()
   try {
-    [profileRes, ordersCountRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData, stockAlerts, vouchersRes, walletBalance] = await Promise.all([
-      supabase.from("profiles").select("full_name, created_at, is_admin").eq("id", user.id).single(),
+    [profileRes, ordersCountRes, storePurchasesRes, wishlistRes, addressesRes, unreadNotificationsRes, totalSpentRes, recentOrdersRes, giftCards, loyaltyData, stockAlerts, vouchersRes, walletBalance] = await Promise.all([
+      supabase.from("profiles").select("full_name, created_at, is_admin, member_code").eq("id", user.id).single(),
       supabase.from("orders").select("id", { count: "exact", head: true }).eq("user_id", user.id),
+      supabase
+        .from("pos_store_purchases")
+        .select("id, grand_total, returned_total, status")
+        .eq("user_id", user.id)
+        .neq("status", "voided"),
       supabase.from("wishlist").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("user_addresses").select("id", { count: "exact", head: true }).eq("user_id", user.id),
       supabase.from("user_notifications").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("is_read", false),
@@ -54,6 +59,7 @@ export default async function ProfileData() {
   } catch {
     profileRes = { data: null }
     ordersCountRes = { count: 0 }
+    storePurchasesRes = { data: [] }
     wishlistRes = { count: 0 }
     addressesRes = { count: 0 }
     unreadNotificationsRes = { count: 0 }
@@ -99,11 +105,23 @@ export default async function ProfileData() {
   } catch {
     beautyProfile = null
   }
-  const ordersCount = ordersCountRes.count ?? 0
+  const storePurchasesList = (storePurchasesRes?.data || []) as Array<{
+    id: string
+    grand_total: number | string
+    returned_total: number | string
+    status: string
+  }>
+  const ordersCount = (ordersCountRes.count ?? 0) + storePurchasesList.length
   const wishlistCount = wishlistRes.count ?? 0
   const addressesCount = addressesRes.count ?? 0
   const unreadNotificationsCount = unreadNotificationsRes?.count ?? 0
-  const totalSpent = totalSpentRes.data?.reduce((sum: number, o: any) => sum + Number(o.total), 0) ?? 0
+  const onlineSpent =
+    totalSpentRes.data?.reduce((sum: number, o: any) => sum + Number(o.total), 0) ?? 0
+  const storeSpent = storePurchasesList.reduce(
+    (sum, s) => sum + Math.max(0, Number(s.grand_total || 0) - Number(s.returned_total || 0)),
+    0,
+  )
+  const totalSpent = onlineSpent + storeSpent
   const personalVouchers = (vouchersRes?.data || []).filter((v: any) =>
     v.usage_limit == null || Number(v.used_count || 0) < Number(v.usage_limit)
   )

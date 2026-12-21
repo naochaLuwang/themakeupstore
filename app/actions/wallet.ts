@@ -241,3 +241,28 @@ export async function claimGiftCardToWallet(code: string) {
     }
   }
 }
+
+export async function generateWalletPosBarcodeAction() {
+  const auth = await createClient()
+  const { data: { user } } = await auth.auth.getUser()
+  if (!user) {
+    return { success: false as const, message: "Please sign in" }
+  }
+  if (!walletLimiter.check(`pos-barcode:${user.id}`).success) {
+    return { success: false as const, message: "Too many requests. Please wait a moment." }
+  }
+
+  const { data, error } = await auth.rpc("create_wallet_pos_token")
+  if (error || !data) {
+    return {
+      success: false as const,
+      message: error?.message || "Could not generate store barcode",
+    }
+  }
+  const row = data as { code: string; expires_at: string }
+  return {
+    success: true as const,
+    code: String(row.code),
+    expiresAt: String(row.expires_at),
+  }
+}

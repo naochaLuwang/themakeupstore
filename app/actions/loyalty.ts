@@ -292,3 +292,36 @@ export async function backfillDeliveredOrderPoints() {
   revalidatePath('/admin/rewards/users')
   return data as { backfilled: number; remaining: number }
 }
+
+export async function getOrCreateMcoinPosPinAction() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) return null
+
+  const { data, error } = await supabase.rpc('get_or_create_loyalty_pos_pin')
+  if (error || !data) return null
+  const row = data as { pin: string; locked_until: string | null }
+  return {
+    pin: String(row.pin),
+    lockedUntil: row.locked_until,
+  }
+}
+
+export async function regenerateMcoinPosPinAction() {
+  const supabase = await createClient()
+  const { data: { user } } = await supabase.auth.getUser()
+  if (!user) {
+    return { success: false as const, message: 'Please sign in' }
+  }
+
+  const { data, error } = await supabase.rpc('regenerate_loyalty_pos_pin')
+  if (error || !data) {
+    return { success: false as const, message: error?.message || 'Could not generate new PIN' }
+  }
+  const row = data as { pin: string; locked_until: string | null }
+  return {
+    success: true as const,
+    pin: String(row.pin),
+    lockedUntil: row.locked_until,
+  }
+}

@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation"
-import { getLoyaltyData } from "@/app/actions/loyalty"
+import { getLoyaltyData, getOrCreateMcoinPosPinAction } from "@/app/actions/loyalty"
 import { LOYALTY_TIERS, loyaltyTierLabel, normalizeLoyaltyTier, type LoyaltyTier } from "@/lib/loyalty-tiers"
 import { AdminTierSwitcher } from "@/components/store/admin-tier-switcher"
+import { McoinPosPinCard } from "@/components/store/mcoin-pos-pin-card"
 import {
     ChevronLeft,
     ChevronRight,
@@ -68,7 +69,10 @@ function fmt(n: number) {
 }
 
 export default async function RewardsPage() {
-    const data = await getLoyaltyData()
+    const [data, posPin] = await Promise.all([
+        getLoyaltyData(),
+        getOrCreateMcoinPosPinAction(),
+    ])
     if (!data) redirect("/login")
 
     const { points, totalSpend, nextTier, transactions, adminTierOverride } = data
@@ -229,6 +233,13 @@ export default async function RewardsPage() {
                                 <ChevronRight className="w-4 h-4 text-slate-300 shrink-0" />
                             </div>
                         </Link>
+
+                        {posPin ? (
+                            <McoinPosPinCard
+                                initialPin={posPin.pin}
+                                initialLockedUntil={posPin.lockedUntil}
+                            />
+                        ) : null}
 
                         {/* Earn & Spend Quick Actions */}
                         <div className="grid grid-cols-3 gap-2.5">

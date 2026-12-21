@@ -9,6 +9,7 @@ import { WatchedStockAlerts } from "@/components/store/watched-stock-alerts"
 import type { WatchedStockAlert } from "@/app/actions/stock-alerts"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
+import { MemberIdBadge } from "@/components/store/member-id-badge"
 import Image from "next/image"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { STORE_DIRECTIONS_URL } from "@/lib/store-info"
@@ -173,6 +174,12 @@ export function ProfileContent({
                                 {user.email}
                                 {memberSince ? <span className="hidden sm:inline"> · Since {memberSince}</span> : null}
                             </p>
+                            {profile?.member_code ? (
+                                <MemberIdBadge
+                                    memberCode={profile.member_code}
+                                    memberName={profile.full_name}
+                                />
+                            ) : null}
                         </div>
                     </div>
 
