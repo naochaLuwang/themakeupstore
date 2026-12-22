@@ -225,6 +225,28 @@ export async function placeOrder(
                 const phone = formData.phone
                 if (phone) { const { sendOrderNotification } = await import('./whatsapp'); await sendOrderNotification(orderId, phone, 'confirmed', formData.full_name || 'Valued Customer') }
             } catch (error) { console.warn('Order WhatsApp failed:', error) }
+            if (!isPickup && process.env.TMS_INVENTORY_URL && process.env.TMS_INTEGRATION_SECRET) {
+                try {
+                    const base = process.env.TMS_INVENTORY_URL.replace(/\/+$/, '')
+                    await fetch(`${base}/api/v1/integrations/online-orders/reserve`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'x-tms-integration-secret': process.env.TMS_INTEGRATION_SECRET,
+                        },
+                        body: JSON.stringify({
+                            externalOrderId: orderId,
+                            lines: orderItems
+                                .filter((i: any) => i.product_variant_id)
+                                .map((i: any) => ({
+                                    externalVariantId: String(i.product_variant_id),
+                                    qty: Number(i.quantity || 1),
+                                })),
+                        }),
+                        signal: AbortSignal.timeout(5000),
+                    })
+                } catch (error) { console.warn('TMS delivery reserve sync failed:', error) }
+            }
         }
         revalidatePath('/admin/orders')
         revalidatePath('/profile')
@@ -618,6 +640,21 @@ export async function updateOrderStatus(orderId: string, status: string, deliver
                 console.error(`Failed to release M Coins for order ${orderId}:`, error)
                 loyaltyRelease = { state: "failed", reason }
             }
+        }
+
+        if (newStatus === 'cancelled' && oldStatus !== 'cancelled' && process.env.TMS_INVENTORY_URL && process.env.TMS_INTEGRATION_SECRET) {
+            try {
+                const base = process.env.TMS_INVENTORY_URL.replace(/\/+$/, '')
+                await fetch(`${base}/api/v1/integrations/online-orders/release`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'x-tms-integration-secret': process.env.TMS_INTEGRATION_SECRET,
+                    },
+                    body: JSON.stringify({ externalOrderId: orderId }),
+                    signal: AbortSignal.timeout(5000),
+                })
+            } catch (error) { console.warn('TMS delivery release sync failed:', error) }
         }
 
         // Push notification (FCM only)

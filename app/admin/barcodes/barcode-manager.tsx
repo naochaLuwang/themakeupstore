@@ -527,6 +527,7 @@ export default function BarcodeManager({
                         <div className="sm:hidden">
                             <BarcodeScanner
                                 facingMode="environment"
+                                theme="boutique"
                                 modalTitle="Scan Retail Box Barcode"
                                 triggerTitle="Scan box with phone camera"
                                 triggerLabel="Scan Box"
@@ -574,6 +575,7 @@ export default function BarcodeManager({
                         <div className="hidden sm:block">
                             <BarcodeScanner
                                 facingMode="environment"
+                                theme="boutique"
                                 modalTitle="Scan Retail Box Barcode"
                                 triggerTitle="Scan box with camera"
                                 triggerLabel="Camera"
@@ -698,6 +700,7 @@ export default function BarcodeManager({
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <BarcodeScanner
                             facingMode="environment"
+                            theme="boutique"
                             continuous={true}
                             continuousTarget={{
                                 title: activeQueueVariant.productName,
@@ -901,6 +904,7 @@ export default function BarcodeManager({
                                     />
                                     <BarcodeScanner
                                         facingMode="environment"
+                                        theme="boutique"
                                         modalTitle={`Scan: ${variant.productName} (${variant.variantTitle})`}
                                         triggerTitle={`Mobile scan for ${variant.productName} ${variant.variantTitle}`}
                                         triggerLabel="Scan"
@@ -1058,6 +1062,7 @@ export default function BarcodeManager({
                                             <div className="inline-flex items-center justify-end gap-1.5">
                                                 <BarcodeScanner
                                                     facingMode="environment"
+                                                    theme="boutique"
                                                     modalTitle={`Scan: ${variant.productName} (${variant.variantTitle})`}
                                                     triggerTitle={`Camera scan for ${variant.productName} ${variant.variantTitle}`}
                                                     disabled={isSaving}
