@@ -13,6 +13,17 @@ import { VALID_TRANSITIONS, STATUS_TIMESTAMPS } from "@/lib/order-status"
 import { sendOrderPush } from "@/lib/order-push"
 import { notifyBackInStock } from "./back-in-stock-notify"
 import { COD_MRP_LIMIT_MESSAGE, isCodDisabledByMrp } from "@/lib/cart-constants"
+import {
+    bindOnlineHold,
+    buildTmsHoldLines,
+    commitOnlineHold,
+    consumeOnlineHold,
+    getTmsManagedVariantIds,
+    isTmsIntegrationEnabled,
+    releaseOnlineHold,
+    reserveOnlineHold,
+    returnOnlineHold,
+} from "@/lib/tms-inventory"
 
 async function atomicDecrementStock(supabase: Awaited<ReturnType<typeof createClient>>, variantId: string, quantity: number) {
     const { error: rpcErr } = await supabase.rpc('decrement_stock', {
@@ -185,35 +196,75 @@ export async function placeOrder(
         ) {
             throw new Error(COD_MRP_LIMIT_MESSAGE)
         }
-        const { data: committed, error: commitError } = await supabase.rpc('commit_secure_checkout', {
-            p_user_id: user.id, p_key: checkoutKey, p_hash: requestHash,
-            p_order: { payment_method: paymentMethod, payment_status: paymentStatus,
-                order_type: isPickup ? 'pickup' : 'delivery',
-                razorpay_payment_id: paymentDetails?.payment_id || null, total: quote.total,
-                shipping_price: quote.shippingPrice, shipping_label: quote.shippingLabel,
-                shipping_method_id: isPickup ? null : pricingInput.shippingMethodId,
-                shipping_address: isPickup
-                    ? { full_name: String(formData.full_name).trim(), phone: String(formData.phone).trim(), street: 'Michael Plaza 1st Floor, Wangkhei Angom Leikai', city: 'Imphal East', state: 'Manipur', pincode: '795005', delivery_label: quote.deliveryTimeLabel || quote.shippingLabel }
-                    : { ...formData, delivery_label: quote.deliveryTimeLabel || quote.shippingLabel },
-                promo_code: pricingInput.promoCode || null, promo_discount_amount: quote.promoDiscount,
-                bxgy_discount_amount: quote.bxgyDiscount, gift_card_discount: quote.giftCardDiscount, coin_discount_amount: quote.coinDiscount,
-                ...(Number(quote.walletDiscount || 0) > 0 ? { wallet_discount_amount: Number(quote.walletDiscount) } : {}),
-                offer_snapshot:{version:2,qualifying_subtotal:quote.qualifyingSubtotal,discounts:quote.discounts,gifts:quote.freeItems,bxgy_allocations:quote.bxgyAllocations,
-                    coupon_discount:quote.promoDiscount,merchandise_subtotal:quote.subtotal,fingerprint,
-                    pricing_context: quote.previewCatalog ? {
-                        snapshot: {...quote.previewCatalog,flashSales:undefined,
-                            bxgyRules:quote.previewCatalog.bxgyRules.filter(r=>quote.promotions.some(p=>p.kind==='bxgy'&&p.id===r.id)),
-                            giftRules:quote.previewCatalog.giftRules.filter(r=>quote.promotions.some(p=>p.kind==='gift'&&p.id===r.id)),
-                            giftOptions:quote.previewCatalog.giftOptions.map(g=>({...g,stock:0})),expiresAt:0},
-                        coupon:quote.couponDefinition,
-                        bases:Object.fromEntries(quote.items.map(i=>[`variant:${i.variantId}`,{price:i.price,mrp:i.mrp,categoryIds:i.categoryIds,brand:i.brand}]))
-                    } : undefined} },
-            p_items: orderItems, p_stock: stock,
-            p_promotions: quote.promotions,
-            p_gift_code: pricingInput.giftCardCode || null,
-        })
-        if (commitError || !committed?.order_id) throw new Error(commitError?.message || 'Checkout could not be committed')
-        const orderId = committed.order_id as string
+        const tmsVariantIds = await getTmsManagedVariantIds(
+            supabase,
+            stock.filter((s) => s.source === 'variant').map((s) => s.id)
+        )
+        const tmsLines = buildTmsHoldLines(
+            stock.filter((s) => s.source === 'variant').map((s) => ({ variantId: s.id, quantity: s.quantity })),
+            tmsVariantIds
+        )
+        let tmsCommitted = false
+        if (tmsLines.length > 0) {
+            await reserveOnlineHold({
+                externalOrderId: checkoutKey,
+                lines: tmsLines,
+                ttlMinutes: 20,
+                idempotencyKey: `checkout-reserve:${checkoutKey}`,
+            })
+            await commitOnlineHold({
+                externalOrderId: checkoutKey,
+                paymentReference: paymentDetails?.payment_id || checkoutKey,
+                idempotencyKey: `checkout-commit:${checkoutKey}`,
+            })
+            tmsCommitted = true
+        }
+        const websiteStock =
+            tmsVariantIds.size > 0
+                ? stock.filter((s) => !(s.source === 'variant' && tmsVariantIds.has(s.id)))
+                : stock
+        let committed: { order_id?: string; replayed?: boolean } | null = null
+        try {
+            const { data: rpcData, error: commitError } = await supabase.rpc('commit_secure_checkout', {
+                p_user_id: user.id, p_key: checkoutKey, p_hash: requestHash,
+                p_order: { payment_method: paymentMethod, payment_status: paymentStatus,
+                    order_type: isPickup ? 'pickup' : 'delivery',
+                    razorpay_payment_id: paymentDetails?.payment_id || null, total: quote.total,
+                    shipping_price: quote.shippingPrice, shipping_label: quote.shippingLabel,
+                    shipping_method_id: isPickup ? null : pricingInput.shippingMethodId,
+                    shipping_address: isPickup
+                        ? { full_name: String(formData.full_name).trim(), phone: String(formData.phone).trim(), street: 'Michael Plaza 1st Floor, Wangkhei Angom Leikai', city: 'Imphal East', state: 'Manipur', pincode: '795005', delivery_label: quote.deliveryTimeLabel || quote.shippingLabel }
+                        : { ...formData, delivery_label: quote.deliveryTimeLabel || quote.shippingLabel },
+                    promo_code: pricingInput.promoCode || null, promo_discount_amount: quote.promoDiscount,
+                    bxgy_discount_amount: quote.bxgyDiscount, gift_card_discount: quote.giftCardDiscount, coin_discount_amount: quote.coinDiscount,
+                    ...(Number(quote.walletDiscount || 0) > 0 ? { wallet_discount_amount: Number(quote.walletDiscount) } : {}),
+                    offer_snapshot:{version:2,qualifying_subtotal:quote.qualifyingSubtotal,discounts:quote.discounts,gifts:quote.freeItems,bxgy_allocations:quote.bxgyAllocations,
+                        coupon_discount:quote.promoDiscount,merchandise_subtotal:quote.subtotal,fingerprint,
+                        pricing_context: quote.previewCatalog ? {
+                            snapshot: {...quote.previewCatalog,flashSales:undefined,
+                                bxgyRules:quote.previewCatalog.bxgyRules.filter(r=>quote.promotions.some(p=>p.kind==='bxgy'&&p.id===r.id)),
+                                giftRules:quote.previewCatalog.giftRules.filter(r=>quote.promotions.some(p=>p.kind==='gift'&&p.id===r.id)),
+                                giftOptions:quote.previewCatalog.giftOptions.map(g=>({...g,stock:0})),expiresAt:0},
+                            coupon:quote.couponDefinition,
+                            bases:Object.fromEntries(quote.items.map(i=>[`variant:${i.variantId}`,{price:i.price,mrp:i.mrp,categoryIds:i.categoryIds,brand:i.brand}]))
+                        } : undefined} },
+                p_items: orderItems, p_stock: websiteStock,
+                p_promotions: quote.promotions,
+                p_gift_code: pricingInput.giftCardCode || null,
+            })
+            if (commitError || !rpcData?.order_id) throw new Error(commitError?.message || 'Checkout could not be committed')
+            committed = rpcData as { order_id: string; replayed?: boolean }
+        } catch (commitErr) {
+            if (tmsCommitted) {
+                try {
+                    await releaseOnlineHold({ externalOrderId: checkoutKey, idempotencyKey: `checkout-rollback:${checkoutKey}` })
+                } catch (releaseErr) {
+                    console.warn('TMS hold rollback failed:', releaseErr)
+                }
+            }
+            throw commitErr
+        }
+        const orderId = committed.order_id!
         if (!committed.replayed) {
             // These follow-ups cannot roll back a successfully committed financial transaction.
             try {
@@ -225,27 +276,14 @@ export async function placeOrder(
                 const phone = formData.phone
                 if (phone) { const { sendOrderNotification } = await import('./whatsapp'); await sendOrderNotification(orderId, phone, 'confirmed', formData.full_name || 'Valued Customer') }
             } catch (error) { console.warn('Order WhatsApp failed:', error) }
-            if (!isPickup && process.env.TMS_INVENTORY_URL && process.env.TMS_INTEGRATION_SECRET) {
+            if (tmsLines.length > 0) {
                 try {
-                    const base = process.env.TMS_INVENTORY_URL.replace(/\/+$/, '')
-                    await fetch(`${base}/api/v1/integrations/online-orders/reserve`, {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'x-tms-integration-secret': process.env.TMS_INTEGRATION_SECRET,
-                        },
-                        body: JSON.stringify({
-                            externalOrderId: orderId,
-                            lines: orderItems
-                                .filter((i: any) => i.product_variant_id)
-                                .map((i: any) => ({
-                                    externalVariantId: String(i.product_variant_id),
-                                    qty: Number(i.quantity || 1),
-                                })),
-                        }),
-                        signal: AbortSignal.timeout(5000),
+                    await bindOnlineHold({
+                        externalOrderId: checkoutKey,
+                        websiteOrderId: orderId,
+                        idempotencyKey: `checkout-bind:${orderId}`,
                     })
-                } catch (error) { console.warn('TMS delivery reserve sync failed:', error) }
+                } catch (error) { console.warn('TMS hold bind failed:', error) }
             }
         }
         revalidatePath('/admin/orders')
@@ -353,6 +391,42 @@ export async function cancelOrderAndRestoreStock(orderId: string, reason?: strin
 
         const {error:reconcileError}=await withRestockNotifications(supabase,orderId,()=>supabase.rpc('reconcile_cancelled_order',{p_order_id:orderId}))
         if(reconcileError)throw new Error(`Cancellation needs reconciliation: ${reconcileError.message}. Retry cancellation to finish it.`)
+
+        if (isTmsIntegrationEnabled()) {
+            try {
+                const orderItemsList = Array.isArray(order.order_items) ? order.order_items : []
+                const tmsIds = await getTmsManagedVariantIds(
+                    supabase,
+                    orderItemsList
+                        .map((i: { product_variant_id?: string | null }) => i.product_variant_id)
+                        .filter((id: string | null | undefined): id is string => Boolean(id))
+                )
+                if (tmsIds.size > 0) {
+                    const prevStatus = String(order.status || '').toLowerCase()
+                    if (['shipped', 'out_for_delivery', 'delivered', 'picked_up'].includes(prevStatus)) {
+                        const lines = buildTmsHoldLines(
+                            orderItemsList.map((i: { product_variant_id?: string | null; quantity?: number }) => ({
+                                variantId: i.product_variant_id,
+                                quantity: i.quantity,
+                            })),
+                            tmsIds
+                        )
+                        if (lines.length > 0) {
+                            await returnOnlineHold({
+                                externalOrderId: orderId,
+                                lines,
+                                idempotencyKey: `order-return:${orderId}`,
+                            })
+                        }
+                    } else {
+                        await releaseOnlineHold({
+                            externalOrderId: orderId,
+                            idempotencyKey: `order-release:${orderId}`,
+                        })
+                    }
+                }
+            } catch (error) { console.warn('TMS cancel/return sync failed:', error) }
+        }
 
         // 8. CACHE CLEARING: Update the UI for both Admin and User
         revalidatePath("/admin/orders")
@@ -642,19 +716,23 @@ export async function updateOrderStatus(orderId: string, status: string, deliver
             }
         }
 
-        if (newStatus === 'cancelled' && oldStatus !== 'cancelled' && process.env.TMS_INVENTORY_URL && process.env.TMS_INTEGRATION_SECRET) {
+        if ((newStatus === 'shipped' || newStatus === 'picked_up') && oldStatus !== newStatus && isTmsIntegrationEnabled()) {
             try {
-                const base = process.env.TMS_INVENTORY_URL.replace(/\/+$/, '')
-                await fetch(`${base}/api/v1/integrations/online-orders/release`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'x-tms-integration-secret': process.env.TMS_INTEGRATION_SECRET,
-                    },
-                    body: JSON.stringify({ externalOrderId: orderId }),
-                    signal: AbortSignal.timeout(5000),
-                })
-            } catch (error) { console.warn('TMS delivery release sync failed:', error) }
+                const orderItemsList = Array.isArray(order.order_items) ? order.order_items : []
+                const tmsIds = await getTmsManagedVariantIds(
+                    supabase,
+                    orderItemsList
+                        .map((i: { product_variant_id?: string | null }) => i.product_variant_id)
+                        .filter((id: string | null | undefined): id is string => Boolean(id))
+                )
+                if (tmsIds.size > 0) {
+                    await consumeOnlineHold({
+                        externalOrderId: orderId,
+                        reason: `Order ${newStatus}`,
+                        idempotencyKey: `order-consume:${orderId}:${newStatus}`,
+                    })
+                }
+            } catch (error) { console.warn('TMS hold consume sync failed:', error) }
         }
 
         // Push notification (FCM only)

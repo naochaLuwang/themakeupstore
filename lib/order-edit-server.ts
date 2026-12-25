@@ -14,6 +14,7 @@ import {
   type OrderEditQuote,
 } from '@/lib/order-edit'
 import { requestFingerprint, paymentClient, refundPaymentOnce } from '@/lib/verified-payment'
+import { isTmsIntegrationEnabled } from '@/lib/tms-inventory'
 import type { PricedItem } from '@/lib/cart-quote'
 
 export async function loadOrderEditContext(db: SupabaseClient, orderId: string): Promise<OrderEditContext> {
@@ -54,7 +55,7 @@ export async function calculateOrderEdit(db: SupabaseClient, input: EditRequest)
     db
       .from('product_variants')
       .select(
-        'id,product_id,title,price,stock,image_url,discount_type,discount_value,products(id,name,brand,thumbnail_url,category_id,discount_type,discount_value)'
+        'id,product_id,title,price,stock,inventory_owner,image_url,discount_type,discount_value,products(id,name,brand,thumbnail_url,category_id,discount_type,discount_value)'
       )
       .in('id', ids),
     loadPromotionDefinitions(db),
@@ -68,6 +69,12 @@ export async function calculateOrderEdit(db: SupabaseClient, input: EditRequest)
   ])
   if (variantError || flash.error || claims.error || wholesale.error)
     throw new Error('Could not verify product prices, stock or offers.')
+  if (
+    isTmsIntegrationEnabled() &&
+    (variants ?? []).some((v) => (v as { inventory_owner?: string }).inventory_owner === 'tms')
+  ) {
+    throw new Error('Orders containing TMS-managed stock cannot be edited. Cancel and reorder instead.')
+  }
   const owned = claims.data?.filter((c) => c.order_id === order.id) || []
   const other = claims.data?.filter((c) => c.order_id !== order.id) || []
   const ownUse = (kind: string, id: string) =>

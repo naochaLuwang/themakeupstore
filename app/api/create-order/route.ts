@@ -5,6 +5,12 @@ import { rateLimitDistributed, tooManyRequestsResponse } from "@/lib/rate-limit"
 import { checkoutQuote, normalizeSinglePromoCode } from "@/lib/checkout-pricing"
 import { paymentClient, quoteFingerprint } from "@/lib/verified-payment"
 import { CartStockError } from "@/lib/cart-stock"
+import {
+    buildTmsHoldLines,
+    getTmsManagedVariantIds,
+    isTmsIntegrationEnabled,
+    reserveOnlineHold,
+} from "@/lib/tms-inventory"
 
 const orderLimiter = rateLimitDistributed("create-order", { windowMs: 60_000, max: 10 })
 
@@ -35,6 +41,32 @@ export async function POST(req: NextRequest) {
         const fingerprint=quoteFingerprint(quote,input)
         if (raw.quoteFingerprint !== fingerprint) return NextResponse.json({error:'Your prices or offers changed. Please review checkout before paying.'},{status:409})
         if (quote.total < 1) return NextResponse.json({ error: 'No online payment is needed for a fully covered order. Place it without Razorpay.' }, { status: 400 })
+        if (isTmsIntegrationEnabled()) {
+            const variantIds = [
+                ...quote.items.map((item) => item.variantId),
+                ...quote.freeItems.map((gift) => gift.variantId).filter((id): id is string => Boolean(id)),
+            ]
+            const tmsVariantIds = await getTmsManagedVariantIds(db, variantIds)
+            const tmsLines = buildTmsHoldLines(
+                [
+                    ...quote.items.map((item) => ({ variantId: item.variantId, quantity: item.quantity })),
+                    ...quote.freeItems.map((gift) => ({ variantId: gift.variantId, quantity: 1 })),
+                ],
+                tmsVariantIds
+            )
+            if (tmsLines.length > 0) {
+                const checkoutKey = typeof raw.checkoutKey === 'string' ? raw.checkoutKey.trim() : ''
+                if (!checkoutKey) {
+                    return NextResponse.json({ error: 'Please refresh checkout before paying.' }, { status: 400 })
+                }
+                await reserveOnlineHold({
+                    externalOrderId: checkoutKey,
+                    lines: tmsLines,
+                    ttlMinutes: 20,
+                    idempotencyKey: `checkout-reserve:${checkoutKey}`,
+                })
+            }
+        }
         const order = await paymentClient().orders.create({
             amount: Math.round(quote.total * 100), currency: 'INR', receipt: `checkout_${Date.now()}`,
             notes: { user_id: user.id, purpose: 'checkout', fingerprint },

@@ -783,6 +783,7 @@ export default function CheckoutClient({
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
+                        checkoutKey,
                         amount: amountPaise,
                         cartItems: canonicalItems,
                         quoteFingerprint: checked.fingerprint,
