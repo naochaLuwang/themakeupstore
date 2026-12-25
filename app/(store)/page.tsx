@@ -1,5 +1,6 @@
 import type { Metadata } from "next"
 import { HomeShell, type HomeShellData } from "./home-shell"
+import { ChristmasPromoPopup } from "@/components/store/christmas-promo-popup"
 import { getCachedHomeData, type HomeProduct } from "@/lib/home-catalog-cache"
 import { SITE_URL, STORE_IDENTITY, resolveEffectiveProductPrice } from "@/lib/site-agent-metadata"
 
@@ -150,6 +151,7 @@ export default async function GatewayPage() {
         }}
       />
       <HomeShell data={shellData} />
+      <ChristmasPromoPopup />
     </>
   )
 }
