@@ -403,26 +403,33 @@ export async function cancelOrderAndRestoreStock(orderId: string, reason?: strin
                 )
                 if (tmsIds.size > 0) {
                     const prevStatus = String(order.status || '').toLowerCase()
-                    if (['shipped', 'out_for_delivery', 'delivered', 'picked_up'].includes(prevStatus)) {
-                        const lines = buildTmsHoldLines(
-                            orderItemsList.map((i: { product_variant_id?: string | null; quantity?: number }) => ({
-                                variantId: i.product_variant_id,
-                                quantity: i.quantity,
-                            })),
-                            tmsIds
-                        )
-                        if (lines.length > 0) {
+                    const returnLines = buildTmsHoldLines(
+                        orderItemsList.map((i: { product_variant_id?: string | null; quantity?: number }) => ({
+                            variantId: i.product_variant_id,
+                            quantity: i.quantity,
+                        })),
+                        tmsIds
+                    )
+                    if (['shipped', 'out_for_delivery', 'delivered', 'picked_up', 'failed_delivery'].includes(prevStatus)) {
+                        if (returnLines.length > 0) {
                             await returnOnlineHold({
                                 externalOrderId: orderId,
-                                lines,
+                                lines: returnLines,
                                 idempotencyKey: `order-return:${orderId}`,
                             })
                         }
                     } else {
-                        await releaseOnlineHold({
+                        const releaseRes = await releaseOnlineHold({
                             externalOrderId: orderId,
                             idempotencyKey: `order-release:${orderId}`,
                         })
+                        if (releaseRes?.status === 'consumed' && returnLines.length > 0) {
+                            await returnOnlineHold({
+                                externalOrderId: orderId,
+                                lines: returnLines,
+                                idempotencyKey: `order-return:${orderId}`,
+                            })
+                        }
                     }
                 }
             } catch (error) { console.warn('TMS cancel/return sync failed:', error) }

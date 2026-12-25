@@ -83,13 +83,21 @@ export interface StorePurchaseRow {
     paid_total: number
     due_total: number
     returned_total: number
+    discount_total?: number
+    bill_discount_amount?: number
+    extra_charge_amount?: number
+    extra_charge_label?: string | null
+    gst_total?: number
+    coins_earned?: number
     tenders: Array<{ method: string; amount: number }>
     items: Array<{
         sku?: string | null
+        barcode?: string | null
         product_name: string
         variant_name?: string | null
         qty: number
         unit_price: number
+        discount_amount?: number
         line_total: number
         image_url?: string | null
     }>
@@ -101,6 +109,17 @@ function StorePurchaseCard({ sale, idx }: { sale: StorePurchaseRow; idx: number 
     const previewItems = items.slice(0, 3)
     const remainder = Math.max(0, items.length - 3)
     const isVoided = sale.status === "voided"
+    const grossSubtotal = items.reduce(
+        (sum, item) => sum + Number(item.unit_price || 0) * Number(item.qty || 0),
+        0,
+    )
+    const effectiveDiscountTotal =
+        Number(sale.discount_total || 0) > 0
+            ? Number(sale.discount_total)
+            : Math.max(
+                  0,
+                  grossSubtotal + Number(sale.extra_charge_amount || 0) - Number(sale.grand_total || 0),
+              )
     const paymentLabel =
         (sale.tenders || []).length > 0
             ? sale.tenders.map((t) => `${t.method} ₹${Math.round(Number(t.amount))}`).join(" • ")
@@ -140,6 +159,16 @@ function StorePurchaseCard({ sale, idx }: { sale: StorePurchaseRow; idx: number 
                             <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-pink-50 text-[#fc2779] border border-pink-100">
                                 <Store className="w-2.5 h-2.5" /> {sale.location_name}
                             </span>
+                            {effectiveDiscountTotal > 0 && !isVoided && (
+                                <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-100">
+                                    Saved ₹{Math.round(effectiveDiscountTotal)}
+                                </span>
+                            )}
+                            {Number(sale.coins_earned || 0) > 0 && !isVoided && (
+                                <span className="inline-flex items-center text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 border border-amber-200/70">
+                                    +{sale.coins_earned} mCoins
+                                </span>
+                            )}
                         </div>
                         <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700">
                             <FileText className="w-3 h-3 text-[#fc2779]" />
@@ -170,7 +199,22 @@ function StorePurchaseCard({ sale, idx }: { sale: StorePurchaseRow; idx: number 
                                     </p>
                                     <p className="text-[10px] font-semibold text-slate-400">
                                         ×{item.qty}
-                                        {item.sku ? ` · ${item.sku}` : ""}
+                                        {item.barcode ? ` · ${item.barcode}` : item.sku ? ` · ${item.sku}` : ""}
+                                        {(() => {
+                                            const disc =
+                                                Number(item.discount_amount || 0) > 0
+                                                    ? Number(item.discount_amount)
+                                                    : Math.max(
+                                                          0,
+                                                          Number(item.unit_price || 0) * Number(item.qty || 0) -
+                                                              Number(item.line_total || 0),
+                                                      )
+                                            return disc > 0 ? (
+                                                <span className="ml-1.5 text-emerald-600">
+                                                    · −₹{Math.round(disc)} off
+                                                </span>
+                                            ) : null
+                                        })()}
                                     </p>
                                 </div>
                                 <span className="text-xs font-semibold text-slate-700 tabular-nums shrink-0">

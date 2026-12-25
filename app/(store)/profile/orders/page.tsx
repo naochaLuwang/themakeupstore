@@ -27,7 +27,7 @@ export default async function OrdersHistoryPage() {
             ? supabase
                   .from("pos_store_purchases")
                   .select(
-                      "id, sale_no, location_name, status, grand_total, paid_total, due_total, returned_total, tenders, items, purchased_at",
+                      "id, sale_no, location_name, status, grand_total, paid_total, due_total, returned_total, discount_total, bill_discount_amount, extra_charge_amount, extra_charge_label, gst_total, coins_earned, tenders, items, purchased_at",
                   )
                   .eq("user_id", user.id)
                   .order("purchased_at", { ascending: false })
@@ -64,6 +64,14 @@ export default async function OrdersHistoryPage() {
     }
 
     const rawStorePurchases = (storePurchases || []) as Array<any>
+    const storeBarcodes = [
+        ...new Set(
+            rawStorePurchases
+                .flatMap((s) => (Array.isArray(s.items) ? s.items : []))
+                .map((i: any) => (typeof i?.barcode === "string" ? i.barcode.trim() : ""))
+                .filter(Boolean),
+        ),
+    ]
     const storeSkus = [
         ...new Set(
             rawStorePurchases
@@ -72,28 +80,50 @@ export default async function OrdersHistoryPage() {
                 .filter(Boolean),
         ),
     ]
+    const barcodeThumbMap: Record<string, string> = {}
     const skuThumbMap: Record<string, string> = {}
-    if (storeSkus.length > 0) {
-        const { data: variantRows } = await supabase
-            .from("product_variants")
-            .select("sku, products(thumbnail_url)")
-            .in("sku", storeSkus)
-        if (variantRows) {
-            for (const row of variantRows as Array<any>) {
-                const prod = Array.isArray(row.products) ? row.products[0] : row.products
-                if (row.sku && prod?.thumbnail_url) {
-                    skuThumbMap[String(row.sku).toUpperCase()] = prod.thumbnail_url
-                }
-            }
+    const [byBarcode, bySku] = await Promise.all([
+        storeBarcodes.length > 0
+            ? supabase
+                  .from("product_variants")
+                  .select("barcode, products(thumbnail_url)")
+                  .in("barcode", storeBarcodes)
+            : Promise.resolve({ data: null }),
+        storeSkus.length > 0
+            ? supabase
+                  .from("product_variants")
+                  .select("sku, products(thumbnail_url)")
+                  .in("sku", storeSkus)
+            : Promise.resolve({ data: null }),
+    ])
+    for (const row of (byBarcode.data || []) as Array<any>) {
+        const prod = Array.isArray(row.products) ? row.products[0] : row.products
+        if (row.barcode && prod?.thumbnail_url) {
+            barcodeThumbMap[String(row.barcode).trim()] = prod.thumbnail_url
+        }
+    }
+    for (const row of (bySku.data || []) as Array<any>) {
+        const prod = Array.isArray(row.products) ? row.products[0] : row.products
+        if (row.sku && prod?.thumbnail_url) {
+            skuThumbMap[String(row.sku).toUpperCase()] = prod.thumbnail_url
         }
     }
 
     const storePurchasesWithThumbs = rawStorePurchases.map((s) => ({
         ...s,
-        items: (Array.isArray(s.items) ? s.items : []).map((item: any) => ({
-            ...item,
-            image_url: item?.sku ? skuThumbMap[String(item.sku).toUpperCase()] ?? null : null,
-        })),
+        items: (Array.isArray(s.items) ? s.items : []).map((item: any) => {
+            const barcodeKey =
+                typeof item?.barcode === "string" ? item.barcode.trim() : ""
+            const skuKey =
+                typeof item?.sku === "string" ? item.sku.trim().toUpperCase() : ""
+            return {
+                ...item,
+                image_url:
+                    (barcodeKey ? barcodeThumbMap[barcodeKey] : null) ??
+                    (skuKey ? skuThumbMap[skuKey] : null) ??
+                    null,
+            }
+        }),
     }))
 
     return (

@@ -202,7 +202,7 @@ export async function consumeOnlineHold(input: {
 export async function releaseOnlineHold(input: {
   externalOrderId: string
   idempotencyKey?: string
-}) {
+}): Promise<{ status?: string; hold_id?: string }> {
   return callTmsEndpoint('/api/v1/integrations/online-orders/release', input)
 }
 

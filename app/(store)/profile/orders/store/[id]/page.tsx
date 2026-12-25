@@ -1,6 +1,6 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
-import { ChevronLeft, Store } from "lucide-react"
+import { ChevronLeft, ShoppingBag, Store } from "lucide-react"
 import { createClient } from "@/utils/supabase/server"
 import { PrintInvoiceButton } from "@/components/store/print-invoice-button"
 
@@ -44,7 +44,7 @@ export default async function StorePurchaseInvoicePage({
     supabase
       .from("pos_store_purchases")
       .select(
-        "id, sale_no, location_name, status, grand_total, paid_total, due_total, returned_total, tenders, items, purchased_at",
+        "id, sale_no, location_name, status, grand_total, paid_total, due_total, returned_total, discount_total, bill_discount_amount, extra_charge_amount, extra_charge_label, gst_total, coins_earned, tenders, items, purchased_at",
       )
       .eq("id", id)
       .eq("user_id", user.id)
@@ -58,14 +58,103 @@ export default async function StorePurchaseInvoicePage({
 
   if (!sale) notFound()
 
-  const items = (Array.isArray(sale.items) ? sale.items : []) as Array<{
+  const rawItems = (Array.isArray(sale.items) ? sale.items : []) as Array<{
     sku?: string | null
+    barcode?: string | null
     product_name: string
     variant_name?: string | null
     qty: number
     unit_price: number
+    discount_amount?: number
     line_total: number
   }>
+
+  const barcodes = [
+    ...new Set(
+      rawItems
+        .map((i) => (typeof i.barcode === "string" ? i.barcode.trim() : ""))
+        .filter(Boolean),
+    ),
+  ]
+  const skus = [
+    ...new Set(
+      rawItems
+        .map((i) => (typeof i.sku === "string" ? i.sku.trim() : ""))
+        .filter(Boolean),
+    ),
+  ]
+
+  const [byBarcode, bySku] = await Promise.all([
+    barcodes.length > 0
+      ? supabase
+          .from("product_variants")
+          .select("barcode, products(thumbnail_url, slug)")
+          .in("barcode", barcodes)
+      : Promise.resolve({ data: null }),
+    skus.length > 0
+      ? supabase
+          .from("product_variants")
+          .select("sku, products(thumbnail_url, slug)")
+          .in("sku", skus)
+      : Promise.resolve({ data: null }),
+  ])
+
+  const barcodeMeta = new Map<string, { thumb: string | null; slug: string | null }>()
+  for (const row of (byBarcode.data || []) as Array<any>) {
+    const prod = Array.isArray(row.products) ? row.products[0] : row.products
+    if (row.barcode) {
+      barcodeMeta.set(String(row.barcode).trim(), {
+        thumb: prod?.thumbnail_url ?? null,
+        slug: prod?.slug ?? null,
+      })
+    }
+  }
+  const skuMeta = new Map<string, { thumb: string | null; slug: string | null }>()
+  for (const row of (bySku.data || []) as Array<any>) {
+    const prod = Array.isArray(row.products) ? row.products[0] : row.products
+    if (row.sku) {
+      skuMeta.set(String(row.sku).trim().toUpperCase(), {
+        thumb: prod?.thumbnail_url ?? null,
+        slug: prod?.slug ?? null,
+      })
+    }
+  }
+
+  const items = rawItems.map((item) => {
+    const bKey = typeof item.barcode === "string" ? item.barcode.trim() : ""
+    const sKey = typeof item.sku === "string" ? item.sku.trim().toUpperCase() : ""
+    const meta = (bKey ? barcodeMeta.get(bKey) : undefined) ?? (sKey ? skuMeta.get(sKey) : undefined)
+    const inferredDisc = Math.max(
+      0,
+      Number(item.unit_price || 0) * Number(item.qty || 0) - Number(item.line_total || 0),
+    )
+    const effectiveDisc =
+      Number(item.discount_amount || 0) > 0 ? Number(item.discount_amount) : inferredDisc
+    return {
+      ...item,
+      discount_amount: effectiveDisc,
+      image_url: meta?.thumb ?? null,
+      slug: meta?.slug ?? null,
+    }
+  })
+
+  const grossSubtotal = items.reduce(
+    (sum, item) => sum + Number(item.unit_price || 0) * Number(item.qty || 0),
+    0,
+  )
+  const billDiscount = Number(sale.bill_discount_amount || 0)
+  const extraCharge = Number(sale.extra_charge_amount || 0)
+  const inferredTotalDiscount = Math.max(
+    0,
+    grossSubtotal + extraCharge - Number(sale.grand_total || 0),
+  )
+  const discountTotal =
+    Number(sale.discount_total || 0) > 0
+      ? Number(sale.discount_total)
+      : inferredTotalDiscount
+  const gstTotal = Number(sale.gst_total || 0)
+  const coinsEarned = Number(sale.coins_earned || 0)
+
   const tenders = (Array.isArray(sale.tenders) ? sale.tenders : []) as Array<{
     method: string
     amount: number
@@ -149,17 +238,49 @@ export default async function StorePurchaseInvoicePage({
                 {items.map((item, idx) => (
                   <tr key={idx}>
                     <td className="py-3 pr-3">
-                      <p className="font-semibold text-slate-900">
-                        {item.product_name}
-                        {item.variant_name && item.variant_name !== item.product_name
-                          ? ` (${item.variant_name})`
-                          : ""}
-                      </p>
-                      {item.sku ? (
-                        <p className="font-mono text-[10.5px] text-slate-400">
-                          {item.sku}
-                        </p>
-                      ) : null}
+                      <div className="flex items-center gap-3">
+                        {item.image_url ? (
+                          <img
+                            src={item.image_url}
+                            alt={item.product_name}
+                            className="h-11 w-11 shrink-0 rounded-lg border border-slate-100 object-cover bg-slate-50"
+                          />
+                        ) : (
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-pink-50/70">
+                            <ShoppingBag className="h-4 w-4 text-[#fc2779]/70" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          {item.slug ? (
+                            <Link
+                              href={`/products/${item.slug}`}
+                              className="font-semibold text-slate-900 hover:text-[#fc2779] transition-colors"
+                            >
+                              {item.product_name}
+                              {item.variant_name && item.variant_name !== item.product_name
+                                ? ` (${item.variant_name})`
+                                : ""}
+                            </Link>
+                          ) : (
+                            <p className="font-semibold text-slate-900">
+                              {item.product_name}
+                              {item.variant_name && item.variant_name !== item.product_name
+                                ? ` (${item.variant_name})`
+                                : ""}
+                            </p>
+                          )}
+                          {(item.barcode || item.sku) ? (
+                            <p className="font-mono text-[10.5px] text-slate-400">
+                              {item.barcode || item.sku}
+                            </p>
+                          ) : null}
+                          {Number(item.discount_amount || 0) > 0 ? (
+                            <p className="mt-0.5 text-[10.5px] font-semibold text-emerald-600">
+                              Line discount −{fmtInr(item.discount_amount!)}
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
                     </td>
                     <td className="py-3 px-2 text-right font-medium text-slate-700 tabular-nums">
                       {item.qty}
@@ -179,7 +300,32 @@ export default async function StorePurchaseInvoicePage({
           {/* Totals & Payment */}
           <footer className="border-t border-slate-100 bg-slate-50/70 px-6 py-5 print:bg-white">
             <div className="space-y-1.5 text-xs">
-              <div className="flex justify-between text-sm font-black text-slate-900">
+              <div className="flex justify-between text-slate-600">
+                <span>Subtotal</span>
+                <span className="tabular-nums">{fmtInr(grossSubtotal)}</span>
+              </div>
+              {discountTotal > 0 ? (
+                <div className="flex justify-between font-semibold text-emerald-600">
+                  <span>
+                    Total Savings
+                    {billDiscount > 0 ? ` (incl. ${fmtInr(billDiscount)} bill discount)` : ""}
+                  </span>
+                  <span className="tabular-nums">−{fmtInr(discountTotal)}</span>
+                </div>
+              ) : null}
+              {extraCharge > 0 ? (
+                <div className="flex justify-between text-slate-600">
+                  <span>{sale.extra_charge_label || "Extra Charge"}</span>
+                  <span className="tabular-nums">{fmtInr(extraCharge)}</span>
+                </div>
+              ) : null}
+              {gstTotal > 0 ? (
+                <div className="flex justify-between text-slate-500">
+                  <span>GST (included)</span>
+                  <span className="tabular-nums">{fmtInr(gstTotal)}</span>
+                </div>
+              ) : null}
+              <div className="flex justify-between border-t border-slate-200/70 pt-2 text-sm font-black text-slate-900">
                 <span>Grand Total (incl. GST)</span>
                 <span className="tabular-nums">{fmtInr(sale.grand_total)}</span>
               </div>
@@ -197,6 +343,12 @@ export default async function StorePurchaseInvoicePage({
                 <div className="flex justify-between font-semibold text-sky-600">
                   <span>Returned</span>
                   <span className="tabular-nums">−{fmtInr(sale.returned_total)}</span>
+                </div>
+              ) : null}
+              {coinsEarned > 0 && sale.status !== "voided" ? (
+                <div className="flex justify-between font-semibold text-amber-700 pt-1">
+                  <span>mCoins Earned</span>
+                  <span className="tabular-nums">+{coinsEarned} mCoins</span>
                 </div>
               ) : null}
             </div>
