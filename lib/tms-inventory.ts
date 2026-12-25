@@ -2,8 +2,11 @@ import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export function isTmsIntegrationEnabled(): boolean {
+  const flag =
+    process.env.TMS_INVENTORY_INTEGRATION_ENABLED ??
+    process.env.TMS_INTEGRATION_ENABLED;
   return (
-    process.env.TMS_INVENTORY_INTEGRATION_ENABLED === 'true' &&
+    flag === 'true' &&
     Boolean(process.env.TMS_INVENTORY_URL?.trim()) &&
     Boolean(process.env.TMS_INTEGRATION_SECRET?.trim())
   )
